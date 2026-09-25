@@ -288,7 +288,7 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 **Q-015 🟡 (P11) Missing screenshots.**
 - The PDF refers to "a page example" (§25) and "the sample examples in screenshot" (§61). **No screenshots are included in the PDF.**
 - Please add the reference screenshots to the project, e.g. `docs/reference/`, before UI implementation.
-- **Owner update:** the examples will go in `docs/reference/ui/` and cover about 3 tabs. They are small hints only and must not be copied wholesale; the STrading design is intended to be substantially different (see UI_SPEC.md, "Reference UI examples").
+- **Owner update:** the examples will go in `docs/reference/little_ui_example/` and cover about 3 tabs. They are small hints only and must not be copied wholesale; the STrading design is intended to be substantially different (see UI_SPEC.md, "Reference UI examples").
 
 **Q-024 🟡 (P4) Software, executables and archives.**
 - Are SOFTWARE products allowed in V1, given §73's warnings? Which formats (APK? ZIP?) are permitted?

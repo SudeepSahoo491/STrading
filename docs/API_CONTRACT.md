@@ -41,6 +41,12 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 - **Owned Things:** `LICENSE_INACTIVE`, `CONTENT_ACCESS_DENIED`
 - **Uploads:** `UPLOAD_REJECTED`
 - **System:** `MAINTENANCE_MODE`
+- **Generic (added in P1, D-038):** `METHOD_NOT_ALLOWED` (405), `PAYLOAD_TOO_LARGE` (413), `INTERNAL_ERROR` (500), `SERVICE_UNAVAILABLE` (503). `VALIDATION_ERROR` may include `error.details: [{loc, type}]`, and input values are never echoed.
+
+### Request correlation and health (P1, D-038)
+- Every response carries `X-Request-ID` (server-generated `REQ-<ULID>`), equal to the envelope's `request_id`. Client-sent `X-Request-ID` values are ignored.
+- `GET /health/live`: `{status: "alive"}`. `GET /health/ready`: `{status: "ready"}` or `503 SERVICE_UNAVAILABLE`. These infrastructure endpoints sit outside `/v1` and are not exposed publicly in the cloud (P12).
+- The generated contract lives in `backend/openapi/api-v1.json`.
 
 ---
 

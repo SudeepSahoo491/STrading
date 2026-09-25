@@ -1,0 +1,81 @@
+# STrading local development environment. LOCAL ONLY: never use for staging or production.
+#
+#   docker compose up --build -d          # PostgreSQL 16 + Redis + API on http://127.0.0.1:8000
+#   docker compose --profile emulators up -d   # also the GCS and Firebase Auth emulators
+#
+# Every port is bound to 127.0.0.1. There are no credentials in this file: PostgreSQL uses
+# local "trust" auth inside this private Docker network only (cloud uses IAM auth, D-022).
+name: strading
+
+services:
+  postgres:
+    image: postgres:16.15-alpine
+    environment:
+      POSTGRES_USER: strading
+      POSTGRES_DB: strading
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U strading -d strading"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.2.11-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: api
+      STRADING_LOG_LEVEL: INFO
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading@postgres:5432/strading
+      STRADING_REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # ---- Emulators (profile "emulators"; used from Phase 3/4, scaffolded in Phase 1) -------
+  gcs-emulator:
+    profiles: ["emulators"]
+    image: fsouza/fake-gcs-server:1.56.1
+    command: ["-scheme", "http", "-port", "4443", "-external-url", "http://127.0.0.1:4443", "-backend", "memory"]
+    ports:
+      - "127.0.0.1:4443:4443"
+
+  firebase-auth-emulator:
+    profiles: ["emulators"]
+    build:
+      context: ./infra/local/firebase-emulator
+    ports:
+      - "127.0.0.1:9099:9099"
+
+volumes:
+  postgres-data:

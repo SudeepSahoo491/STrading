@@ -3,8 +3,8 @@
 A secure **Android digital marketplace** for legitimately licensable digital products (photos, videos, courses, eBooks/PDFs, templates, graphics, audio, 3D assets, software, other). It is a **marketplace, not an investment platform.**
 
 ## Project status
-- **Phase 0 (documentation) is complete. Implementation has NOT started.**
-- **Do not write application code, migrations, infrastructure or build config until the owner gives the explicit command `START IMPLEMENTATION`.** No other wording counts as permission.
+- **Phase 0 (documentation) is complete.** The owner issued `START IMPLEMENTATION — PHASE P1 ONLY` on 2026-09-25 and approved D-001/D-002/D-003. **Phase 1 is built and awaiting owner review.**
+- **Do not start any later phase until the owner explicitly approves it.** Each phase needs its own go-ahead; no other wording counts as permission.
 - After that command, follow [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) **one phase at a time**. Stop at every phase boundary with a verification report. Never build the whole app in one go.
 
 ## Sources of truth
@@ -32,7 +32,7 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
 - **Owned Things:** in-app viewing only, from an encrypted app-private cache, with short-lived server authorization. No download, share or export, and never raw bucket URLs.
 - **UI wording:** never "investment", "guaranteed profit", "interest", "wallet", "asset balance" or "cash earned". Never show "Payment Successful" before the backend reports COMPLETED.
 - **Behaviour:** everyone starts at 10. Seller evidence overdue at 12h freezes the entitlement and deducts −2, then −2 at 48h and −2 every further 24h. At ≤4 an admin case opens. Buyer false-UTR ×3 opens a penalty case. Referral accountability runs through admin cases. Everything is audited.
-- **UI examples** in `docs/reference/ui/` (about 3 tabs) are small hints only. **Never copy them wholesale**; STrading's design is intentionally different. UI_SPEC and the PDF take precedence.
+- **UI examples** in `docs/reference/little_ui_example/` (about 3 tabs) are small hints only. They stay **local only and are never committed to Git** (they contain personal account data). **Never copy them wholesale**; STrading's design is intentionally different. UI_SPEC and the PDF take precedence.
 - The **admin** is a separate web app and separate API. Never hidden routes in the consumer app.
 
 ## Security rules
@@ -44,7 +44,7 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
 
 ## Workflow rules
 - **Cloud and deployment:** do not create GCP or Firebase resources, deploy, or build or sign an APK unless the owner explicitly asks. Local development uses containers and emulators.
-- **Git:** this folder was not a Git repository at Phase 0. Do not create or modify GitHub repos automatically, never ask for GitHub passwords or tokens, never force-push, never delete history. Branches: `main` (protected), `develop`, `feature/*`, `hotfix/*`. Commit only when the owner asks.
+- **Git:** a local repository exists on `main` (no remote). `STrading.pdf` and `docs/reference/little_ui_example/` are **never committed** (owner decision); `.gitignore` excludes them. `develop` and `feature/p1-foundation` were created when P1 started. Do not create or modify GitHub repos automatically, never ask for GitHub passwords or tokens, never force-push, never delete history. Branches: `main` (protected), `develop`, `feature/*`, `hotfix/*`. Commit only when the owner asks.
 - **Stack:** Python 3.12+/FastAPI/SQLAlchemy 2/Alembic/PostgreSQL 16 on Cloud Run + Cloud SQL; Flutter (Android first); separate admin web (React+TS). See DECISIONS.
 - **Tests:** real PostgreSQL for integration tests, not SQLite. Every financial or authorization rule needs tests. A phase is done only when lint, types and tests pass and the phase report is delivered.
 - When a decision changes, update the relevant `docs/` file and add a superseding D- entry. Never delete old D- entries.

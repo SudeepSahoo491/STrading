@@ -1,0 +1,78 @@
+"""FastAPI application factory shared by every HTTP service (api now, admin-api in P10).
+
+Each service passes its own settings, title and routers. The factory wires the cross-cutting
+pieces identically everywhere: masked structured logging, the request context middleware,
+safe exception mapping, the response envelope in OpenAPI and health endpoints.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Any
+
+from fastapi import APIRouter, FastAPI
+
+from strading import __version__
+from strading.core.config import Settings
+from strading.core.envelope import ErrorEnvelope
+from strading.core.errors import register_exception_handlers
+from strading.core.health import build_readiness_checks
+from strading.core.health import router as health_router
+from strading.core.logging_config import configure_logging
+from strading.core.middleware import RequestContextMiddleware
+
+logger = logging.getLogger(__name__)
+
+# Documented on every operation so the OpenAPI contract shows the error envelope.
+COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    422: {"model": ErrorEnvelope, "description": "Validation error."},
+    500: {"model": ErrorEnvelope, "description": "Unexpected error (details are never exposed)."},
+}
+
+
+def _lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        checks, closers = build_readiness_checks(settings)
+        app.state.readiness_checks = checks
+        logger.info("service_started", extra={"readiness_checks": [c.name for c in checks]})
+        try:
+            yield
+        finally:
+            for close in closers:
+                await close()
+            logger.info("service_stopped")
+
+    return lifespan
+
+
+def create_app(
+    settings: Settings,
+    *,
+    title: str,
+    routers: Sequence[APIRouter] = (),
+) -> FastAPI:
+    configure_logging(settings)
+    docs = settings.api_docs_enabled
+    app = FastAPI(
+        title=title,
+        version=__version__,
+        debug=False,
+        docs_url="/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs else None,
+        responses=COMMON_ERROR_RESPONSES,
+        lifespan=_lifespan(settings),
+    )
+    app.state.settings = settings
+    app.state.readiness_checks = []
+
+    register_exception_handlers(app)
+    app.add_middleware(RequestContextMiddleware)
+
+    app.include_router(health_router)
+    for router in routers:
+        app.include_router(router)
+    return app

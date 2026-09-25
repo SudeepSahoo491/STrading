@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phase 0 (documentation) is complete. Implementation has NOT started.**
+**Current status: Phase 0 is complete. Phase 1 is built on branch `feature/p1-foundation` and awaiting owner review. P2 has not started.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -25,7 +25,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 1 — Repository foundation and backend skeleton
+## Phase 1 — Repository foundation and backend skeleton (built, awaiting owner review)
 **Goal:** a safe, reproducible project skeleton with no business features.
 **Prerequisites**
 - The owner has said `START IMPLEMENTATION`.

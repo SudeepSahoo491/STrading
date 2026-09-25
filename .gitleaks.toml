@@ -1,0 +1,16 @@
+# Gitleaks configuration: the full default rule set, plus exclusions for generated or
+# third-party content only. Never add real-secret allowlists here.
+title = "STrading gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated, vendored and local-only paths"
+paths = [
+  '''(^|/)\.venv/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.(mypy|ruff|pytest)_cache/''',
+  '''(^|/)__pycache__/''',
+  '''(^|/)uv\.lock$''',
+]

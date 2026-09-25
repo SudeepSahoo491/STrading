@@ -3,7 +3,7 @@
 Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62, §63, §79 and §80. The PDF refers to reference screenshots that are **not included** (Q-015); visual design waits for them. The admin web UI is summarized in §10.
 
 **Reference UI examples (owner instruction)**
-- The owner's example screenshots go in `docs/reference/ui/`. They cover **about 3 tabs**.
+- The owner's example screenshots go in `docs/reference/little_ui_example/`. They cover **about 3 tabs**.
 - They are **small hints only**: a layout idea, a style cue or an element placement. **Do not copy any screen wholesale.** The owner's words: *"my STrading marketplace is fully more different."*
 - This spec and the PDF always win. Where an example conflicts with them, follow the spec. The other tabs have no example; design them from this spec in a consistent style.
 - When unsure what an example is meant to show, ask the owner rather than copying it.
