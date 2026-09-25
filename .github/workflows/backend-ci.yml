@@ -1,7 +1,7 @@
 # Backend CI: lint, type-check, tests (real PostgreSQL/Redis via testcontainers), OpenAPI
 # drift, dependency audit, SAST, container build and secret scan.
 # Committed in Phase 1; it only runs once the owner connects a GitHub remote.
-# Hardening to do when the remote exists: pin third-party actions to commit SHAs.
+# Actions are pinned to exact release tags; pinning to commit SHAs is the next hardening step.
 name: backend-ci
 
 on:
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -44,7 +44,7 @@ jobs:
       STRADING_REQUIRE_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}

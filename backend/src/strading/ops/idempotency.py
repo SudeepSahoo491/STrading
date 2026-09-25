@@ -108,7 +108,11 @@ class IdempotencyGuard:
     ) -> JSONResponse:
         try:
             async with self._db.transaction() as session:
-                await session.execute(text(f"SET LOCAL lock_timeout = {self._lock_timeout_ms}"))
+                # set_config(..., true) is SET LOCAL with a bound parameter (no SQL building).
+                await session.execute(
+                    text("SELECT set_config('lock_timeout', :value, true)"),
+                    {"value": f"{self._lock_timeout_ms}ms"},
+                )
                 claimed = await self._claim(session)
                 if claimed is None:
                     return await self._replay(session)

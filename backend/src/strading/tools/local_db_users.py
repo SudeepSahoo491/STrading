@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 from typing import Final
 
@@ -26,6 +27,7 @@ LOCAL_USERS: Final = {
     "strading_reporting": roles.READONLY,
 }
 ALLOWED_ENVIRONMENTS: Final = frozenset({"local", "test"})
+_ROLE_NAME = re.compile(r"^strading_[a-z_]{2,40}$")
 
 
 async def create_local_users(migration_url: str) -> list[str]:
@@ -40,8 +42,15 @@ async def create_local_users(migration_url: str) -> list[str]:
                     )
                 ).scalar_one_or_none()
                 if exists is None:
-                    # Identifiers are fixed constants above, never user input.
-                    await connection.execute(text(f"CREATE ROLE {user} LOGIN IN ROLE {group}"))
+                    # PostgreSQL cannot bind role names as parameters. Both names are module
+                    # constants, re-validated here, and never come from user input, so the
+                    # semgrep rule avoid-sqlalchemy-text is suppressed for this one statement.
+                    if not (_ROLE_NAME.fullmatch(user) and _ROLE_NAME.fullmatch(group)):
+                        raise ValueError("Invalid role name.")
+                    statement = f"CREATE ROLE {user} LOGIN IN ROLE {group}"
+                    # nosemgrep
+                    ddl = text(statement)
+                    await connection.execute(ddl)
                     created.append(user)
     finally:
         await engine.dispose()
