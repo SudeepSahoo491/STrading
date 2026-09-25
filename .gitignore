@@ -1,0 +1,145 @@
+# ==========================================================================
+# STrading — .gitignore
+# Never commit secrets. Production secrets live in Google Secret Manager / KMS.
+# ==========================================================================
+
+# --- Owner-decision items (excluded from the first checkpoint) -------------
+# Master specification: kept out of history until the owner decides.
+# History must never be rewritten, so exclusion is the reversible default.
+/STrading.pdf
+# Third-party app screenshots contain personal account data (UID, name,
+# earnings, referral link). Kept local until the owner decides.
+/docs/reference/little_ui_example/
+
+# --- Secrets, credentials and environment files ----------------------------
+.env
+.env.*
+!.env.example
+*.env
+.envrc
+secrets/
+**/secrets/
+*.secret
+*.secrets
+*credentials*.json
+*service-account*.json
+*serviceAccount*.json
+client_secret*.json
+application_default_credentials.json
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+keystore.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+firebase-debug.log
+firebase-debug.*.log
+.firebaserc.local
+*.tfvars
+*.tfstate
+*.tfstate.*
+.terraform/
+.netrc
+.pgpass
+*.sqlite
+*.sqlite3
+*.db
+
+# --- Python / FastAPI -------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+env/
+.python-version
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+
+# --- Flutter / Dart / Android ----------------------------------------------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+**/android/.gradle/
+**/android/captures/
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+**/android/**/GeneratedPluginRegistrant.java
+**/ios/Flutter/Generated.xcconfig
+**/ios/Pods/
+*.apk
+*.aab
+*.ipa
+*.dill
+.gradle/
+.cxx/
+.externalNativeBuild/
+captures/
+mapping.txt
+
+# --- Node / React admin -----------------------------------------------------
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.next/
+out/
+.vite/
+*.tsbuildinfo
+
+# --- Containers / local data -----------------------------------------------
+docker-compose.override.yml
+.docker/
+pgdata/
+postgres-data/
+redis-data/
+emulator-data/
+.firebase/
+
+# --- Logs, temp, uploads ----------------------------------------------------
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+uploads/
+media/
+
+# --- IDE / OS local files ---------------------------------------------------
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.iml
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/

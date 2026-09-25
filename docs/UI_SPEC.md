@@ -1,0 +1,185 @@
+# STrading — UI Specification (Android app)
+
+Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62, §63, §79 and §80. The PDF refers to reference screenshots that are **not included** (Q-015); visual design waits for them. The admin web UI is summarized in §10.
+
+**Reference UI examples (owner instruction)**
+- The owner's example screenshots go in `docs/reference/ui/`. They cover **about 3 tabs**.
+- They are **small hints only**: a layout idea, a style cue or an element placement. **Do not copy any screen wholesale.** The owner's words: *"my STrading marketplace is fully more different."*
+- This spec and the PDF always win. Where an example conflicts with them, follow the spec. The other tabs have no example; design them from this spec in a consistent style.
+- When unsure what an example is meant to show, ask the owner rather than copying it.
+
+**Global UI rules**
+- The UI **only displays** values returned by the backend. It never computes price limits, rewards, commissions, capacity, statuses or eligibility (§1).
+- Every async screen implements **INITIAL · LOADING · SUCCESS · EMPTY · ERROR · RETRY** (§62).
+- Money comes as backend display strings (e.g. "₹2,129"). Paise are never shown (§55).
+- Phone numbers show the **last 4 digits only** (§3), e.g. `XXXXXX1234`.
+- Sensitive screens (Owned Things viewer, payment instruction, evidence upload) set `FLAG_SECURE` (D-019).
+
+## 1. Mandatory and forbidden wording
+
+**Mandatory**
+- Product detail: *"Purchase reward is a promotional platform credit. It is not an investment and does not guarantee financial return."* (§26)
+- Reward label: **"Purchase Reward"** (§9). Card format `₹___ (6.2% + ₹5)`, template from remote config (§25).
+- Sell price guidance: *"Maximum price you can set: ₹X"* / *"You can currently list this product up to ₹X."* / *"Maximum listing price available for this account: ₹X"*, with an "explain the rule" link (§12, §13, §79).
+- After evidence: *"Payment evidence submitted. Verification pending."* (§62)
+- *"Verifying payment..."*, *"Payment verification pending."*, *"Payment could not be verified."* (§63)
+- Other buyers see a locked listing as *"Order locked"* (§56).
+
+**Forbidden anywhere in the UI** (§9, §12, §22, §30, §79)
+- "Investment", "Investment Return", "guaranteed profit", "interest", "cash appreciation"
+- "Wallet ₹…", "Asset ₹…", "Asset balance ₹…", "Investment ₹…", "₹… cash balance"
+- "cash earned", unless commission becomes withdrawable (it is not)
+- "Payment Successful" before the backend reports COMPLETED (§62)
+- "Chargeback" for ordinary deductions. Use "System/Payment Charge" (§88).
+
+## 2. App entry and authentication (§3)
+```
+Splash → (session valid?) → Home
+          └─ no → Phone entry → OTP entry → [new user: username + referral code (optional?, Q-019)]
+                  → Mandatory terms & behaviour rules acceptance (§0A) → Home
+```
+- **Phone entry:** country fixed to +91 (A-001); number validation; "Send OTP". Errors: invalid number, rate limited ("Too many attempts, try again in N min"), integrity failure ("This device can't be verified").
+- **OTP entry:** 6 digits, resend timer, auto-fill via SMS Retriever/User Consent. The app never requests `READ_SMS` (§66). Errors: wrong/expired OTP, too many attempts.
+- **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. Declining blocks marketplace features (§0A).
+- **Account restricted states:** FROZEN / BLOCKED / SUSPENDED screens with the reason category and a Customer Care entry.
+
+## 3. Navigation (§23)
+Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
+- **Top-right message box icon (§24)** on Home, and proposed on all tabs, with an unread badge. It opens the inbox with sections: *All · Orders · Reports · Support · Security*.
+- **Offline (§30):** a banner "You're offline". BUY, SELL and TEAM show an offline state. In MY, only **Owned Things** stays available: the list is visible, but opening an item needs a connection unless an offline policy is added later.
+- **Maintenance mode** (remote config) shows a full-screen notice.
+
+## 4. HOME (§24)
+- **Header:** username, UID, `•••1234`.
+- **Main card:** "Total Purchase Rewards" (informational; subtitle "Platform credit, not cash").
+- **Sections:** tabs or segments.
+  - **Bought:** product, purchase price, date, licence, resale eligibility badge.
+  - **Sold:** product, sale price, date, settlement status (VERIFIED / FROZEN / COMPLETED / REVERSED…).
+  - **Listed for Sale:** product, asking price, status (Pending moderation / Published / Order locked / Sold / Frozen), remaining listing limit if applicable.
+- Pooled capacity is **never** shown as a balance here (§24).
+- Message-box events: every app update, buy completed, sale completed, the seller's "+₹5 reward" after successful UTR verification (§24, Q-003).
+- **States:** EMPTY ("No purchases yet — explore BUY"), ERROR with retry.
+
+## 5. BUY (§8, §25, §26, §42, D-016)
+- **Top:** three **price-band chips**, visually separated (values from remote config, C-002). *Interpretation, pending C-002:* a band must be chosen to browse ("anyone can search only with these 3 price ranges").
+- **Search bar** "Search photos, videos, courses...": shown **only if** the owner keeps free-text search (C-006). Otherwise hidden.
+- **Filters:** category, licence type, resale permitted, and rating/newest/popular if kept under C-006.
+- **Feed:** randomized on each pull-to-refresh (§42). Infinite scroll uses the server seed.
+- **Product card:** preview (watermarked), title, product type, price, purchase reward `₹___ (6.2% + ₹5)`, licence indicator (e.g. "Transferable"), **BUY** button. **No seller username or display name** (§42).
+- **Product detail (§26):**
+  - preview, title, product type, description, file info (type, size, pages/duration)
+  - price, licence type, resale rights, purchase reward + the **mandatory disclaimer**
+  - creator information (limited, non-identifying; C-006)
+  - reviews, licence details, product version info
+  - buttons **BUY NOW** and **REPORT**
+- **Report sheet (§11, §33):** category (unusually high price, misleading, poor quality, stolen, copyright infringement, unauthorized resale, fake ownership, piracy, prohibited/illegal content, duplicate, fraud, other), reason text, optional attachments. Confirmation: "Report received — we'll review it." The status later appears in Message box › Reports.
+
+## 6. Checkout / manual payment flow (§14, §15, §62, §63)
+```
+BUY NOW → confirm sheet (price, reward "pending until verified", licence terms version, accept)
+ → POST /orders → [ORDER_LOCKED] countdown (lock_expires_at)
+ → Payment instruction screen [PAYMENT_INSTRUCTION_SHOWN]
+     Route tabs: Bank | UPI (only routes the backend returned)
+     Bank: amount, beneficiary name, account number, IFSC, order ID   — each with Copy
+     UPI:  amount, UPI ID/VPA, QR (if configured), order ID            — Copy
+     (No in-app UPI payment launch/intent: not in the PDF, and §90 warns against embedding UPI flows. It could only be added after Q-001 and owner approval.)
+     Warning: "Pay exactly ₹X. Include order ID ORD-… in the remark if your app allows."
+ → "I have paid" → Evidence form [AWAITING_BUYER_EVIDENCE]
+     UTR / transaction reference (validated format, 12-digit UPI RRN or bank ref pattern per policy)
+     Payment screenshot (system photo picker; size/type limits)
+     Submit → "Payment evidence submitted. Verification pending."
+ → Order status screen (always re-fetched): AWAITING_SELLER_EVIDENCE → VERIFYING ("Verifying payment...")
+     → UNDER_REVIEW ("Payment verification pending.") → VERIFIED/COMPLETED → "Open in Owned Things"
+     → REJECTED ("Payment could not be verified." + Contact support)
+     → EXPIRED / CANCELLED / FROZEN (with explanation)
+```
+- While the order is not completed, show a **pending panel**: product access pending, licence pending, reward pending, resale capacity pending (§62).
+- **Additional evidence requested:** a banner plus a deep link to the support conversation, where the buyer can upload a video, screenshot or UTR (§15).
+- **Cancel order:** reason picker (including "Payment details not working", which feeds §21). The backend may reject with "You've reached the cancellation limit (4 per hour)" (§17).
+- **Validation errors:**
+  - UTR empty or malformed
+  - screenshot missing, too large or unsupported type
+  - order expired
+  - order already verified
+  - network failure (retry with the same idempotency key)
+
+## 7. SELL (§13, §28, §76)
+**Wizard** (each step is validated server-side on submit; client validation is only a convenience):
+1. **Product type/category** (PHOTO…OTHER).
+2. **Product name.**
+3. **Upload file:** progress; the server-side scan result appears later ("Processing / Scanning / Ready / Rejected: reason").
+4. **Description / metadata** (tags).
+5. **Ownership / rights declaration:** radio choice:
+   - "I created this product and control the necessary rights."
+   - "I acquired a licence that explicitly permits resale/redistribution/transfer."
+
+   Plus the verbatim ORIGINAL declaration text (§6).
+6. **Licence / resale rights:** for LICENSED_RESALE, the original rights holder, source licence ID, licence type, resale permission, transferability, expiry and evidence upload. Plus a warning list of *not sufficient* sources (YouTube, Google Images, Telegram, personal-use licences, pirated content…) (§6).
+7. **Price:** as the user types, a debounced call to `resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76).
+8. **Manual payment destination:** choose from approved destinations (up to 5), or add one (step-up OTP). Status chips: Pending approval / Approved / Unavailable. The screen explains that the buyer sees only the destination chosen for their order.
+9. **Preview listing:** as buyers will see it.
+10. **Submit for moderation:** "Submitted — you'll be notified when approved" (message box).
+11. **Publish:** after approval. It can fail with an explanation if eligibility changed (behaviour restriction, frozen product, fraud hold).
+
+**Resale entry point:** from Home › Bought or Owned Things, "Sell this item" appears only when the backend reports `resale_eligible = true`. Otherwise the reason is shown ("Your licence does not permit resale").
+
+**Seller active order view (§18, §28):** order ID, amount, the selected destination with Copy, buyer evidence status, seller evidence status, **seller evidence deadline countdown**, and a warning about behaviour deductions (12h/48h/+24h). The seller submits UTR + screenshot/confirmation here.
+
+## 8. TEAM (§19, §29)
+- **Top:** referral code, Copy, Share referral link.
+- **Cards:** Total Direct Referrals · Level A Transactions · Commission Earned (**Daily** + **Total**).
+- **LEVEL A list:** user (masked), eligible transactions, commission.
+- **LEVEL B list:** users referred by Level A, display only, with the label "Commission: ₹0 from Level B".
+- **Referral dashboard:** total referrals, active direct referrals, eligible transaction volume, commission earned, pending commission, reversed commission.
+- Commission wording: "Referral commission (platform credit)". Never "cash".
+
+## 9. MY (§21A, §30, §31, §32)
+- **Header:** username, UID, `•••1234`.
+- **Total Reward Earned Today** = Purchase Rewards + Confirmed Referral Commission, with both components shown underneath (C-014). **Total Earned** follows the same separation.
+- **Behaviour Points:** "8.0 / 10". Tapping opens the history (each event: date, rule, change, before→after, related order) and the applicable rules text.
+- **Sections:** **Owned Things** · Balance History · Purchases · Sales · Reward History · Commission History · Security (sessions list/revoke, step-up) · Privacy · Account Settings · Log Out · Terms · Privacy Policy. **Customer Care** is an icon at the bottom.
+- **Owned Things (§30):**
+  - A library grid showing type icon, title, licence status (Active / Revoked / Transferred) and the last sync time.
+  - Open → `open-session` → in-app viewer: photo viewer, PDF/eBook reader, video/audio player. Watermark overlay, `FLAG_SECURE`.
+  - **No** download, save-as, share, "open with" or export controls.
+  - Errors: "Licence no longer active", "Connect to the internet to open this item", "Access suspended — contact support".
+- **Balance History (§31):**
+  - Filter chips ALL · BUY · REWARD · SELL · COMMISSION.
+  - Each row: transaction ID, date, description, amount, status. Examples: "Purchased Premium Course ₹5,000"; "Purchase Reward +₹…"; "Sold Premium Course ₹5,800"; "Level-1 referral commission +₹29".
+  - **No combined balance.**
+- **Customer Care (§32):** ticket list; new ticket (category: Payment, Purchase, Sale, Reward, Commission, Licence, Copyright, Fraud, Account, Other); chat thread; admin replies arrive in the inbox and reopen the same thread (§80); "edited" markers (D-010).
+
+## 10. Admin web (summary; §35–§39)
+- **Responsive**, PC and phone.
+- **Screens:**
+  - Login (password → MFA), first-run bootstrap (token-gated, D-011), invitations and approvals
+  - Dashboard
+  - Users (per-user tabs: profile, orders, reward ledger, capacity lots/consumptions/adjustments, commissions, behaviour events, sessions, cases, audit — A-002)
+  - Sellers & destinations
+  - Products & moderation queue
+  - Orders & **verification queue** (evidence viewer with signed URLs, risk signals, VERIFY/REJECT/REQUEST EVIDENCE)
+  - Settlements, Rewards & overrides, Referral commissions, Licences & provenance chain, Resales
+  - Reports/Copyright, Fraud cases, Behaviour & intervention cases, Referral-accountability cases
+  - Support, Reviews, Notifications
+  - Remote config, Feature flags, Audit logs, System health
+- **Every destructive or financial action** has a confirm dialog with a mandatory reason, step-up, and a second-approver flow above the threshold.
+
+## 11. Notifications (§80, D-026)
+| Event | Inbox section | Push |
+|---|---|---|
+| Payment verified | Orders | ✅ |
+| Payment evidence submitted | Orders | ✅ |
+| Payment/verification pending | Orders | — |
+| Additional evidence required | Support | — |
+| Seller evidence overdue | Support | — |
+| Behaviour points changed | Support | — |
+| Payment failed | Orders | ✅ |
+| Product listed | All | — |
+| Product sold | Orders | ✅ |
+| Report received / resolved | Reports | — |
+| Support reply | Support (opens prior chat) | — (C-010) |
+| Listing approved / rejected | All | — |
+| Account security alert | Security | — |
+| Seller +₹5 reward | All | — |
+
+Push text never contains amounts, UTRs or bank details. Example: "Update on order ORD-7K2Q".

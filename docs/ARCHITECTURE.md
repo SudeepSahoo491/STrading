@@ -1,0 +1,257 @@
+# STrading — Architecture
+
+This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–§58, §61, §69–§73 and §83–§88. Engineering choices that fill gaps reference [DECISIONS.md](DECISIONS.md). **Nothing in this document has been built or provisioned.**
+
+---
+
+## 1. Guiding principles
+
+1. **The backend is the only authority** (§1, §91). The Android app and the admin web app are presentation layers. Every price, reward, commission, capacity, entitlement, ownership, verification and fraud decision is computed and stored server-side.
+2. **Assume every client is compromised** (§46). The client holds no secrets and no privileged logic, and nothing it claims is trusted.
+3. **Ledgers are the source of truth** (§52). Financial and quasi-financial values are append-only entries. Balances are derived.
+4. **One transaction per authoritative change** (§56), with idempotency (§57), and an outbox for side effects (§58).
+5. **Least privilege everywhere** (§69, §70): service accounts, DB roles, buckets and admin roles.
+6. **Manual payment now, abstractions for later** (§87, §88, §90). Business logic depends on `TransactionVerificationService`, `PaymentProvider`, `PayoutProvider` and `BillingRouter` interfaces, never on provider SDKs.
+
+---
+
+## 2. System context
+
+```
+                        ┌──────────────────────────────┐
+  Buyer / Seller ─────▶ │  Android app (Flutter)        │  untrusted client
+                        └──────────────┬───────────────┘
+                                       │ HTTPS (TLS, pinned) + Play Integrity + device-bound tokens
+  Staff (admins) ─────▶ ┌──────────────▼───────────────┐
+  (PC / phone browser)  │ External HTTPS Load Balancer  │  Cloud Armor (WAF, rate rules)
+                        │  + Identity-Aware Proxy (admin│
+                        │    host only)                 │
+                        └──────┬──────────────┬────────┘
+                               │              │
+                  ┌────────────▼───┐    ┌─────▼──────────┐
+                  │ api (Cloud Run)│    │ admin-api      │   separate services & service accounts
+                  │ FastAPI        │    │ (Cloud Run)    │
+                  └───┬───────┬────┘    └──┬─────┬───────┘
+                      │       │            │     │
+         ┌────────────▼┐   ┌──▼────────────▼┐  ┌─▼──────────────┐
+         │ Cloud SQL   │   │ Cloud Storage   │  │ Memorystore    │
+         │ PostgreSQL  │   │ (private        │  │ Redis (rate    │
+         │ (private IP)│   │  buckets only)  │  │ limits, cache) │
+         └──────┬──────┘   └────────▲────────┘  └────────────────┘
+                │ outbox           │
+         ┌──────▼──────┐    ┌──────┴──────────┐   ┌──────────────────┐
+         │ dispatcher  │──▶ │ Pub/Sub topics   │──▶│ workers (Cloud Run)│
+         └─────────────┘    └─────────────────┘   │ • media-processor │
+                ▲                                  │ • notifier (FCM)  │
+         ┌──────┴──────┐                           │ • fraud-scorer    │
+         │ Cloud Tasks │  per-order timers ───────▶│ • timers/behaviour│
+         │ Cloud       │  sweeper jobs             │ • certificates    │
+         │ Scheduler   │                           └──────────────────┘
+         └─────────────┘
+  External: Firebase Auth / Identity Platform (phone OTP) · FCM · Play Integrity API ·
+            Secret Manager · Cloud KMS · Cloud Logging/Monitoring/Error Reporting
+```
+
+**Never** do any of the following:
+- connect the app directly to Cloud SQL (§2)
+- connect the UI to Firestore or Cloud SQL for protected data (§61)
+- give the client public bucket URLs (§30, §72)
+
+---
+
+## 3. Components
+
+### 3.1 Android app (`/mobile`, Flutter) — §2, §61, D-002
+- **Structure (§61):** `lib/core/{config,networking,security,errors,storage,routing,theme}` and `lib/features/{auth,home,marketplace,product,checkout,sell,licences,rewards,team,support,profile,notifications}`. `owned_things` and `behaviour` are proposed as extra feature modules for §30 and §21A.
+- **Flow:** UI → Controller/ViewModel → Repository → API client → HTTPS → backend.
+- **Security modules** (Kotlin platform channels where needed, D-019):
+  - Keystore-backed token and key storage
+  - Play Integrity token acquisition
+  - certificate pinning
+  - `FLAG_SECURE` viewer screens
+  - encrypted content cache and data source
+  - no exported components except the launcher and verified App Links for referral links (Q-019)
+- **Release build (§46):** R8 obfuscation, resource shrinking, no debug symbols shipped, no secrets. The only embedded config is public Firebase client configuration and API base URLs, neither of which is secret.
+- **State handling (§62):** every async screen models INITIAL/LOADING/SUCCESS/EMPTY/ERROR/RETRY. Payment screens always re-fetch the authoritative order state.
+- **Offline (§30):** the Owned Things entry stays visible and everything else shows an offline state. Opening content requires online authorization.
+
+### 3.2 Consumer API (`api` service) — §2, §49, §59
+- FastAPI app, stateless, horizontally scaled on Cloud Run with ingress limited to the load balancer.
+- **Layers (§2):**
+  1. **Router** (Pydantic request/response models, no business logic)
+  2. **AuthN dependency** (validates the app access token, loads the session and user)
+  3. **AuthZ** (a policy check per endpoint plus object-level ownership checks, §50)
+  4. **Service layer** (domain rules, transactions)
+  5. **Repository layer** (SQLAlchemy, parameterized)
+  6. PostgreSQL
+- **Cross-cutting middleware:**
+  - `request_id` generation and propagation (§86)
+  - structured logging with masking (§68)
+  - request-size limits
+  - rate limiting (D-028)
+  - idempotency-key handling (§57)
+  - a uniform response envelope (§60)
+  - an exception mapper that never leaks stack traces or SQL (§49, §60)
+
+### 3.3 Admin API (`admin-api` service) and Admin Web (`/admin-web`) — §35–§39, D-013
+- A separate Cloud Run service, service account, hostname and frontend. Consumer tokens are never accepted.
+- Identity-Aware Proxy + admin login (password + MFA) + RBAC + step-up for sensitive actions + short session timeout (§36).
+- Includes the super admin bootstrap/recovery (D-011), admin invitations (D-012), second-admin approvals for high-value adjustments (§37), remote config and feature flags (§39, D-032) and audit log viewing (§67).
+- It shares the domain/service package with `api`, so business rules are not duplicated. It only exposes admin use cases.
+
+### 3.4 Workers — §2, §16, §17, §44, §58, §73, §80
+| Worker | Trigger | Responsibility | Access (least privilege §70) |
+|---|---|---|---|
+| `dispatcher` | outbox polling / DB notify | publish `outbox_events` to Pub/Sub | read/update `ops.outbox_events`; publish |
+| `media-processor` | Pub/Sub `upload.received` | MIME sniffing, size checks, SHA-256, ClamAV scan, fingerprints, previews, move to approved buckets | read quarantine; write processed buckets; write processing results only |
+| `notifier` | Pub/Sub `notification.*` | write the inbox row (if not already written) and send FCM push per channel policy (D-026) | notifications tables + FCM |
+| `timers` | Cloud Tasks (per order) + Scheduler sweeper | seller evidence 12 h / 48 h / +24 h rules, lock expiry, commission confirmation delay | orders, behaviour, settlement tables |
+| `fraud-scorer` | Pub/Sub order/listing/referral events | compute risk signals and cases (§40–§43, §75) | fraud tables, read-only views of orders/referrals |
+| `certificates` | Pub/Sub `licence.issued` | generate licence certificates into the `generated-certificates` bucket | licences read; certificates bucket write |
+| `referral-accountability` | Pub/Sub `user.status_changed` | evaluate the thresholds of D-024 and create cases | referrals read, cases write |
+
+### 3.5 Data stores
+- **Cloud SQL PostgreSQL** (§2, §69): private IP only; IAM DB auth (D-022); separate DB roles for app, admin, migration and read-only reporting; automated backups + PITR; encrypted backups; connection pooling; Alembic migrations. Schemas are `core`, `ledger`, `audit`, `ops` (D-025). The model is in [DATABASE_MODEL.md](DATABASE_MODEL.md).
+- **Cloud Storage** (§44, §72): private buckets only, uniform bucket-level access, public access prevention enforced, versioning on critical buckets (§83).
+
+  | Bucket (per env) | Contents | Writers | Readers |
+  |---|---|---|---|
+  | `uploads-quarantine` | raw uploads via signed PUT URLs (product files, rights evidence, payment evidence) | client (signed URL only) | media-processor |
+  | `uploads-approved` | scanned and approved originals | media-processor | api (to create delivery sessions) |
+  | `product-previews` | watermarked, reduced previews | media-processor | api (short-lived signed GET) |
+  | `product-files` | production product files | media-processor | api content-session issuer |
+  | `payment-evidence` (proposed: evidence is kept separate from product files) | buyer/seller screenshots, additional evidence | media-processor (after scan) | admin-api (finance/admin roles) |
+  | `generated-certificates` | licence certificates | certificates worker | api (owner only) |
+  | backups/archives | DB exports, audit digests | backup jobs | restricted operators only |
+
+- **Memorystore Redis** (§2, "only where useful"): rate-limit buckets, short-lived nonces and caches of public config. **Never** the source of truth for locks, balances or sessions.
+
+### 3.6 Identity and security services
+- **Firebase Authentication / Identity Platform:** phone OTP on the client (D-005).
+- **Play Integrity API:** device/app attestation verified server-side.
+- **Cloud KMS:** envelope-encryption keys (phone numbers, bank account numbers) and asymmetric JWT signing keys.
+- **Secret Manager:** HMAC keys, any unavoidable passwords, the bootstrap token and third-party keys (§71).
+- **Cloud Armor:** WAF and rate rules. **IAP:** admin host.
+- **Cloud Logging / Monitoring / Error Reporting** with separate log sinks: application, security, payment, audit and fraud (§68).
+
+---
+
+## 4. Key interaction flows
+
+### 4.1 Sign-in / registration (§3, D-005)
+```
+App → POST /v1/auth/start {phone, integrity_token}    → rate-limit, normalize E.164, nonce
+App ↔ Firebase Auth (OTP SMS)                          → Firebase ID token
+App → POST /v1/auth/verify {firebase_id_token, nonce, integrity_token, device_pubkey}
+      API: verify ID token (Admin SDK) → phone from token → HMAC lookup hash
+           → existing user? login : INSERT user (UNIQUE phone_lookup_hash)
+           → create user_session, issue access JWT (KMS-signed) + rotating refresh token
+App ← {access_token, refresh_token, user summary}
+```
+
+### 4.2 Listing creation (§13, §28, §44, §76)
+```
+POST /v1/products (draft) → POST /v1/uploads (signed PUT URL to quarantine)
+→ client uploads bytes directly to GCS quarantine
+→ media-processor: validate type/size → SHA-256 → ClamAV → fingerprints → preview → approved bucket
+→ POST /v1/products/{id}/rights-declaration (+ /rights-evidence for LICENSED_RESALE)
+→ POST /v1/listings (price) ; POST /v1/listings/{id}/resale-preview returns max allowed price
+→ rights gate + capacity check (+ reservation, D-015) + fraud checks
+→ POST /v1/products/{id}/submit → moderation queue → approve → POST /v1/listings/{id}/publish
+```
+
+### 4.3 Purchase with manual payment (§14–§18, §56, §63)
+```
+POST /v1/orders (Idempotency-Key)
+  txn: lock listing (partial unique index), check buyer eligibility, self-trade signals,
+       snapshot reward config + policy versions, choose & freeze one approved seller
+       payment destination → manual_payment_instructions (amount + order_id), status ORDER_LOCKED
+       → AWAITING_EVIDENCE, schedule lock-expiry task, outbox(order.created)
+GET /v1/orders/{id}  → exact instruction (bank or UPI/QR), copy-friendly
+Buyer pays externally
+POST /v1/orders/{id}/buyer-payment-evidence  (UTR + screenshot file id; Idempotency-Key)
+POST /v1/orders/{id}/seller-payment-evidence (UTR + screenshot/confirmation)
+  → evidence pipeline: authz, scan, hash, bind to order+user, version, audit
+  → both present → VERIFYING → TransactionVerificationService.verify_transaction
+      V1 ManualReviewAdapter → UNDER_REVIEW (risk signals prioritize queue)
+(A provisional settlement record exists from order creation in PENDING_* state, D-036. The 12 h timer can freeze it.)
+Authorized reviewer approves in admin-api (step-up). Roles are FINANCE/ADMIN; whether SUPPORT_AGENT may also verify is Q-038.
+A future authorized reconciliation adapter may also produce VERIFIED →
+  FINALIZATION TXN (§56): lock order, re-check states, mark VERIFIED→COMPLETED,
+  evidence record, licence (or transfer), owned_item, reward entry, capacity lot,
+  seller capacity consumption (resale), referral commission (PENDING), seller entitlement,
+  behaviour +0.1 events (per Q-007), audit, outbox(order.completed, licence.issued, ...)
+Workers: notifications (inbox + push per D-026), certificate generation
+```
+If verification is rejected: status REJECTED. No entitlements are created. Fraud/behaviour events and a false-UTR incident are recorded where the case requires (§18).
+
+### 4.4 Seller evidence timers (§17, §21A, D-014)
+```
+When the clock starts (Q-005) → Cloud Tasks at +12h, +48h, +72h, +96h ...
+Task: load order FOR UPDATE; if seller evidence still missing & order unresolved:
+  +12h: freeze settlement, behaviour −2 (rule SELLER_EVIDENCE_12H), inbox message
+  +48h: −2 (SELLER_EVIDENCE_48H); then each +24h: −2 (SELLER_EVIDENCE_24H_n)
+  UNIQUE(order_id, rule_code, step_no) ⇒ idempotent; points ≤ 4 ⇒ ADMIN_INTERVENTION case
+Sweeper (Cloud Scheduler) repairs missed tasks.
+```
+
+### 4.5 Owned Things access (§30, §45, D-019)
+```
+GET /v1/owned-items → list (server state)
+POST /v1/owned-items/{id}/open-session (integrity token, device-bound)
+  → checks: user, licence ACTIVE, order COMPLETED, account status, product/content status,
+    revocation/freeze → short-lived content session (≤ minutes) + wrapped content key
+    + short-lived signed GET or streaming endpoint; watermark parameters
+App: download into encrypted app-private cache → render in in-app viewer/player (FLAG_SECURE)
+POST /v1/owned-items/{id}/sync-access → revocation propagates; app purges/locks cache
+```
+
+### 4.6 Resale (§6, §76, §77)
+The rights and resale check (§6, 7 conditions) → capacity reservation → listing. When the resale is sold, the finalization transaction **transfers** the licence: the old licence is marked TRANSFERRED, a new licence row is created and a `licence_transfer_events` row is written. It also consumes the seller's capacity, records seller proceeds, gives the buyer a reward and capacity lot, and records the referrer's commission if the buyer was referred.
+
+---
+
+## 5. Abstraction points for future integrations (§16, §87, §88, §90)
+
+| Interface | Current implementation | Future adapters | Guard |
+|---|---|---|---|
+| `TransactionVerificationService` | `ManualReviewAdapter` (D-017) | authorized bank/PSP reconciliation API, merchant statement interface, internal settlement source | config per environment; never scraping (§16) |
+| `PaymentProvider` | **none** (not wired) | regulated gateway | `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER = FALSE`; one order uses exactly one payment mode, never mixed |
+| `PayoutProvider` | **none** | payout/settlement API | disabled |
+| `BillingRouter` | none of the PDF's modes is active. The current manual external evidence model runs outside the router. (`MANUAL_EXTERNAL` is only a *proposed* internal label, not a PDF mode.) | `PLAY_BILLING`, `INDIA_ALTERNATIVE_BILLING`, `WEB/CUSTOM_FLOW` | store policy review required (Q-001) |
+| `OtpProvider` | Firebase phone auth | other SMS provider | config |
+| `MalwareScanner` | ClamAV | commercial scanner | config |
+| `Notifier` | FCM + inbox | email/SMS | config |
+
+`orders.payment_mode` is recorded on each order. The state machine for manual orders never runs gateway logic, and vice versa (§87).
+
+---
+
+## 6. Environments and deployment (§83–§85, D-021)
+
+- **Environments:** `dev`, `staging`, `prod`, each in its own GCP project and Firebase project, with separate DBs, buckets, secrets, FCM configs and admin accounts. Production credentials are never used outside prod.
+- **Delivery (proposed):** CI builds container images to Artifact Registry, runs the tests and scans (SAST, dependencies, containers) and deploys to Cloud Run with revisions. Rollback means shifting traffic to the previous revision (§83). Deploys to prod need a reviewed merge to protected `main` (§85).
+- **Mobile:** signed release builds. Play App Signing is used if the Play Store is chosen (Q-001).
+- **Backups:** automated backups + PITR, GCS versioning, periodic restore drills into staging. Backup buckets are inaccessible to runtime service accounts (§83).
+
+---
+
+## 7. Configuration and credentials needed later (inventory only — nothing has been requested)
+
+| Item | Where it will live | Needed from phase |
+|---|---|---|
+| GCP organization/billing account; project IDs for dev/staging/prod | Terraform variables (not secret) | P12 (infra) |
+| Firebase projects (dev/staging/prod); Android `google-services.json` per env (public client config, not a secret, but kept out of VCS per env) | build flavour config | P11 (mobile) / P12 |
+| Firebase Admin access | Cloud Run service identity (no JSON key, D-022) | P3 (emulator locally) |
+| Cloud SQL instances; IAM DB users; migration-role password if needed | Secret Manager | P12 |
+| KMS key rings: `phone-kek`, `bank-kek`, `jwt-signing` (asymmetric) | Cloud KMS | P3 (local dev uses local test keys) |
+| HMAC key for `phone_lookup_hash` (versioned) | Secret Manager | P3 |
+| Super-admin bootstrap token (one-time) | Secret Manager | P10 |
+| Play Integrity: link the Cloud project, the app's package name and signing cert digest | Play Console + GCP | P11 |
+| Android upload key / app signing key | owner's secure keystore / Play App Signing, never in repo | P11 release |
+| TLS certificates / domains for api + admin hosts | Google-managed certificates, DNS | P12 |
+| IAP OAuth consent/client for the admin host | GCP | P10/P12 |
+| Email-sending provider (only if email OTP is chosen for the super admin, D-011) | Secret Manager | P10 |
+| Third-party SMS OTP provider (only if Firebase is replaced) | Secret Manager | optional |
+| Git hosting (GitHub) and CI identity via Workload Identity Federation | CI config, no stored keys | P1 (owner creates the remote) |
+| Future: payment provider / payout provider / bank reconciliation credentials | Secret Manager, per env, sandbox in non-prod | not in current scope |

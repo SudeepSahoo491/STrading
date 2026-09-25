@@ -1,0 +1,315 @@
+# Assumptions, Conflicts and Open Questions
+
+This file lists issues in `STrading.pdf` that are **genuinely unresolved**. The documentation does not invent answers for them.
+
+- **CONFLICT (C-xxx):** two parts of the PDF contradict each other.
+- **OPEN (Q-xxx):** the PDF is silent or ambiguous and an owner, legal or business decision is required.
+- **ASSUMPTION (A-xxx):** a working interpretation used in these docs. The owner should confirm or correct it.
+
+Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)). Where [DECISIONS.md](DECISIONS.md) has a *proposed* resolution, it is referenced. Proposals are **not** approved until the owner confirms them.
+
+**Status legend:** 🔴 blocks the phase listed · 🟡 needed before that phase finishes · 🟢 needed before production only.
+
+---
+
+## Part 1 — Conflicts inside the PDF
+
+### C-001 🟡 Reward example numbers contradict the reward formula (blocks P5 tests)
+- **Formula (§9):** `reward = price × 6.2% + ₹5`. For ₹2,000 that gives **₹129** (§9, §12 LOT-002, §78).
+- **Examples that don't match:**
+  - §12 and §28: ₹2,000 → reward **₹125**, capacity **₹2,125** ("You can currently list this product up to ₹2,125"; "Maximum allowed ₹2,125").
+  - §12: ₹700 → reward **₹47**. The formula gives ₹43.40 + ₹5 = **₹48.40**.
+  - §12: pooled total **₹2,872** (747 + 2,125). Using LOT-002 = 2,129 gives **₹2,876**. The remainder after an ₹800 sale is stated as ₹2,072; it should be ₹2,076.
+  - §25 and §31: ₹5,000 → reward **₹305**. The formula gives ₹310 + ₹5 = **₹315**. ₹305 matches 6.0% + ₹5.
+  - §78: "₹2,125 − ₹800 = ₹1,325" right after stating capacity ₹2,129.
+- **Why it matters:** reward and capacity tests need exact expected values.
+- **Proposal (D-007):** treat the formula as authoritative and the mismatched examples as typos. Tests will use formula-derived values. **The owner must confirm.**
+
+### C-002 🟡 Price filter ranges and search restriction (blocks P5 discovery)
+- §8: ₹100–₹500, ₹500–₹1,999, **₹2,000–₹10,000**. §25: ₹100–₹500, ₹500–₹1,999, **₹2,000–₹30,000**.
+- The bands overlap at ₹500. They leave out prices below ₹100 and above the top band.
+- §8 calls these "discovery filters, not hard maximum listing limits". §25 says "anyone can search **only** with these 3 price ranges".
+- **Questions:**
+  - Which top band is correct?
+  - Is ₹500 in the first band or the second?
+  - Are listings outside all bands unreachable in Buy?
+  - Is the minimum listing price ₹100?
+- **Note:** §39 makes the ranges remote-configurable, so the values can change later. The *semantics* still need a decision.
+
+### C-003 🔴 Super-admin "direct balance overwrite" vs the immutable ledger (blocks P2 ledger design)
+- §37: "Only the super admin can directly execute `UPDATE users SET balance = ...`" and "can manually overwrite financial/reward values".
+- Against that:
+  - §52: never use a single mutable `users.balance`; ledgers are the source of truth.
+  - §54: never silently rewrite remaining capacity.
+  - §38: never alter historical transactions.
+  - §67: audit is append-only.
+- **Proposal (D-009):** the super admin can **set a target value**. The system writes an immutable "set-to-target" adjustment (delta, before and after) with mandatory reason and audit. No raw SQL mutation. **The owner must confirm** that this meets the intent.
+
+### C-004 🟡 Admin reward override: lower only, or also above the maximum? (blocks P6)
+- §9 calls 6.2% the "MAXIMUM REWARD RATE". §10 says "Administrators can lower the reward percentage". §10 also says "Admin (developer) should be allowed to exceed or decrease the global maximum value set through ordinary configuration."
+- **Questions:**
+  - Who may exceed the maximum: only SUPER_ADMIN, or any ADMIN?
+  - Is there any hard ceiling?
+  - Does exceeding need second-admin approval?
+- **Proposal (D-030):** lowering is available to ADMIN. Exceeding is limited to SUPER_ADMIN with a reason and an expiry. This is pending confirmation.
+
+### C-005 🟡 Support replies editable vs append-only records (blocks P9)
+- §32: "Every admin response is recorded. And, that record also can be changed by the admin." §67: records are append-only and corrections create new events.
+- **Proposal (D-010):** an edit creates a new revision. The original is kept, is visible to admins, and is audited. The user sees the latest version marked "edited". **The owner must confirm.**
+
+### C-006 🔴 Discovery: anonymous random feed vs search and creator display (blocks P5 discovery and P11 Buy UI)
+- §42: "In the item listing page there will not be the seller's user name and display name. The products will come randomly automatically after each refresh. **People can't manually type product name or user name.**"
+- Against that:
+  - §25 has a search bar ("Search photos, videos, courses...") and filters for rating, newest and popular.
+  - §27 specifies full-text search over title, description, category and tags, with relevance ranking.
+  - §25 product cards show **Creator**.
+  - §26 product detail shows **Creator** and **Creator information**.
+- **Questions:**
+  - Is free-text search removed entirely, or only searching for specific product names and usernames?
+  - Are "Newest" and "Popular" sort orders still allowed when the feed is random?
+  - What creator information may the detail page show without letting buyers target a specific seller?
+- **Proposal (D-016):** a randomized feed inside the chosen price band plus category and filter chips. No free-text search. No seller username or display name on cards. Limited, non-identifying creator info on the detail page. **An owner decision is required.**
+
+### C-007 🔴 Referral-accountability thresholds (blocks P8)
+- §0A and §21A: **10 distinct** direct referrals blocked or frozen, **in any order**, triggers an admin freeze case for the referrer.
+- §0A: "if the **train-row wise 3** referred users got banned then also a red flag for the referrer". We read this as **3 consecutive referrals in sign-up order**.
+- §21A: "suppose the **first 4** referred people #1, #2, #3, #4 got blocked. Then the same condition applied like for 10 users."
+- **Questions:**
+  1. Is the "3 consecutive" rule a *red flag* (a risk signal only) or a *case* like the 10-rule?
+  2. Does "first 4" mean exactly referrals #1–#4, or any 4 consecutive?
+  3. Does "blocked" include FROZEN? The 10-rule says "blocked/frozen"; the 3-rule says "banned".
+  4. Is the referral link blocked automatically, or only by an admin decision? The PDF says "through admin".
+- **Proposal (D-024):** record `sequence_no` per referrer so any of these rules can be evaluated. Create cases only; no automatic blocking. **The rule definitions need owner confirmation.**
+
+### C-008 🟢 Role lists differ (needed before P3 finishes)
+- §4 roles: CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
+- §36 admin roles: Support Agent, Moderator, **Finance**, Admin, Super Admin.
+- **Questions:**
+  - Should FINANCE be added?
+  - Are SELLER and CREATOR distinct from CUSTOMER, or capabilities any verified user gains?
+- **Proposal (D-031):** consumer roles are **capabilities** (every user can buy, sell and create after accepting terms). Staff roles are a separate RBAC set: SUPPORT_AGENT, MODERATOR, FINANCE, ADMIN, SUPER_ADMIN.
+
+### C-009 🔴 Order status names differ across sections (blocks P6)
+- The same lifecycle is named differently in different sections:
+  - §14: `PAYMENT_PENDING / AWAITING_EVIDENCE`
+  - §15: `PENDING / UNDER_REVIEW / PAYMENT_VERIFIED`
+  - §56: `VERIFIED / COMPLETED`
+  - §62: `ORDER_LOCKED … COMPLETED` (UI)
+  - §77: `PAID`
+  - §18: settlement states
+- **Proposal (D-006):** one canonical order state machine, with a documented mapping from every PDF name. **The owner should confirm.**
+
+### C-010 🟢 Support-reply notification channel
+- §32: the user gets an in-app **and push** notification. §80: support reply appears "only in the app's side corner message box".
+- **Proposal (D-026):** follow §80, the more specific and later section, so support replies go to the in-app inbox only. This is pending confirmation.
+
+### C-011 🔴 Does resale capacity cap ORIGINAL listings? (blocks P5)
+- §7 ORIGINAL listing: "price (**But again the price value can be set according to his previous product buys**)". This suggests capacity limits original listings too.
+- §8: "The seller can set their desired price subject to platform rules" (configured min/max, category rules).
+- §12 and §76 describe capacity only for **resale**.
+- **Question:** is an original creator's listing price capped by their purchase-derived capacity? If yes, a new creator with no purchases could never list.
+
+### C-012 🟡 When is resale capacity consumed? (blocks P5)
+- §12: "If the user **lists/sells** one eligible product for ₹800: remaining capacity ₹2,072". §12 also says "When user makes a resale … backend consumes". §77: consume on sale.
+- **Proposal (D-015):** **reserve** capacity when the listing is published, **consume** it on a verified sale, **release** it if the listing is cancelled or expires. The sum of active listings can then never exceed capacity.
+
+### C-013 🟢 "No one can reverse engineer it" vs the PDF's own impossibility statements
+- §0 asks for security so strong that nobody can reverse engineer the app. §45 and §46 state that this is impossible and set the goal as "reverse engineering does not expose secrets or allow control of protected operations".
+- **Resolution:** already resolved by the PDF itself. It is documented here so the owner knows the design target (D-004).
+
+### C-014 🟢 "Total Reward Earned Today" combines two value types
+- §0 says never combine value concepts into one generic balance. §30 defines "Total Reward Earned Today = Purchase Rewards + Confirmed Referral Commission".
+- **Proposal:** show the combined total **with its two components visible underneath**, and label it "rewards", never "cash" or "balance". This is pending confirmation.
+
+### C-015 🔴 When does the seller settlement record come into existence? (blocks P6; found in the final audit)
+- §15 and §56 say "create seller entitlement/settlement record" **after** verification.
+- But §0A and §17 freeze "the associated seller entitlement/settlement" at **12 h**, before any verification. §18 also lists pre-verification settlement states (`PENDING_BUYER_EVIDENCE`, `PENDING_SELLER_EVIDENCE`, `VERIFYING`).
+- **Proposal (D-036):** create a *provisional* settlement record with the order, with no finalized proceeds. Finalize it only in the §56 transaction. **The owner should confirm.**
+
+---
+
+## Part 2 — Open questions
+
+### Legal / distribution (owner + counsel)
+
+**Q-001 🔴 (blocks production and any Play Store release; does not block backend development) Can the manual external payment model ship on Google Play?**
+- §34 refers to a "Google Play distributed build". §90 requires a billing strategy that matches Google Play rules for digital goods and warns against embedding UPI flows.
+- Google Play's payments policy generally requires Play Billing, or an approved alternative-billing program, for digital goods sold in-app.
+- **Question:** will the app be distributed through Google Play, or sideloaded/other stores? Has counsel reviewed this?
+- This decides whether `BillingRouter` needs a real mode other than manual.
+
+**Q-002 🟢 Legal approvals required by the PDF itself.**
+- (a) Pooled resale capacity (§12 legal gate).
+- (b) Any cash redemption of commission (§22).
+- (c) The overall reward + referral-commission + resale-capacity design. It compounds purchase value into higher resale ceilings, so counsel should review it against the rules for investment schemes, referral/multi-level schemes and prize/reward schemes in the target jurisdiction.
+
+These docs do not reach legal conclusions. They only flag that §12 and §22 require counsel sign-off.
+
+### Money and rewards
+
+**Q-003 🟡 (P6) Seller ₹5 reward.**
+- §9 says the seller gets ₹5 each time they submit UTR + screenshot after a buyer pays. §24 says the seller is notified of +5 *after UTR verification succeeds*.
+- **Questions:**
+  - Is it granted on submission or on verification? (Security proposal: on verification only.)
+  - Which ledger does it go in? Reward ledger with a distinct `entry_type`?
+  - Does it create resale capacity?
+  - Does it count in Home's "Total Purchase Rewards"?
+
+**Q-004 🟡 (P2) Reward unit semantics and rounding (§53, §55).**
+- The PDF requires an explicit definition.
+- **Proposal (D-007):** 1 reward unit = ₹0.01 equivalent (non-cash). Rates are stored in basis points. Round half up to the nearest paise. Confirm.
+
+**Q-008 🟡 (P7) Commission "added with the selling value" (§22).**
+- Does confirmed referral commission **add to the referrer's resale capacity**? If so, is it gated by the same legal flag as pooled capacity?
+
+**Q-009 🟢 "No cash withdrawal will be added later." (§22)**
+- Should this read as "cash withdrawal will never be offered", or "cash withdrawal is not offered now and may be added later"?
+- These docs currently assume **no withdrawal, ever, without explicit owner and counsel approval**.
+
+**Q-014 🟡 (P9) Refunds "in terms of total balance" (§38) and balance changes after a payment failure (§35).**
+- Is a buyer refund real money returned outside the app (seller to buyer, recorded with evidence), or a resale-capacity/reward credit inside the app?
+- §64 describes "seller/buyer refund instruction" with refund evidence, which suggests money returned externally.
+
+**Q-017 🔴 (P6) Platform fee and how it is collected.**
+- §88 records `platform fee` in the seller entitlement, and §89 lists "marketplace fee" policy. But buyers pay the **seller directly**, so the platform never holds the money.
+- **Questions:**
+  - Is there a platform fee in V1?
+  - If yes, how is it collected: invoiced to the seller, paid separately, or deducted from something?
+  - What is the amount?
+
+### Payment flow
+
+**Q-005 🔴 (P6) Timers and deadlines.**
+- (a) Does the seller's **12 h** evidence clock start at order creation (§17 shows "T+0 order pending") or when the buyer submits evidence? The seller can't confirm receipt before the buyer pays.
+- (b) How long does the **order lock** last before an abandoned order expires?
+- (c) What is the buyer's evidence deadline?
+- (d) If a seller submits late evidence after the 12 h freeze, is the entitlement unfrozen automatically once the order is verified, or only by an admin?
+
+**Q-011 🟡 (P8) The buyer false-UTR penalty (§0A, §18).**
+- What counts as one "incident": an order rejected by admin as a non-genuine payment?
+- What is the "configured penalty linked to the attempted product amount" deducted from? There is no wallet. Options: resale capacity, reward, a monetary fine paid externally, or behaviour points.
+- Should a false-UTR incident also deduct behaviour points?
+
+**Q-012 🟡 (P6) Approving and verifying payment destinations.**
+- §0A: seller destinations "can be approved". §21 and §88: "verified destination".
+- **Questions:**
+  - Who approves a destination: a Finance/Admin role, or automatically?
+  - How is it verified without a payout provider? Test transfer, document, manual check?
+  - Are destinations configured per seller or per listing? §13 step 8 says "for a specific listing/order".
+
+**Q-013 🟢 "Destination unavailable" threshold (§21).**
+- Is the trigger **2 or 3** buyer cancellations citing the destination, and within what time window?
+- Does it pause the destination automatically, or queue it for admin review?
+
+**Q-016 🔴 (P5) Listing quantity.**
+- Is a listing **single-unit**? That is the order-lock model: "order disappears from ordinary available-buy state", and the listing closes after sale.
+- Or can an ORIGINAL product be sold to **many buyers**, each receiving their own licence, like a normal digital store?
+- For RESALE the licence transfers, so single-unit is implied.
+
+**Q-029 🔴 (P6) V1 verification source.**
+- The PDF allows automated verification only through an authorized reconciliation source. None is named.
+- **Please confirm:** in V1, **every** order with evidence goes to **manual admin verification**. This has operational staffing implications.
+- Is any authorized bank/PSP statement or reconciliation API actually available to the business?
+
+**Q-036 🔴 (P6) Can an order be verified if the seller never submits evidence? (found in the final audit)**
+- §0A: the order stays PENDING "until the marketplace has received the required buyer **and** seller-side evidence **and** the backend verification process has succeeded."
+- If a buyer genuinely paid but the seller never responds, the seller is penalized (12 h / 48 h / +24 h) but the buyer never receives the product.
+- **Question:** may an admin verify the order on buyer evidence plus stronger evidence alone (e.g. a transaction video, §15) when the seller is unresponsive? Or must the order be cancelled or refunded?
+- The docs currently require both evidence packages and do not invent an exception.
+
+**Q-037 🟡 (P6/P7) Can purchase rewards be spent?**
+- §20 excludes "reward-credit usage where applicable" from commission. That implies rewards might be usable as credit toward purchases.
+- Everywhere else, rewards are only non-cash, non-withdrawable and non-transferable, and feed resale capacity. No section describes spending them.
+- **Question:** can a buyer pay part of a price with reward credit? The docs assume **no** until confirmed.
+
+**Q-038 🟡 (P6/P10) Which staff roles may approve or reject payment verification?**
+- §15: "UNDER_REVIEW → **Admin/support** verification". §36: Support Agent = "support only"; Finance = "transactions/settlements".
+- The docs currently allow FINANCE/ADMIN/SUPER_ADMIN, and SUPPORT_AGENT only to *request additional evidence*. Should support agents also verify?
+
+**Q-018 🟡 Configuration values the PDF leaves unset.**
+- minimum and maximum listing price
+- the cancellation-limit consequence: block cancellation only, or also a behaviour penalty?
+- the high-value adjustment threshold that needs second-admin approval
+- the commission PENDING → CONFIRMED delay ("sufficiently settled")
+- the "large-value listing" threshold that needs step-up authentication
+- per-type upload size limits and allowed file types
+- evidence screenshot size and format limits
+- access and refresh token lifetimes
+- admin session timeout
+
+The docs use placeholders. Values must be supplied through versioned policy config (§89).
+
+### Behaviour system
+
+**Q-006 🟡 (P8) Point mechanics.**
+- (a) Can points go below 0? Is there a floor?
+- (b) "At 4 points" vs "4 or below" (§21A): if an admin restores a user to exactly 4, does that immediately re-trigger an intervention case? Should restoration target *above* 4?
+- (c) Is the maximum hard-capped at 10?
+- (d) Does being at or below 4 automatically restrict activity, or only create a case?
+
+**Q-007 🟡 (P8) The +0.1 recovery triggers.**
+- Is "successful buy" a *verified completed purchase*?
+- Is "successful UTR submission as a seller" a *verified* order?
+- Should recovery be rate-limited to stop self-trading used to farm points?
+
+### Identity, admin, accounts
+
+**Q-010 🟢 User passwords in V1.**
+- §3 prefers OTP only, but §59 lists `/v1/auth/password/change`. Are user passwords included in V1?
+
+**Q-019 🟡 (P7) Referral capture and visibility.**
+- Is a referral code required at sign-up or optional? Can it be entered later?
+- How does the referral link carry the code: a deep link at install?
+- What Level B information may the referrer see? Privacy suggests masked usernames only.
+
+**Q-020 🔴 (P10) Super Admin identity.**
+- §36: the Super Admin sets an ID and password with "**Gmail + phone number** two-step verification" and can recover a forgotten username or password.
+- **Questions:**
+  - Should the Gmail verification use Google Sign-In (OIDC) or an emailed code? The latter needs an email-sending service.
+  - Which phone number and OTP provider?
+  - Is TOTP or a passkey acceptable as an added factor?
+- **Proposal:** D-011.
+
+**Q-021 🟡 (P10) Admin recruitment.**
+- §36: an admin can open the backend "after the Super admin will verify admin's UID and password".
+- **Proposal (D-012):** an invitation plus approval flow in which the Super Admin never learns admin passwords. Confirm.
+
+**Q-022 🟢 Account deletion and data retention.**
+- The PDF lists `account_deletion_requests` and `consent_records` tables and a data-retention policy, but defines no flow.
+- Play policy requires in-app account deletion. Audit, financial and fraud history must be kept.
+- What is retained, for how long, and what is anonymized?
+
+**Q-035 🟡 (P3) Username rules.**
+- Is the username chosen at sign-up? Unique? Changeable? What character rules apply?
+- Public UID: the proposed format is in D-023.
+
+### Content and product
+
+**Q-015 🟡 (P11) Missing screenshots.**
+- The PDF refers to "a page example" (§25) and "the sample examples in screenshot" (§61). **No screenshots are included in the PDF.**
+- Please add the reference screenshots to the project, e.g. `docs/reference/`, before UI implementation.
+- **Owner update:** the examples will go in `docs/reference/ui/` and cover about 3 tabs. They are small hints only and must not be copied wholesale; the STrading design is intended to be substantially different (see UI_SPEC.md, "Reference UI examples").
+
+**Q-024 🟡 (P4) Software, executables and archives.**
+- Are SOFTWARE products allowed in V1, given §73's warnings? Which formats (APK? ZIP?) are permitted?
+- A per-type allow-list is needed.
+
+**Q-023 🟢 Offline viewing.**
+- Confirm that V1 has **no** offline viewing (the §30 default).
+
+**Q-025 🟢 Jurisdiction and currency.**
+- Assumed **India only, INR only** (A-001). Confirm.
+
+**Q-034 🟢 Watermarking.**
+- Visible or invisible (forensic) watermarks? For which product types? §45 says "where practical".
+
+---
+
+## Part 3 — Working assumptions (please confirm)
+
+- **A-001:** India market, INR currency only, E.164 with +91 as the default region for normalization. Other countries' numbers are rejected until configured.
+- **A-002:** "The data must be stored for each user separately with separate column and rows in the Admin Panel" (headings of §51, §53, §54) means the admin panel shows **per-user views** (each user's ledgers, orders and events as separate rows and columns). It does **not** mean a physical table per user, which would be unsafe and unscalable.
+- **A-003:** ORIGINAL (§0A) = ORIGINAL_CREATION (§6). PLATFORM_CREATED is reserved for content the platform itself publishes.
+- **A-004:** `FEATURE_FLAG_POOLED_RESALE_CAPACITY` is FALSE in **all** environments by default. It may be switched on in dev/staging for testing only.
+- **A-005:** `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER` is FALSE in all environments. No provider SDK is added until a future, explicitly approved phase.
+- **A-006:** The admin web app is not distributed through any app store.
