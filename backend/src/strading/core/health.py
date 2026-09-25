@@ -5,8 +5,8 @@
   Failures return ``503 SERVICE_UNAVAILABLE``. Which check failed and why is logged
   server-side only; the response body carries no dependency or error detail.
 
-The probes are deliberately minimal (``SELECT 1`` / ``PING``). The real database layer
-(schemas, roles, sessions) belongs to Phase 2.
+The probes are deliberately minimal (``SELECT 1`` / ``PING``). The database probe reuses the
+application's shared ``Database`` engine, so readiness never opens a second pool.
 """
 
 from __future__ import annotations
@@ -20,12 +20,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Request
 from redis.asyncio import Redis
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from strading.core.config import Settings
 from strading.core.envelope import ErrorEnvelope, StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
+from strading.db.engine import Database
 
 logger = logging.getLogger(__name__)
 
@@ -47,16 +46,6 @@ class ReadyStatus(StrictModel):
     status: Literal["ready"]
 
 
-def _database_probe(url: str) -> tuple[Probe, Closer]:
-    engine: AsyncEngine = create_async_engine(url, pool_size=1, max_overflow=1, pool_pre_ping=True)
-
-    async def probe() -> None:
-        async with engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
-
-    return probe, engine.dispose
-
-
 def _redis_probe(url: str, timeout: float) -> tuple[Probe, Closer]:
     client: Redis = Redis.from_url(url, socket_connect_timeout=timeout, socket_timeout=timeout)
 
@@ -68,14 +57,14 @@ def _redis_probe(url: str, timeout: float) -> tuple[Probe, Closer]:
     return probe, client.aclose
 
 
-def build_readiness_checks(settings: Settings) -> tuple[list[ReadinessCheck], list[Closer]]:
-    """Create probes for every dependency configured in ``settings``."""
+def build_readiness_checks(
+    settings: Settings, db: Database | None
+) -> tuple[list[ReadinessCheck], list[Closer]]:
+    """Create probes for every configured dependency. ``db`` is the app's shared engine."""
     checks: list[ReadinessCheck] = []
     closers: list[Closer] = []
-    if settings.database_url is not None:
-        probe, closer = _database_probe(settings.database_url.get_secret_value())
-        checks.append(ReadinessCheck("database", probe))
-        closers.append(closer)
+    if db is not None:
+        checks.append(ReadinessCheck("database", db.ping))
     if settings.redis_url is not None:
         probe, closer = _redis_probe(
             settings.redis_url.get_secret_value(), settings.readiness_timeout_seconds

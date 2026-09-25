@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phase 0 is complete. Phase 1 is built on branch `feature/p1-foundation` and awaiting owner review. P2 has not started.**
+**Current status: Phases 0 and 1 are complete (P1 merged to `develop`). Phase 2 is complete and committed on branch `feature/p2-database-foundation` (not yet merged to `develop`). P3 has not started.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -25,7 +25,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 1 — Repository foundation and backend skeleton (built, awaiting owner review)
+## Phase 1 — Repository foundation and backend skeleton ✅
 **Goal:** a safe, reproducible project skeleton with no business features.
 **Prerequisites**
 - The owner has said `START IMPLEMENTATION`.
@@ -50,9 +50,9 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 2 — Database foundation and ledger primitives
+## Phase 2 — Database foundation and ledger primitives ✅
 **Goal:** the persistence patterns every later feature depends on.
-**Prerequisites:** P1. 🔴 **C-003** decided (D-009) and **Q-004** confirmed (D-007: units and rounding).
+**Prerequisites:** P1. ✅ **C-003** decided (D-039) and ✅ **Q-004** confirmed (D-007 + D-040: units and rounding).
 **Scope**
 - Alembic set up with schemas `core`, `ledger`, `audit`, `ops` (D-025) and separate DB roles (app, admin, migration, read-only) with grants.
 - `audit.audit_logs`: append-only, hash-chained, with an update/delete-blocking trigger (D-008, D-025).
@@ -68,13 +68,59 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - The app role cannot UPDATE or DELETE ledger/audit rows; tests assert that permission is denied.
 - Audit hash-chain verification detects a manual tamper in a test.
 - An idempotency replay returns an identical response. Concurrent duplicate requests create exactly one record (race test).
-- Reward formula tests: ₹2,000 → 12900 paise; ₹700 → 4840; ₹5,000 → 31500 (per D-007, pending C-001).
+- Reward formula tests: ₹2,000 → 12900 paise; ₹700 → 4840; ₹5,000 → 31500 (per D-007/D-040; C-001 resolved: the formula wins).
+
+
+### P2 → P3 boundary (audit of 2026-09-26)
+**Result: P2 contains only the database foundation and ledger primitives.** A search of all P2 source, migrations and tests found **no** P3 functionality: no users, sessions, phone identity, authentication, tokens, passwords, consent, RBAC or authorization.
+- **P2 creates exactly six tables:** `audit.audit_logs`, `ops.idempotency_keys`, `ops.outbox_events`, `core.feature_flags`, `core.remote_configs`, `core.policy_versions`. It also creates the three `*_current` views, three SQL functions (`ops.forbid_mutation`, `audit.compute_row_hash`, `audit.chain_audit_row`) and four NOLOGIN group roles.
+- **P2 exposes only `/health/live` and `/health/ready`.** They are unauthenticated by design (infrastructure; kept off the public load balancer, P12). Every P3 endpoint must authenticate.
+- **P2 placeholders that P3 fills, without P2 implementing them:**
+  - the idempotency `PrincipalResolver` (the only stand-in lives in `tests/integration/test_idempotency.py`, never in `src/`)
+  - the audit `Actor` label (`USER`/`ADMIN`/`SYSTEM` plus ID; it identifies, it does not authenticate)
+  - `runtime_config` writes, which perform **no authorization** (documented); callers enforce it (P3 framework, P10 admin API). The database already limits config writes to the admin role.
+
+**P3 must build on these P2 components and must not recreate them:**
+
+| Need in P3 | Use this P2 component |
+|---|---|
+| DB access and transactions | `strading.db.engine.Database` (`app.state.db`, `transaction()`); one engine per process |
+| New tables | new Alembic revisions chained after `0004_runtime_config`; `strading.db.base.Base`; `sql_helpers.owned_by_migrator`; column-level grants to `strading.db.roles` groups, following the `ops.*` pattern |
+| Append-only P3 tables (`consent_records`, `user_status_events`, session history if kept as rows) | `sql_helpers.append_only_guard` + `append_only_grants` |
+| Internal and public IDs | `strading.core.ids.uuid7`, `new_public_id("USR")` |
+| Security audit (login, logout, session revoke, refresh-token reuse, step-up) | `strading.audit.record_audit` with `Actor("USER", <public_id>)` |
+| Side effects (e.g. "new device" notification) | `strading.ops.outbox.enqueue_event` |
+| Retries of mutating auth endpoints | `strading.ops.idempotency.idempotency(...)`, with the **real authenticated principal** as resolver |
+| Security switches (e.g. dev integrity stub) | `strading.runtime_config` flags; add new keys to `KNOWN_FLAGS` |
+| Errors | `AppError` + `ErrorCode`; add `SESSION_REVOKED`, `STEP_UP_REQUIRED`, `INTEGRITY_CHECK_FAILED`, `TERMS_NOT_ACCEPTED` there (IDOR still returns `NOT_FOUND`) |
+| Log masking of phone numbers and tokens | `strading.core.masking` (P1); extend patterns additively, never weaken |
+| Correlation for background work | `strading.core.request_context.correlation_scope` |
+| Test infrastructure | `tests/integration/conftest.py` (`db_urls`, migrated template, per-role logins) and `db_helpers.py` |
+
+**Must stay untouched by P3** unless a documented dependency requires a change, recorded as a D- entry:
+- migrations `0001`–`0004` (never edit an applied migration; add new revisions)
+- the SQL emitted by the existing `sql_helpers` functions
+- the audit hash-chain trigger and function, and the audit writer's masking
+- `domain/money.py`, `db/ledger.py`
+- the idempotency and outbox semantics
+- the `runtime_config` rules (capacity model and pooled flag)
+- the ID formats
+
+**Allowed additive extension points:** `ErrorCode` members, new `Settings` fields (secrets as `SecretStr` with no default), `KNOWN_FLAGS`/`KNOWN_REMOTE_CONFIGS`, `PUBLIC_ID_PREFIXES`, new masking patterns, and routers/dependencies passed to `create_app`.
+
+**Notes for P3 design:**
+- **Audit volume:** audit inserts are serialized by the chain lock. Audit security-relevant events (login, logout, revoke, reuse detection, step-up), not every token refresh or request; access logs cover the rest.
+- **Masking by key name:** audit snapshots and log fields whose key contains `token`, `secret`, `otp`, `password`, `pin`, `card` or `signature` are fully redacted, and `phone`/`account` keys keep only the last 4 digits. Name non-secret fields accordingly (e.g. `family_id`, not `token_family_id`), or they will be redacted.
+- **Principal format:** the idempotency principal and the audit `actor_id` must be unambiguous across user and staff identities (e.g. `USR-…` vs a staff prefix). Staff get a registered public-ID prefix in P10.
+- **Open follow-ups landing in P3:**
+  - from D-038: the Redis outage policy, `retry_after` on `RATE_LIMITED`, the refusal of `FIREBASE_AUTH_EMULATOR_HOST` outside `local`/`test`, the security log stream
+  - from D-041: encrypt stored idempotent responses for sensitive endpoints (KMS, P3/P6), and the real principal resolver
 
 ---
 
 ## Phase 3 — Identity, sessions and authorization
 **Goal:** phone-verified, one-account-per-phone identity, and backend-authoritative sessions and RBAC.
-**Prerequisites:** P2. 🔴 D-005 confirmed. 🟡 Q-035 (username rules), C-008/D-031 (roles/capabilities), Q-010 (passwords in V1?).
+**Prerequisites:** P2 (see the P2 → P3 boundary above; P3 reuses the P2 components listed there). 🔴 D-005 confirmed. 🟡 Q-035 (username rules), C-008/D-031 (roles/capabilities), Q-010 (passwords in V1?).
 **Scope**
 - `users`, `user_auth_identities`, `user_sessions`, `consent_records`, `devices`.
 - E.164 normalization, envelope-encrypted phone, HMAC lookup hash, last-4 (§3, D-027). Local development uses local test keys only.

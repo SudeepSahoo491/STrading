@@ -24,6 +24,9 @@ FROM base AS runtime
 RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
+# Migrations ship in the image so the same artifact can run `alembic upgrade head` (migrate job).
+COPY alembic.ini ./
+COPY migrations ./migrations
 ENV PATH="/app/.venv/bin:${PATH}"
 USER app
 EXPOSE 8000

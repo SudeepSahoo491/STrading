@@ -135,13 +135,13 @@ id, product_id / listing_id, reason, status, assigned_admin_id, decision, decide
 ## 6. Rewards and resale capacity (ledgers)
 
 ### `core.reward_configs` (PDF)
-id, version, default_rate_bps (620), fixed_reward_paise (500), seller_evidence_reward_paise (500, pending Q-003), reward_unit_value_paise (1, D-007), rounding_rule (`HALF_UP_PAISE`), effective_from, created_by_admin_id, reason. Versioned; never mutated.
+id, version, default_rate_bps (620), fixed_reward_paise (500), seller_evidence_reward_paise (500, pending Q-003), reward_unit_value_paise (100: 1 point = ₹1, D-040), rounding_rule (`HALF_UP_PAISE`), effective_from, created_by_admin_id, reason. Versioned; never mutated.
 
 ### `core.reward_overrides` (proposed; §10 storage list)
 id, default_rate_bps, override_rate_bps, fixed_component_paise, reason, admin_id, starts_at, expires_at, target_product_id, target_listing_id, target_order_id, approval_id, created_at. Append-only; a revocation is a new row.
 
 ### `ledger.reward_ledger` (PDF §53)
-id, public_id, user_id, source_type (`ORDER_PURCHASE`, `SELLER_EVIDENCE`, `ADJUSTMENT`, `REVERSAL`), source_id, entry_type (`PURCHASE_REWARD`, `SELLER_EVIDENCE_REWARD`, `ADJUSTMENT`, `REVERSAL`), amount_minor BIGINT (reward units; sign indicates credit/debit), currency ('INR-REWARD' unit label), description, status (`PENDING`, `CONFIRMED`, `REVERSED`), reward_policy_version, reward_config_snapshot JSONB, created_at, reversal_of (FK self).
+id, public_id, user_id, source_type (`ORDER_PURCHASE`, `SELLER_EVIDENCE`, `ADJUSTMENT`, `REVERSAL`), source_id, entry_type (`PURCHASE_REWARD`, `SELLER_EVIDENCE_REWARD`, `ADJUSTMENT`, `REVERSAL`), amount_paise BIGINT (exact reward value in paise; 1 point = 100 paise, D-040; sign indicates credit/debit), currency ('INR-REWARD' unit label), description, status (`PENDING`, `CONFIRMED`, `REVERSED`), reward_policy_version, reward_config_snapshot JSONB, created_at, reversal_of (FK self).
 - **Constraint:** `UNIQUE(source_type, source_id, entry_type)` for non-adjustment entries, so the same order can never produce a duplicate reward.
 - **Write rule (D-037):** purchase-reward and seller-evidence-reward entries are inserted **only** inside the finalization transaction T5, never at order creation or evidence submission. `PENDING` exists only for post-verification holds, such as §43 "delay reward confirmation" during a fraud review. It never means "awaiting payment verification". The "reward pending" text the UI shows before verification is computed from the order's reward snapshot, not from a ledger row.
 - Index `(user_id, created_at)`.
@@ -314,7 +314,7 @@ id, public_id (`case_id`), referrer_user_id, rule_code (`TEN_DISTINCT`, `FIRST_N
 id, public_id, order_id, amount_paise, method (`EXTERNAL_MANUAL`, `CAPACITY_CREDIT`, per Q-014), evidence_file_id, status, case_id, approved_by, approval_id, created_at.
 
 ### `ledger.adjustments` (PDF §37)
-adjustment_id (id, `ADJ-…`), user_id, type (`RESALE_CAPACITY_ADJUSTMENT`, `REWARD_ADJUSTMENT`, `COMMISSION_ADJUSTMENT`, `SETTLEMENT_ADJUSTMENT`, `PENALTY`, `BEHAVIOUR_ADJUSTMENT`), amount (units per type), kind (`DELTA`, `SET_TO_TARGET`), case_or_ticket_id, reason, old_derived_state JSONB, new_derived_state JSONB, admin_actor_id, approval_id (for high-value), created_at. Append-only.
+adjustment_id (id, `ADJ-…`), user_id, type (`RESALE_CAPACITY_ADJUSTMENT`, `REWARD_ADJUSTMENT`, `COMMISSION_ADJUSTMENT`, `SETTLEMENT_ADJUSTMENT`, `PENALTY`, `BEHAVIOUR_ADJUSTMENT`), amount (units per type), kind (`DELTA`, `SET_TO_TARGET`), case_or_ticket_id, reason, old_derived_state JSONB, new_derived_state JSONB, admin_actor_id, approval_id (for high-value), created_at. Append-only. **"Delete" hides an adjustment from normal admin-panel views only (D-039):** recorded as an append-only `ledger.adjustment_visibility_events` row (id, adjustment_id, action `HIDE`/`UNHIDE`, actor (SUPER_ADMIN), reason, created_at) plus an audit entry. The current visibility is the latest event. The adjustment and its balance effect always remain. Only SUPER_ADMIN can see hidden entries and unhide them.
 
 ### `core.approval_requests` (proposed; §37 second-admin approval)
 id, action_type, payload_hash, requested_by, approved_by (≠ requested_by), status, created_at, decided_at.
@@ -352,12 +352,12 @@ Never exposed through consumer APIs (§41).
 - **`core.admin_roles` (PDF):** admin_user_id, role (`SUPPORT_AGENT`, `MODERATOR`, `FINANCE`, `ADMIN`, `SUPER_ADMIN`), granted_by, granted_at.
 - **(proposed)** `core.admin_invitations`, `core.admin_mfa_factors` (TOTP secret encrypted / passkey credential), `core.admin_sessions`, `core.system_bootstrap` (single row: bootstrapped_at).
 - **`core.admin_actions` (PDF):** id, admin_user_id, action, target refs, request_id, created_at. It is a fast operational index; the authoritative trail is `audit_logs`.
-- **`core.feature_flags` (PDF):** key, value, changed_by, reason, legal_approval_ref (for pooled capacity), version. Changes are audited.
-- **`core.remote_configs` (PDF):** key, value JSONB (schema-validated), class (`PUBLIC_UI`, `ECONOMIC`, `SECURITY`) (D-032), version, changed_by, reason, effective_from.
-- **`core.policy_versions` (proposed; §89):** policy_key, version, document/params JSONB, effective_from, approved_by. Referenced by every transaction's `*_policy_version`.
-- **`audit.audit_logs` (PDF §67):** audit_id, actor_type, actor_id, action, resource_type, resource_id, before_snapshot JSONB, after_snapshot JSONB (sensitive fields masked), reason, request_id, ip_coarse, user_agent_hash, created_at, prev_hash, row_hash. Append-only and hash-chained (D-025). Indexes: `(resource_type, resource_id)`, `(actor_id, created_at)`, `(action, created_at)`.
-- **`ops.idempotency_keys` (PDF §57):** key, user_or_admin_id, endpoint, request_fingerprint (hash of the canonical body), response_status, response_body (encrypted if sensitive), created_at, expires_at. `UNIQUE(user_or_admin_id, endpoint, key)`.
-- **`ops.outbox_events` (PDF §58):** id, aggregate_type, aggregate_id, event_type, payload JSONB, created_at, dispatched_at, attempts, last_error.
+- **`core.feature_flags` (PDF):** key, version, value, changed_by, reason, legal_approval_ref (for pooled capacity), created_at. PK (key, version); append-only history with a `feature_flags_current` view. Changes are audited (built in P2, D-041).
+- **`core.remote_configs` (PDF):** key, version, value JSONB (validated per known key), config_class (`PUBLIC_UI`, `ECONOMIC`, `SECURITY`) (D-032), changed_by, reason, effective_from, created_at. PK (key, version); append-only; `remote_configs_current` view (built in P2).
+- **`core.policy_versions` (proposed; §89):** policy_key, version, params JSONB, effective_from, approved_by, reason, created_at. PK (policy_key, version); append-only; `policy_versions_current` view. Referenced by every transaction's `*_policy_version` (built in P2).
+- **`audit.audit_logs` (PDF §67):** audit_id, actor_type, actor_id, action, resource_type, resource_id, before_snapshot JSONB, after_snapshot JSONB (sensitive fields masked), reason, request_id, ip_coarse, user_agent_hash, created_at, prev_hash, row_hash, plus `chain_position` (UNIQUE). Append-only and hash-chained (D-025); chain fields and created_at are assigned by a trigger (D-041, built in P2). Indexes: `(resource_type, resource_id)`, `(actor_id, created_at)`, `(action, created_at)`.
+- **`ops.idempotency_keys` (PDF §57):** id, principal_id, endpoint, idempotency_key (UUID), request_fingerprint (SHA-256 of method + endpoint + canonical body), response_status, response_body (encryption for sensitive endpoints: P3/P6), created_at, completed_at, expires_at. `UNIQUE(principal_id, endpoint, idempotency_key)` (built in P2, D-041).
+- **`ops.outbox_events` (PDF §58):** id (UUIDv7), aggregate_type, aggregate_id, event_type, payload JSONB, correlation_id, created_at, dispatched_at, attempts, last_error (error type only). Partial index on pending rows (built in P2).
 - **`ops.scheduled_jobs` (proposed):** id, job_type, subject_id, run_at, status, idempotency_key. Mirrors Cloud Tasks for the sweeper.
 
 ---

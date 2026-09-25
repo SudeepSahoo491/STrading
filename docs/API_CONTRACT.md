@@ -17,7 +17,7 @@ This is a *contract plan*. The OpenAPI schema generated in Phase 1 onward become
   - Sensitive routes also carry `X-Device-Proof` (a Keystore-key signature over method + path + body hash + timestamp + nonce) and `X-Integrity-Token` (Play Integrity), per D-004.
   - Admin: IAP header + admin session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`) + CSRF token.
 - **Authorization:** every endpoint checks permissions server-side and applies object-level ownership checks (§50). Another user's object returns `404 NOT_FOUND`.
-- **Idempotency (§57):** mandatory `Idempotency-Key` (UUID) on every mutating money, entitlement or evidence endpoint, marked **🔁**. The server stores key + request fingerprint + response. A same key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`.
+- **Idempotency (§57):** mandatory `Idempotency-Key` (UUID) on every mutating money, entitlement or evidence endpoint, marked **🔁**. The server stores key + request fingerprint + response, scoped to the caller and endpoint. A same key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`. A repeated request returns the stored response byte-for-byte with header `Idempotent-Replayed: true`. A missing or non-UUID key returns `422 VALIDATION_ERROR` (`loc: header.Idempotency-Key`). A duplicate arriving while the original is still running waits, and after 10 s returns `409 CONFLICT_STATE` (retry). A failed request does not consume its key. Keys are kept for 7 days (D-041).
 - **Server-authoritative (🛡):** the server computes these fields and rejects or ignores them if the client sends them: price limits, reward, commission, capacity, status, verified flags, ownership, owner IDs, roles.
 - **Validation:** Pydantic models with `extra="forbid"` (mass-assignment protection), strict types, string length limits and enum checks.
 - **Money in responses:** `{ "amount_paise": 212900, "display": "₹2,129" }`. The client never computes money.
@@ -204,7 +204,9 @@ Card fields: `listing_id, product_id, preview_url (short-lived), title, product_
 
 | Method & path | Idem | Notes |
 |---|---|---|
-| POST `/v1/admin/adjustments` | 🔁 | `{user_id, type, kind: DELTA\|SET_TO_TARGET, amount, case_id, reason}`. 🔐 and 👥 for high value. SET_TO_TARGET is super admin only (D-009). |
+| POST `/v1/admin/adjustments` | 🔁 | `{user_id, type, kind: DELTA\|SET_TO_TARGET, amount, case_id, reason}`. 🔐 and 👥 for high value. SET_TO_TARGET is super admin only (D-009 → D-039). Lists and per-user views exclude hidden adjustments unless the caller is SUPER_ADMIN (`include_hidden=true`). |
+| POST `/v1/admin/adjustments/{id}/hide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Hides from normal admin views only; the adjustment stays effective. Audited. |
+| POST `/v1/admin/adjustments/{id}/unhide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Audited. |
 | POST `/v1/admin/freezes` | 🔁 | `{subject_type: USER\|LISTING\|SETTLEMENT\|ORDER\|REFERRAL_CODE, subject_id, action: FREEZE\|UNFREEZE\|BLOCK\|UNBLOCK, reason, case_id}` 🔐 |
 | POST `/v1/admin/penalties` | 🔁 | `{user_id, case_id, penalty per policy_version}` 🔐 |
 | POST `/v1/admin/config` | 🔁 | `{key, value, class, reason, effective_from}`. Rules per D-032. |

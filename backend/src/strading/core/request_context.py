@@ -1,8 +1,17 @@
-"""Per-request context shared by logging, the envelope and (later) audit/outbox writers."""
+"""Per-request context shared by logging, the envelope, audit rows and outbox events.
+
+HTTP requests bind a ``REQ-`` ID in the request middleware. Work that does not start from an
+HTTP request (outbox dispatcher, workers, timers) must open a ``correlation_scope()`` so its
+logs and audit rows still carry a correlation ID (``JOB-...``).
+"""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
+
+from strading.core.ids import new_job_id
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
@@ -18,3 +27,13 @@ def bind_request_id(request_id: str) -> Token[str | None]:
 
 def reset_request_id(token: Token[str | None]) -> None:
     _request_id.reset(token)
+
+
+@contextmanager
+def correlation_scope(correlation_id: str | None = None) -> Iterator[str]:
+    """Bind a correlation ID (default: a new ``JOB-`` ID) for non-HTTP work."""
+    token = bind_request_id(correlation_id or new_job_id())
+    try:
+        yield _request_id.get() or ""
+    finally:
+        reset_request_id(token)

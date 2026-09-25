@@ -9,6 +9,8 @@ from pydantic import ValidationError
 from strading.api.main import create_api_app
 from strading.core.config import Settings, get_settings
 
+DB_URL = "postgresql+asyncpg://nobody@127.0.0.1:1/none"
+
 
 def test_reads_prefixed_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STRADING_ENV", "dev")
@@ -33,14 +35,20 @@ def test_connection_urls_are_secret_and_never_rendered() -> None:
 
 @pytest.mark.parametrize("env", ["staging", "prod"])
 def test_docs_cannot_be_enabled_in_hardened_environments(env: str) -> None:
-    with pytest.raises(ValidationError):
-        Settings(env=env, docs_enabled=True)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="docs"):
+        Settings(env=env, docs_enabled=True, database_url=DB_URL)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("env", ["staging", "prod"])
 def test_debug_logging_is_rejected_in_hardened_environments(env: str) -> None:
-    with pytest.raises(ValidationError):
-        Settings(env=env, log_level="DEBUG")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError, match="DEBUG"):
+        Settings(env=env, log_level="DEBUG", database_url=DB_URL)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("env", ["staging", "prod"])
+def test_database_url_is_required_in_hardened_environments(env: str) -> None:
+    with pytest.raises(ValidationError, match="STRADING_DATABASE_URL"):
+        Settings(env=env, database_url=None)  # type: ignore[arg-type]
 
 
 def test_environment_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,7 +69,9 @@ def test_invalid_service_name_is_rejected() -> None:
 
 @pytest.mark.parametrize(("env", "enabled"), [("local", True), ("dev", True), ("prod", False)])
 def test_docs_default_per_environment(env: str, enabled: bool) -> None:
-    settings = Settings(env=env, database_url=None, redis_url=None)  # type: ignore[arg-type]
+    # Hardened environments require a database URL; the engine never connects in this test.
+    database_url = "postgresql+asyncpg://nobody@127.0.0.1:1/none" if env == "prod" else None
+    settings = Settings(env=env, database_url=database_url, redis_url=None)  # type: ignore[arg-type]
     assert settings.api_docs_enabled is enabled
 
     with TestClient(create_api_app(settings)) as client:

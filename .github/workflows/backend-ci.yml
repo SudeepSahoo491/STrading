@@ -62,7 +62,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: uv sync --frozen
       - name: Bandit (SAST)
-        run: uv run bandit -c pyproject.toml -r src
+        run: uv run bandit -c pyproject.toml -r src migrations
       - name: Dependency audit (pip-audit on the locked set)
         run: |
           uv export --frozen --format requirements-txt --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"

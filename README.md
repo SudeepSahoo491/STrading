@@ -6,7 +6,7 @@ untrusted clients.
 
 - **Specification:** `STrading.pdf` (kept locally, never committed) distilled into [docs/](docs/).
   Start with [CLAUDE.md](CLAUDE.md) and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
-- **Status:** Phase 1 (repository foundation and backend skeleton). No business features yet.
+- **Status:** Phase 2 (database foundation and ledger primitives) built on top of Phase 1. No business features yet.
 
 ## Repository layout (D-001)
 
@@ -27,7 +27,9 @@ Prerequisite: Docker Desktop with the engine running.
 docker compose up --build -d
 ```
 
-This starts PostgreSQL 16, Redis and the API on `127.0.0.1` only. Check it:
+This starts PostgreSQL 16 and Redis, applies the database migrations (one-shot `migrate`
+service), and starts the API on `127.0.0.1` only. The API connects as the least-privilege
+`strading_api` user. Check it:
 
 ```sh
 curl http://127.0.0.1:8000/health/ready
@@ -53,9 +55,19 @@ uv sync                                   # create .venv from the lockfile
 uv run pytest                             # unit tests + integration tests (need Docker)
 uv run ruff format --check . && uv run ruff check .
 uv run mypy                               # strict type checking
-uv run bandit -c pyproject.toml -r src    # SAST
+uv run bandit -c pyproject.toml -r src migrations   # SAST
 uv run python -m strading.tools.export_openapi   # regenerate openapi/api-v1.json
 ```
+
+Database migrations (Alembic, schemas `core`, `ledger`, `audit`, `ops`):
+
+```sh
+uv run --env-file .env.local alembic upgrade head      # apply
+uv run --env-file .env.local alembic downgrade -1      # step back
+uv run --env-file .env.local alembic upgrade head --sql  # print SQL for review
+```
+
+Outbox dispatcher (local logging publisher): `uv run --env-file .env.local python -m strading.ops.dispatch_outbox --once`
 
 Run the API outside Docker against the compose databases:
 

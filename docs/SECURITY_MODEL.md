@@ -85,7 +85,9 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 | Freeze/unfreeze settlement | — | — | 🔐 | 🔐 | 🔐 |
 | Refunds, reversals | — | — | 🔐👥 | 🔐👥 | 🔐 |
 | Resale-capacity / reward adjustments | — | — | 🔐👥 | 🔐👥 | 🔐 |
-| Set-to-target overwrite (D-009) | — | — | — | — | 🔐 |
+| Set-to-target overwrite (D-009 → D-039) | — | — | — | — | 🔐 |
+| Hide an adjustment from admin views (D-039) | — | — | — | — | 🔐 |
+| See hidden adjustments / unhide (D-039) | — | — | — | — | 🔐 |
 | Lower reward rate override | — | — | 🔐 | 🔐 | 🔐 |
 | Exceed global reward maximum (D-030) | — | — | — | — | 🔐 |
 | Behaviour adjustments / restore to 4 | — | — | — | 🔐 | 🔐 |

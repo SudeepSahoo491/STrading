@@ -35,6 +35,7 @@ class ErrorCode(StrEnum):
     CONFLICT_STATE = "CONFLICT_STATE"
     PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
     VALIDATION_ERROR = "VALIDATION_ERROR"
+    IDEMPOTENCY_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED"
     RATE_LIMITED = "RATE_LIMITED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
@@ -49,14 +50,29 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.CONFLICT_STATE: (409, "The request conflicts with the current state."),
     ErrorCode.PAYLOAD_TOO_LARGE: (413, "The request is too large."),
     ErrorCode.VALIDATION_ERROR: (422, "The request is invalid."),
+    ErrorCode.IDEMPOTENCY_KEY_REUSED: (
+        422,
+        "This Idempotency-Key was already used with a different request.",
+    ),
     ErrorCode.RATE_LIMITED: (429, "Too many requests. Please try again later."),
     ErrorCode.INTERNAL_ERROR: (500, "An unexpected error occurred. Please try again later."),
     ErrorCode.SERVICE_UNAVAILABLE: (503, "The service is temporarily unavailable."),
 }
 
+# Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.
 _STATUS_TO_CODE: dict[int, ErrorCode] = {
-    status: code for code, (status, _) in _CATALOGUE.items()
-} | {400: ErrorCode.VALIDATION_ERROR}
+    400: ErrorCode.VALIDATION_ERROR,
+    401: ErrorCode.UNAUTHENTICATED,
+    403: ErrorCode.FORBIDDEN,
+    404: ErrorCode.NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
+    409: ErrorCode.CONFLICT_STATE,
+    413: ErrorCode.PAYLOAD_TOO_LARGE,
+    422: ErrorCode.VALIDATION_ERROR,
+    429: ErrorCode.RATE_LIMITED,
+    500: ErrorCode.INTERNAL_ERROR,
+    503: ErrorCode.SERVICE_UNAVAILABLE,
+}
 
 
 def status_for(code: ErrorCode) -> int:

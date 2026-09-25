@@ -22,6 +22,7 @@ from strading.core.health import build_readiness_checks
 from strading.core.health import router as health_router
 from strading.core.logging_config import configure_logging
 from strading.core.middleware import RequestContextMiddleware
+from strading.db.engine import Database
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,13 @@ COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 def _lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        checks, closers = build_readiness_checks(settings)
+        db: Database | None = None
+        if settings.database_url is not None:
+            db = Database(
+                settings.database_url.get_secret_value(), pool_size=settings.database_pool_size
+            )
+        app.state.db = db
+        checks, closers = build_readiness_checks(settings, db)
         app.state.readiness_checks = checks
         logger.info("service_started", extra={"readiness_checks": [c.name for c in checks]})
         try:
@@ -43,6 +50,8 @@ def _lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContextMan
         finally:
             for close in closers:
                 await close()
+            if db is not None:
+                await db.dispose()
             logger.info("service_stopped")
 
     return lifespan
@@ -67,6 +76,7 @@ def create_app(
         lifespan=_lifespan(settings),
     )
     app.state.settings = settings
+    app.state.db = None
     app.state.readiness_checks = []
 
     register_exception_handlers(app)

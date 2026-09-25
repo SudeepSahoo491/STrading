@@ -1,6 +1,6 @@
 # STrading local development environment. LOCAL ONLY: never use for staging or production.
 #
-#   docker compose up --build -d          # PostgreSQL 16 + Redis + API on http://127.0.0.1:8000
+#   docker compose up --build -d          # PostgreSQL 16 + Redis + migrations + API on :8000
 #   docker compose --profile emulators up -d   # also the GCS and Firebase Auth emulators
 #
 # Every port is bound to 127.0.0.1. There are no credentials in this file: PostgreSQL uses
@@ -35,6 +35,22 @@ services:
       timeout: 3s
       retries: 20
 
+  # One-shot: apply migrations as the migration identity, then create the local-only login
+  # users (strading_api etc.). Exits 0 when done; the API waits for it.
+  migrate:
+    build:
+      context: ./backend
+    command: ["sh", "-c", "alembic upgrade head && python -m strading.tools.local_db_users"]
+    environment:
+      STRADING_ENV: local
+      STRADING_MIGRATION_DATABASE_URL: postgresql+asyncpg://strading@postgres:5432/strading
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
   api:
     build:
       context: ./backend
@@ -42,13 +58,14 @@ services:
       STRADING_ENV: local
       STRADING_SERVICE_NAME: api
       STRADING_LOG_LEVEL: INFO
-      STRADING_DATABASE_URL: postgresql+asyncpg://strading@postgres:5432/strading
+      # Least privilege locally too: strading_api is a member of the strading_app role.
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_api@postgres:5432/strading
       STRADING_REDIS_URL: redis://redis:6379/0
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:

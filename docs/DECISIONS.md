@@ -112,7 +112,7 @@ Settlement states (§18) stay a **separate** state machine on the settlement ent
 
 All transitions are validated server-side with an explicit transition table, recorded in `order_status_history`, idempotent and audited.
 
-## D-007 — Money, rates, reward units, rounding, behaviour points · Proposed (§53 and §55 require an explicit definition)
+## D-007 — Money, rates, reward units, rounding, behaviour points · Approved by owner (P2, 2026-09-26), reward unit superseded by D-040
 - **Currency amounts:** `BIGINT` paise (₹1 = 100). No floating point anywhere, including the client, which receives preformatted strings plus integer minor units.
 - **Rates:** integer **basis points** (6.2% = 620 bps; 0.5% = 50 bps; 3.2% = 320 bps).
 - **Reward formula:** `reward_paise = round_half_up(price_paise × rate_bps / 10000) + fixed_reward_paise`. Integer arithmetic only: `(price_paise × rate_bps + 5000) // 10000`.
@@ -134,7 +134,7 @@ All transitions are validated server-side with an explicit transition table, rec
   - Corrections are reversal entries (`reversal_of`) or adjustment entries.
 - Status progressions on ledger items (for example commission PENDING → CONFIRMED) are recorded as **new status-event rows**, not row mutation. The exception is narrowly scoped mutable projection tables that are rebuildable from events.
 
-## D-009 — Super-admin "overwrite" implemented as a set-to-target adjustment · Proposed — owner decision required (C-003)
+## D-009 — Super-admin "overwrite" implemented as a set-to-target adjustment · Superseded by D-039 (owner decision, P2)
 The super admin chooses a target value, for example "set this user's available resale capacity to ₹X". The backend then, in one transaction:
 1. locks the user's ledger scope and computes the current derived value
 2. writes an immutable adjustment entry `delta = X − current`, carrying `old_derived_state`, `new_derived_state`, the mandatory reason, the case/ticket ID, the actor and a timestamp
@@ -376,3 +376,78 @@ Choices P1 needed that D-001/D-002/D-003 leave open. None changes a business rul
 - **P6:** decide how UTRs appear in logs (masked, hashed or full); the digit-run mask currently shows only the last 4. Start the payment log stream (§68).
 - **P8:** fraud log stream (§68).
 - **P12:** Cloud Error Reporting log format; map health endpoints to Cloud Run startup/liveness probes; keep `/health/*` off the public load balancer; pin CI actions to commit SHAs; set up image/dependency update automation.
+
+## D-039 — Super-admin adjustments: set-to-target or delta, and "delete" hides from the admin panel only · Owner decision (P2, 2026-09-26) — supersedes D-009, resolves C-003
+The owner decided how §37's "direct overwrite" works:
+- The super admin can **enter the value they want** (set-to-target) **or increase/decrease** by an amount (delta).
+- The backend writes a **new adjustment row** for the difference, in one transaction, with the before/after derived values, the mandatory reason, the case or ticket ID, the actor and the time. It also writes an audit entry. Step-up authentication and the §37 second-admin approval for high values still apply (P3/P10).
+- **Deleting an adjustment hides it from the admin panel's views only.** The adjustment row and its effect on the balance **stay in the backend and on the user's side**; the user's balance does not change. The hide action is itself recorded (actor, time, reason) and audited, so the history stays intact.
+- Nothing is ever erased or rewritten, so this fits §38, §52, §54, §67 and D-008.
+
+**Implementation:** the adjustments ledger (P9) and the admin panel (P10). The P2 ledger base supports this unchanged: adjustments are ordinary append-only entries, and "hidden in admin views" is a separate append-only visibility record.
+**Owner clarification (2026-09-26, P2 review):**
+- "Delete" means **hide the adjustment from the normal admin-panel views only**. The adjustment stays effective and is never removed from the underlying ledger, the history or the user's side.
+- **Only SUPER_ADMIN can see hidden adjustment entries.** Every other admin role sees them neither in lists nor in per-user views.
+- **SUPER_ADMIN can unhide** a hidden adjustment.
+- **Hiding and unhiding are each audited** (actor, time, reason), as new append-only visibility records. The historical adjustment is never erased or rewritten.
+
+## D-040 — 1 reward point = ₹1, stored exactly, shown with two decimals · Owner decision (P2, 2026-09-26) — amends D-007, resolves Q-004 and C-001
+- **Reward unit:** **1 reward point = ₹1** (`reward_unit_value_paise = 100`), replacing D-007's ₹0.01. It is still a **non-cash platform credit**.
+- **Storage:** reward amounts are stored exactly in **paise** (BIGINT), so fractional points are never lost: ₹700 → 4840 paise → **"48.40 points"**. Display always shows two decimals (Indian digit grouping).
+- **Formula (C-001):** the formula `round_half_up(price × 6.2%) + ₹5` is authoritative; the PDF's mismatched examples are typos. Expected values: ₹2,000 → ₹129.00; ₹700 → ₹48.40; ₹5,000 → ₹315.00.
+- The rest of D-007 is approved unchanged: paise, basis points, round half up (symmetric for negatives), behaviour points in tenths, no floats.
+- Implemented in `backend/src/strading/domain/money.py` (P2).
+
+## D-041 — Phase 2 engineering specifics · Approved by owner (P2, 2026-09-26)
+Choices P2 needed that D-008, D-023, D-025, D-032 and D-033 leave open. None changes a business rule.
+- **Database roles:** NOLOGIN group roles `strading_migrator` (owns every schema and object), `strading_app`, `strading_admin`, `strading_readonly`. Migration 0001 creates them if missing. Downgrade keeps them, because roles are cluster-wide. Login identities join a group role: IAM users in the cloud (P12), local users in development (`strading_api`, `strading_admin_api`, `strading_reporting`, created by `strading.tools.local_db_users`, which refuses to run outside `local`/`test`).
+- **Privileges:**
+  - Ledger, audit and configuration tables grant writers `SELECT, INSERT` only.
+  - The consumer API may append audit rows but not read them.
+  - Configuration is read-only for the consumer API; only the admin role writes it.
+  - `ops.idempotency_keys` and `ops.outbox_events` allow UPDATE only on bookkeeping columns (column-level grants). No application role may DELETE there.
+  - Reporting cannot read stored idempotent responses.
+  - Application roles cannot create objects in any schema.
+- **Append-only enforcement:** GRANTs first, then `ops.forbid_mutation()` triggers on UPDATE, DELETE and TRUNCATE, which stop even the owner (D-008).
+- **Audit chain (D-025):** a SECURITY DEFINER `BEFORE INSERT` trigger takes a transaction-scoped advisory lock and assigns `chain_position`, `prev_hash`, `row_hash` and `created_at` (clock time), overwriting any client value. The hash is one SQL function (`audit.compute_row_hash`, with timestamps as epoch microseconds), used by both the trigger and the verifier. All audit inserts are serialized; that is acceptable at audit volume. The verifier detects edits, deleted and inserted rows; tail truncation or a full superuser rewrite needs the daily digest export (P12).
+- **Idempotency (§57):**
+  - The key is claimed with `INSERT … ON CONFLICT DO NOTHING` **inside the business transaction**, so the key, the effect and the stored response commit together.
+  - A concurrent duplicate waits, then replays the stored response (`Idempotent-Replayed: true`).
+  - The same key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`.
+  - A duplicate waiting longer than 10 s returns `409 CONFLICT_STATE`.
+  - A failed operation does not consume its key.
+  - Keys are UUIDs, scoped by principal and logical endpoint. The fingerprint is SHA-256 over method, endpoint and canonical JSON.
+  - Idempotent responses are rendered with sorted keys, so replays are byte-identical.
+  - Retention is 7 days by default (`STRADING_IDEMPOTENCY_RETENTION_HOURS`).
+- **Outbox (D-033):**
+  - Events are written in the business transaction.
+  - Dispatch uses `FOR UPDATE SKIP LOCKED`, so parallel dispatchers never double-publish.
+  - After 10 failed attempts an event is parked, and only the error *type* is stored.
+  - Payload keys that look like secrets are rejected.
+  - Each event stores the originating request/correlation ID.
+  - Phase 2 has only a logging publisher; Pub/Sub comes in P12.
+- **Runtime configuration (D-032):**
+  - Append-only and versioned, with `*_current` views; future `effective_from` versions do not apply early.
+  - Changes are serialized per key with advisory locks, always in the order pooled flag → capacity model.
+  - Only known flags and keys are accepted, each with a fixed class and a mandatory reason. Missing flags read as off.
+  - `resale_capacity.model` can be `POOLED` only while the pooled flag is on, and the flag cannot be switched off while the model is `POOLED`.
+  - Enabling pooled capacity in `prod` needs a legal-approval reference.
+  - Seeds: both flags off, model `ITEM_BOUND`, each with an audit row.
+- **Identifiers (D-023):** internal keys are UUIDv7 generated by the application. Public IDs are `PREFIX-` + 12 Crockford Base32 characters (60 random bits, e.g. `ORD-7F42K91QXM3A`), from a fixed prefix registry, normalized on input (O→0, I/L→1). Non-HTTP work uses `JOB-` + ULID correlation IDs via `correlation_scope()`.
+- **Ledger base (D-008):** `LedgerEntryMixin` with `reversal_of` UNIQUE, so an entry is reversed at most once, even under concurrency. Reversing a reversal is refused. Balances are derived through `sql_helpers.balance_view`. Migrations reuse the `sql_helpers`, whose emitted SQL must never change.
+- **Settings:** `STRADING_DATABASE_URL` is required in `staging`/`prod`. New settings: `STRADING_DATABASE_POOL_SIZE` (5) and `STRADING_IDEMPOTENCY_RETENTION_HOURS` (168). Migrations use a separate `STRADING_MIGRATION_DATABASE_URL`.
+- **Local stack:** `compose.yaml` runs a one-shot `migrate` service (Alembic to head, then local users) before the API. The API connects as `strading_api`, a member of `strading_app`, so local development exercises the same least-privilege rules.
+
+**Resolved D-038 follow-ups (P2):**
+- `JOB-` correlation IDs for non-HTTP work.
+- `audit_logs.request_id` is varchar(64).
+- Readiness reuses the app's single database engine.
+- `IDEMPOTENCY_KEY_REUSED` is its own code, with an explicit status map.
+- The database URL is required in staging/prod.
+
+**New tracked follow-ups:**
+- **P3/P6:** encrypt stored idempotent responses for sensitive endpoints (KMS).
+- **P3:** replace the test principal resolver with the authenticated principal.
+- **P8/P12:** a cleanup job for expired idempotency keys, and alerting on parked outbox events.
+- **P9/P10:** implement D-039 hiding in the adjustments ledger and admin panel.
+- **P12:** daily audit-digest export, and the Pub/Sub publisher.

@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     redis_url: SecretStr | None = None
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    idempotency_retention_hours: int = Field(default=168, ge=24, le=24 * 90)
 
     @model_validator(mode="after")
     def _enforce_environment_rules(self) -> Settings:
@@ -49,6 +51,8 @@ class Settings(BaseSettings):
                 raise ValueError("Interactive API docs must stay disabled in staging and prod.")
             if self.log_level == "DEBUG":
                 raise ValueError("DEBUG logging is not allowed in staging and prod.")
+            if self.database_url is None:
+                raise ValueError("STRADING_DATABASE_URL is required in staging and prod.")
         return self
 
     @property

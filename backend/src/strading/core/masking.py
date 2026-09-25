@@ -63,6 +63,11 @@ def mask_text(text: str) -> str:
     return _LONG_DIGITS.sub(lambda m: mask_digits(m.group(0)), text)
 
 
+def is_secret_key(key: str) -> bool:
+    """True if a value stored under ``key`` must never be logged or published."""
+    return _SECRET_KEY.search(key) is not None
+
+
 def mask_value(key: str, value: Any) -> Any:
     """Mask one structured value according to its key name, then its content."""
     if _SECRET_KEY.search(key):

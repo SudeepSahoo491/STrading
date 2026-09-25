@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from strading.api.main import create_api_app
 from strading.core.config import Settings
 from strading.core.health import ReadinessCheck, build_readiness_checks
+from strading.db.engine import Database
 
 LEAKY_ERROR = "could not connect to server at 10.9.8.7 as user app_role"
 
@@ -78,21 +79,20 @@ def test_ready_times_out_slow_dependencies(settings: Settings) -> None:
 
 
 def test_checks_are_built_only_for_configured_dependencies() -> None:
-    none, _ = build_readiness_checks(Settings(env="test", database_url=None, redis_url=None))
+    none, _ = build_readiness_checks(Settings(env="test", database_url=None, redis_url=None), None)
+    db = Database("postgresql+asyncpg://strading@localhost:5432/strading")
     both, closers = build_readiness_checks(
-        Settings(
-            env="test",
-            database_url="postgresql+asyncpg://strading@localhost:5432/strading",  # type: ignore[arg-type]
-            redis_url="redis://localhost:6379/0",  # type: ignore[arg-type]
-        )
+        Settings(env="test", redis_url="redis://localhost:6379/0"),  # type: ignore[arg-type]
+        db,
     )
 
     assert none == []
     assert [c.name for c in both] == ["database", "redis"]
-    assert len(closers) == 2
+    assert len(closers) == 1  # the shared Database is disposed by the app lifespan
 
     async def close_all() -> None:
         for close in closers:
             await close()
 
     asyncio.run(close_all())
+    asyncio.run(db.dispose())

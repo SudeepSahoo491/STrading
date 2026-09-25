@@ -14,7 +14,7 @@ Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENT
 
 ## Part 1 — Conflicts inside the PDF
 
-### C-001 🟡 Reward example numbers contradict the reward formula (blocks P5 tests)
+### C-001 ✅ RESOLVED (owner, P2): the formula wins (D-040) — Reward example numbers contradict the reward formula
 - **Formula (§9):** `reward = price × 6.2% + ₹5`. For ₹2,000 that gives **₹129** (§9, §12 LOT-002, §78).
 - **Examples that don't match:**
   - §12 and §28: ₹2,000 → reward **₹125**, capacity **₹2,125** ("You can currently list this product up to ₹2,125"; "Maximum allowed ₹2,125").
@@ -36,7 +36,7 @@ Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENT
   - Is the minimum listing price ₹100?
 - **Note:** §39 makes the ranges remote-configurable, so the values can change later. The *semantics* still need a decision.
 
-### C-003 🔴 Super-admin "direct balance overwrite" vs the immutable ledger (blocks P2 ledger design)
+### C-003 ✅ RESOLVED (owner, P2): set-to-target or delta adjustments; "delete" hides from the admin panel only (D-039) — Super-admin "direct balance overwrite" vs the immutable ledger
 - §37: "Only the super admin can directly execute `UPDATE users SET balance = ...`" and "can manually overwrite financial/reward values".
 - Against that:
   - §52: never use a single mutable `users.balance`; ledgers are the source of truth.
@@ -155,7 +155,7 @@ These docs do not reach legal conclusions. They only flag that §12 and §22 req
   - Does it create resale capacity?
   - Does it count in Home's "Total Purchase Rewards"?
 
-**Q-004 🟡 (P2) Reward unit semantics and rounding (§53, §55).**
+**Q-004 ✅ RESOLVED (owner, P2): 1 reward point = ₹1, stored exactly in paise, shown with two decimals (D-040). Reward unit semantics and rounding (§53, §55).**
 - The PDF requires an explicit definition.
 - **Proposal (D-007):** 1 reward unit = ₹0.01 equivalent (non-cash). Rates are stored in basis points. Round half up to the nearest paise. Confirm.
 

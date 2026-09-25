@@ -696,7 +696,7 @@ The full model is in [SECURITY_MODEL.md](SECURITY_MODEL.md).
 ## 23. Data, money and consistency rules (§51–§58)
 
 - **Never keep a single mutable `users.balance`,** and never write `balance = balance + 125`. **Immutable ledgers are the source of truth.** Balances are derived, or kept as ledger-backed materialized views/caches.
-- **Reward ledger (§53):** id, user_id, source_type, source_id, entry_type, amount_minor, currency, description, status, created_at, reversal_of. **Reward unit semantics must be explicit** (e.g. 1 credit = ₹0.01 or ₹1 equivalent), with the conversion kept in configuration (DECISIONS D-007).
+- **Reward ledger (§53):** id, user_id, source_type, source_id, entry_type, amount_minor, currency, description, status, created_at, reversal_of. **Reward unit semantics must be explicit.** Owner decision: **1 reward point = ₹1**, stored exactly in paise and shown with two decimals (DECISIONS D-040), with the conversion kept in configuration.
 - **Money (§55).** Integer minor units (paise; BIGINT, or NUMERIC where business rules need decimals). **No floating point.** Paise are never shown in the UI. Reward rounding must be explicit, e.g. round-half-up to the nearest paise/credit unit, and documented (D-007).
 - **Transactions (§56).** Payment finalization happens in one DB transaction (see §13.4 of this file).
 - **Idempotency (§57).** Required on at least:
