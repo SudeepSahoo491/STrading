@@ -35,6 +35,8 @@ class ErrorBody(StrictModel):
     code: str
     message: str
     details: list[ErrorDetail] | None = None
+    # Set on RATE_LIMITED: seconds until the caller may retry (also sent as Retry-After).
+    retry_after_seconds: int | None = None
 
 
 class ErrorEnvelope(StrictModel):
@@ -64,9 +66,12 @@ def error_response(
     message: str,
     details: list[ErrorDetail] | None = None,
     headers: dict[str, str] | None = None,
+    retry_after_seconds: int | None = None,
 ) -> JSONResponse:
     body = ErrorEnvelope(
-        error=ErrorBody(code=code, message=message, details=details),
+        error=ErrorBody(
+            code=code, message=message, details=details, retry_after_seconds=retry_after_seconds
+        ),
         request_id=current_request_id(),
     )
     content: dict[str, Any] = body.model_dump(mode="json", exclude_none=True)

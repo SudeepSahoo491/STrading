@@ -28,8 +28,11 @@ docker compose up --build -d
 ```
 
 This starts PostgreSQL 16 and Redis, applies the database migrations (one-shot `migrate`
-service), and starts the API on `127.0.0.1` only. The API connects as the least-privilege
-`strading_api` user. Check it:
+service), creates local-only authentication keys on first start (one-shot `local-keys`
+service, stored in the `local-keys` Docker volume, never in the repository), and starts the
+API on `127.0.0.1` only. The API connects as the least-privilege `strading_api` user and uses
+local test doubles for Firebase (emulator tokens) and Play Integrity (stub), which settings
+refuse outside local/test. Check it:
 
 ```sh
 curl http://127.0.0.1:8000/health/ready
@@ -37,7 +40,8 @@ curl http://127.0.0.1:8000/health/ready
 ```
 
 Interactive docs (local only): http://127.0.0.1:8000/docs. Stop with `docker compose down`
-(add `-v` to also delete the local database volume).
+(add `-v` to also delete the local database and the local keys; they belong together,
+because stored phone numbers are encrypted with those keys).
 
 Emulators for later phases (GCS on `:4443`, Firebase Auth on `:9099`, offline `demo-` project):
 
@@ -73,8 +77,15 @@ Run the API outside Docker against the compose databases:
 
 ```sh
 cp .env.example .env.local                # git-ignored; local placeholder values only
+# Reuse the compose stack's local keys, so both APIs read the same local database correctly:
+# (Git Bash on Windows: prefix with MSYS_NO_PATHCONV=1 so the container path is kept.)
+docker compose run --rm --no-deps -T local-keys cat /app/local-keys/keys.env >> .env.local
 uv run --env-file .env.local uvicorn --factory strading.api.main:create_api_app --reload --no-access-log
 ```
+
+Without the compose stack, `uv run --env-file .env.local python -m strading.tools.local_keys`
+appends new local-only keys to `.env.local` instead (never with a database that already
+holds data encrypted with other keys).
 
 Integration tests start real PostgreSQL 16 and Redis containers (testcontainers). Without
 Docker they are skipped with an explicit reason; CI sets `STRADING_REQUIRE_INTEGRATION=1`

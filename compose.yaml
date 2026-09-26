@@ -51,13 +51,38 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # One-shot: create local-only auth keys in the `local-keys` volume on first start (kept on
+  # later starts, deleted by `docker compose down -v`). Keys never enter the repository.
+  local-keys:
+    build:
+      context: ./backend
+    command: ["python", "-m", "strading.tools.local_keys", "--env-file", "/app/local-keys/keys.env"]
+    environment:
+      STRADING_ENV: local
+    volumes:
+      - local-keys:/app/local-keys
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
   api:
     build:
       context: ./backend
+    # Load the local-only keys, then start the API exactly like the image's default command.
+    command:
+      - sh
+      - -c
+      - set -a && . /app/local-keys/keys.env && set +a && exec uvicorn --factory strading.api.main:create_api_app --host 0.0.0.0 --port 8000 --no-access-log
+    volumes:
+      - local-keys:/app/local-keys:ro
     environment:
       STRADING_ENV: local
       STRADING_SERVICE_NAME: api
       STRADING_LOG_LEVEL: INFO
+      # Test doubles, refused by settings outside local/test (D-005, D-045).
+      STRADING_FIREBASE_PROJECT_ID: demo-strading
+      STRADING_FIREBASE_AUTH_EMULATOR: "true"
+      STRADING_INTEGRITY_MODE: stub
       # Least privilege locally too: strading_api is a member of the strading_app role.
       STRADING_DATABASE_URL: postgresql+asyncpg://strading_api@postgres:5432/strading
       STRADING_REDIS_URL: redis://redis:6379/0
@@ -65,6 +90,8 @@ services:
       - "127.0.0.1:8000:8000"
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      local-keys:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -96,3 +123,4 @@ services:
 
 volumes:
   postgres-data:
+  local-keys:

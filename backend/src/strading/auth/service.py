@@ -1,0 +1,839 @@
+"""Authentication and session use cases (PDF §3, §48; D-005, D-042, D-043, D-044).
+
+Flow (D-005, D-043):
+1. ``start``: normalize the phone, apply rate limits and return a single-use login nonce
+   bound to the phone's lookup hash. The answer is identical for known and unknown phones.
+2. The app completes the OTP with Firebase and obtains an ID token.
+3. ``verify``: verify the ID token, take the phone **only** from it, and consume the nonce
+   for the same phone. An existing account signs in. A new phone gets **no account yet**,
+   only a short-lived, single-use sign-up ticket.
+4. ``register``: consume the ticket and create the user (with its required, immutable
+   username), its auth identity and its first session in **one transaction**.
+   ``UNIQUE(phone_lookup_hash)`` guarantees one account per phone even under races.
+
+Sessions (D-042): a refresh token lives 30 days from its issue, and every successful
+rotation issues a new one with a fresh 30 days. Presenting an already-rotated token is
+treated as theft: the whole session is revoked. Logout, per-session revoke and
+suspicious-session invalidation are server-side and take effect on the next request,
+because every request re-reads the session. OTP-only: there are no consumer passwords
+(D-044). Device proof-of-possession is not part of P3 (D-004 is still proposed).
+
+Security-relevant events are audited (hash-chained) and written to the security log.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import exists, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from strading.audit.writer import Actor, record_audit
+from strading.auth.authz import fetch_owned_one, owned_by
+from strading.auth.capabilities import (
+    CapabilityState,
+    DocumentRef,
+    capability_state,
+    load_policy,
+)
+from strading.auth.context import AuthContext
+from strading.auth.firebase import IdentityTokenError, VerifiedPhoneIdentity
+from strading.auth.integrity import IntegrityVerdict
+from strading.auth.phone import InvalidPhoneError, normalize_phone
+from strading.auth.security_log import security_event
+from strading.auth.services import AuthServices
+from strading.auth.tokens import (
+    LOGIN_NONCE_PREFIX,
+    REFRESH_TOKEN_PREFIX,
+    SIGNUP_TICKET_PREFIX,
+    AccessClaims,
+    InvalidAccessTokenError,
+    hash_secret,
+    new_secret,
+)
+from strading.core.envelope import ErrorDetail
+from strading.core.errors import AppError, ErrorCode
+from strading.core.ids import new_public_id, normalize_public_id, uuid7
+from strading.db.engine import Database
+from strading.db.models.identity import (
+    AuthChallenge,
+    ConsentRecord,
+    Device,
+    RefreshToken,
+    User,
+    UserAuthIdentity,
+    UserSession,
+)
+from strading.ops.outbox import enqueue_event
+
+FIREBASE_PHONE = "FIREBASE_PHONE"
+_HOUR = 3600
+_INSTALLATION_DOMAIN = b"strading:installation:v1:"
+
+
+# ------------------------------------------------------------------------------ values
+@dataclass(frozen=True, slots=True)
+class ClientInfo:
+    installation_id: uuid.UUID
+    platform: str
+    app_version: str
+    ip: str | None
+
+    @property
+    def ip_coarse(self) -> str | None:
+        return coarse_ip(self.ip)
+
+
+@dataclass(frozen=True, slots=True)
+class TokenBundle:
+    access_token: str
+    access_token_expires_in: int
+    refresh_token: str
+    refresh_token_expires_in: int
+
+
+@dataclass(frozen=True, slots=True)
+class AccountSummary:
+    public_id: str
+    username: str
+    phone_last4: str
+    status: str
+    capabilities: dict[str, bool]
+    terms_required: list[DocumentRef]
+
+
+@dataclass(frozen=True, slots=True)
+class SignedIn:
+    tokens: TokenBundle
+    user: AccountSummary
+
+
+@dataclass(frozen=True, slots=True)
+class RegistrationRequired:
+    signup_ticket: str
+    expires_in: int
+
+
+@dataclass(frozen=True, slots=True)
+class SessionView:
+    session_id: str
+    platform: str
+    app_version: str
+    created_at: datetime
+    last_seen_at: datetime
+    current: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _UserRow:
+    id: uuid.UUID
+    public_id: str
+    username: str
+    phone_last4: str
+    status: str
+
+
+# ----------------------------------------------------------------------------- helpers
+def coarse_ip(host: str | None) -> str | None:
+    """IPv4 /24 or IPv6 /48 network: enough for abuse signals, not a precise address."""
+    if not host:
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    prefix = 24 if address.version == 4 else 48
+    return str(ipaddress.ip_network(f"{address}/{prefix}", strict=False))
+
+
+def _installation_hash(installation_id: uuid.UUID) -> bytes:
+    return hashlib.sha256(_INSTALLATION_DOMAIN + installation_id.bytes).digest()
+
+
+def _violated_constraint(exc: IntegrityError) -> str | None:
+    for candidate in (exc.orig, getattr(exc.orig, "__cause__", None)):
+        name = getattr(candidate, "constraint_name", None)
+        if isinstance(name, str):
+            return name
+    return None
+
+
+def _phone_error(location: str) -> AppError:
+    return AppError(
+        ErrorCode.VALIDATION_ERROR, details=[ErrorDetail(loc=location, type="phone_invalid")]
+    )
+
+
+def _verification_failed() -> AppError:
+    return AppError(ErrorCode.UNAUTHENTICATED, "Phone verification failed. Please try again.")
+
+
+def _user_actor(public_id: str) -> Actor:
+    return Actor("USER", public_id)
+
+
+def require_integrity(verdict: IntegrityVerdict, *, endpoint: str) -> None:
+    if not verdict.passed:
+        security_event("auth.integrity_failed", endpoint=endpoint, verdict=verdict.label)
+        raise AppError(ErrorCode.INTEGRITY_CHECK_FAILED)
+
+
+# ----------------------------------------------------------------------------- service
+class AuthService:
+    def __init__(self, db: Database, services: AuthServices) -> None:
+        self._db = db
+        self._s = services
+
+    # ---- step 1: start ----------------------------------------------------------------
+    async def start(self, raw_phone: str, *, ip: str | None) -> tuple[str, int]:
+        settings = self._s.settings
+        try:
+            e164 = normalize_phone(
+                raw_phone,
+                default_region=settings.phone_default_region,
+                allowed_regions=settings.phone_allowed_regions,
+            )
+        except InvalidPhoneError:
+            raise _phone_error("body.phone") from None
+        lookup_hash = self._s.vault.lookup_hash(e164)
+        await self._limit_ip("auth.start.ip", ip)
+        await self._s.rate_limiter.hit(
+            "auth.start.phone",
+            lookup_hash.hex(),
+            limit=self._s.limits.start_per_phone_per_hour,
+            window_seconds=_HOUR,
+        )
+        nonce = new_secret(LOGIN_NONCE_PREFIX)
+        now = self._s.clock()
+        async with self._db.transaction() as session:
+            await session.execute(
+                pg_insert(AuthChallenge).values(
+                    id=uuid7(),
+                    kind="LOGIN_NONCE",
+                    secret_hash=hash_secret(nonce),
+                    phone_lookup_hash=lookup_hash,
+                    phone_hmac_key_version=1,
+                    expires_at=now + self._s.login_nonce_ttl,
+                )
+            )
+        return nonce, int(self._s.login_nonce_ttl.total_seconds())
+
+    # ---- step 3: verify ---------------------------------------------------------------
+    async def verify(
+        self,
+        *,
+        firebase_id_token: str,
+        nonce: str,
+        client: ClientInfo,
+        verdict: IntegrityVerdict,
+    ) -> SignedIn | RegistrationRequired:
+        await self._limit_ip("auth.verify.ip", client.ip)
+        identity = await self._verified_identity(firebase_id_token)
+        e164 = self._normalize_verified_phone(identity)
+        lookup_hash = self._s.vault.lookup_hash(e164)
+        now = self._s.clock()
+        async with self._db.transaction() as session:
+            consumed = (
+                await session.execute(
+                    update(AuthChallenge)
+                    .where(
+                        AuthChallenge.secret_hash == hash_secret(nonce),
+                        AuthChallenge.kind == "LOGIN_NONCE",
+                        AuthChallenge.phone_lookup_hash == lookup_hash,
+                        AuthChallenge.consumed_at.is_(None),
+                        AuthChallenge.expires_at > now,
+                    )
+                    .values(consumed_at=now)
+                    .returning(AuthChallenge.id)
+                )
+            ).scalar_one_or_none()
+            if consumed is None:
+                security_event("auth.nonce_rejected")
+                raise _verification_failed()
+
+            user = await self._user_by_phone_hash(session, lookup_hash)
+            if user is None:
+                protected = self._s.vault.protect(e164)
+                ticket = new_secret(SIGNUP_TICKET_PREFIX)
+                await session.execute(
+                    pg_insert(AuthChallenge).values(
+                        id=uuid7(),
+                        kind="SIGNUP_TICKET",
+                        secret_hash=hash_secret(ticket),
+                        phone_lookup_hash=protected.lookup_hash,
+                        phone_hmac_key_version=protected.hmac_key_version,
+                        phone_encrypted=protected.encrypted,
+                        phone_key_version=protected.key_version,
+                        phone_last4=protected.last4,
+                        provider_subject=identity.subject,
+                        expires_at=now + self._s.signup_ticket_ttl,
+                    )
+                )
+                security_event("auth.registration_required")
+                return RegistrationRequired(
+                    signup_ticket=ticket, expires_in=int(self._s.signup_ticket_ttl.total_seconds())
+                )
+
+            if user.status == "DELETED":
+                security_event("auth.login_refused", user_public_id=user.public_id)
+                raise AppError(ErrorCode.ACCOUNT_RESTRICTED)
+            await self._link_identity(session, user, identity.subject)
+            tokens, new_device, session_public_id = await self._open_session(
+                session, user, client, verdict, now
+            )
+            await record_audit(
+                session,
+                actor=_user_actor(user.public_id),
+                action="auth.login",
+                resource_type="user_session",
+                resource_id=session_public_id,
+                after={"platform": client.platform, "new_device": new_device},
+                ip_coarse=client.ip_coarse,
+            )
+            if new_device:
+                await enqueue_event(
+                    session,
+                    aggregate_type="user",
+                    aggregate_id=user.public_id,
+                    event_type="user.new_device_sign_in",
+                    payload={"session_public_id": session_public_id, "platform": client.platform},
+                )
+            summary = await self._summary(session, user)
+        security_event(
+            "auth.login", user_public_id=user.public_id, session_public_id=session_public_id
+        )
+        return SignedIn(tokens=tokens, user=summary)
+
+    # ---- step 4: register -------------------------------------------------------------
+    async def register(
+        self,
+        *,
+        signup_ticket: str,
+        username: str,
+        client: ClientInfo,
+        verdict: IntegrityVerdict,
+    ) -> SignedIn:
+        await self._limit_ip("auth.register.ip", client.ip)
+        now = self._s.clock()
+        try:
+            async with self._db.transaction() as session:
+                ticket = (
+                    await session.execute(
+                        update(AuthChallenge)
+                        .where(
+                            AuthChallenge.secret_hash == hash_secret(signup_ticket),
+                            AuthChallenge.kind == "SIGNUP_TICKET",
+                            AuthChallenge.consumed_at.is_(None),
+                            AuthChallenge.expires_at > now,
+                        )
+                        .values(consumed_at=now)
+                        .returning(
+                            AuthChallenge.phone_lookup_hash,
+                            AuthChallenge.phone_hmac_key_version,
+                            AuthChallenge.phone_encrypted,
+                            AuthChallenge.phone_key_version,
+                            AuthChallenge.phone_last4,
+                            AuthChallenge.provider_subject,
+                        )
+                    )
+                ).one_or_none()
+                if ticket is None:
+                    raise AppError(ErrorCode.SIGNUP_TICKET_INVALID)
+
+                user = _UserRow(
+                    id=uuid7(),
+                    public_id=new_public_id("USR"),
+                    username=username,
+                    phone_last4=ticket.phone_last4,
+                    status="ACTIVE",
+                )
+                await session.execute(
+                    pg_insert(User).values(
+                        id=user.id,
+                        public_id=user.public_id,
+                        username=username,
+                        phone_encrypted=ticket.phone_encrypted,
+                        phone_key_version=ticket.phone_key_version,
+                        phone_lookup_hash=ticket.phone_lookup_hash,
+                        phone_hmac_key_version=ticket.phone_hmac_key_version,
+                        phone_last4=ticket.phone_last4,
+                    )
+                )
+                await session.execute(
+                    pg_insert(UserAuthIdentity).values(
+                        id=uuid7(),
+                        user_id=user.id,
+                        provider=FIREBASE_PHONE,
+                        provider_subject=ticket.provider_subject,
+                    )
+                )
+                tokens, _, session_public_id = await self._open_session(
+                    session, user, client, verdict, now
+                )
+                actor = _user_actor(user.public_id)
+                await record_audit(
+                    session,
+                    actor=actor,
+                    action="account.created",
+                    resource_type="user",
+                    resource_id=user.public_id,
+                    after={"username": username, "status": "ACTIVE"},
+                    ip_coarse=client.ip_coarse,
+                )
+                await record_audit(
+                    session,
+                    actor=actor,
+                    action="auth.login",
+                    resource_type="user_session",
+                    resource_id=session_public_id,
+                    after={"platform": client.platform, "new_device": True},
+                    ip_coarse=client.ip_coarse,
+                )
+                summary = await self._summary(session, user)
+        except IntegrityError as exc:
+            constraint = _violated_constraint(exc)
+            if constraint == "uq_users_username":
+                raise AppError(ErrorCode.USERNAME_UNAVAILABLE) from None
+            if constraint in {
+                "uq_users_phone_lookup_hash",
+                "uq_user_auth_identities_provider_provider_subject",
+            }:
+                security_event("auth.duplicate_registration_blocked")
+                raise AppError(
+                    ErrorCode.CONFLICT_STATE,
+                    "An account already exists for this phone number. Please sign in.",
+                ) from None
+            raise
+        security_event(
+            "auth.account_created",
+            user_public_id=user.public_id,
+            session_public_id=session_public_id,
+        )
+        return SignedIn(tokens=tokens, user=summary)
+
+    # ---- sessions -----------------------------------------------------------------------
+    async def refresh(self, refresh_token: str) -> TokenBundle:
+        now = self._s.clock()
+        reuse_detected: str | None = None
+        async with self._db.transaction() as session:
+            row = (
+                await session.execute(
+                    select(
+                        RefreshToken.id,
+                        RefreshToken.expires_at,
+                        RefreshToken.rotated_at,
+                        UserSession.id.label("session_id"),
+                        UserSession.public_id.label("session_public_id"),
+                        UserSession.revoked_at,
+                        User.public_id.label("user_public_id"),
+                        User.status,
+                    )
+                    .join(UserSession, UserSession.id == RefreshToken.session_id)
+                    .join(User, User.id == UserSession.user_id)
+                    .where(RefreshToken.token_hash == hash_secret(refresh_token))
+                    .with_for_update(of=[RefreshToken, UserSession])
+                )
+            ).one_or_none()
+            if row is None:
+                raise AppError(ErrorCode.UNAUTHENTICATED)
+            if row.revoked_at is not None:
+                raise AppError(ErrorCode.SESSION_REVOKED)
+            if row.rotated_at is not None:
+                # A rotated token came back: it was copied. Revoke the whole session (D-042).
+                await self._revoke(session, row.session_id, "REFRESH_REUSE", now)
+                await record_audit(
+                    session,
+                    actor=_user_actor(row.user_public_id),
+                    action="auth.refresh_reuse_detected",
+                    resource_type="user_session",
+                    resource_id=row.session_public_id,
+                    reason="A rotated refresh token was presented again.",
+                )
+                reuse_detected = row.session_public_id
+            elif row.expires_at <= now:
+                raise AppError(ErrorCode.SESSION_REVOKED)
+            elif row.status == "DELETED":
+                await self._revoke(session, row.session_id, "ACCOUNT_DELETED", now)
+            else:
+                await session.execute(
+                    update(RefreshToken).where(RefreshToken.id == row.id).values(rotated_at=now)
+                )
+                await session.execute(
+                    update(UserSession)
+                    .where(UserSession.id == row.session_id)
+                    .values(last_seen_at=now)
+                )
+                return await self._issue_tokens(
+                    session,
+                    session_id=row.session_id,
+                    claims=AccessClaims(row.user_public_id, row.session_public_id),
+                    now=now,
+                )
+        if reuse_detected is not None:
+            security_event("auth.refresh_reuse_detected", session_public_id=reuse_detected)
+        raise AppError(ErrorCode.SESSION_REVOKED)
+
+    async def logout(self, auth: AuthContext, *, ip: str | None) -> None:
+        now = self._s.clock()
+        async with self._db.transaction() as session:
+            await self._revoke(session, auth.session_id, "LOGOUT", now)
+            await record_audit(
+                session,
+                actor=_user_actor(auth.user_public_id),
+                action="auth.logout",
+                resource_type="user_session",
+                resource_id=auth.session_public_id,
+                ip_coarse=coarse_ip(ip),
+            )
+        security_event("auth.logout", session_public_id=auth.session_public_id)
+
+    async def list_sessions(self, auth: AuthContext) -> list[SessionView]:
+        now = self._s.clock()
+        live_refresh = exists().where(
+            RefreshToken.session_id == UserSession.id,
+            RefreshToken.rotated_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        async with self._db.transaction() as session:
+            rows = await session.execute(
+                select(
+                    UserSession.public_id,
+                    UserSession.created_at,
+                    UserSession.last_seen_at,
+                    Device.platform,
+                    Device.app_version,
+                )
+                .join(Device, Device.id == UserSession.device_id)
+                .where(
+                    owned_by(UserSession.user_id, auth),  # object-level scope (IDOR, §50)
+                    UserSession.revoked_at.is_(None),
+                    live_refresh,
+                )
+                .order_by(UserSession.last_seen_at.desc())
+            )
+            return [
+                SessionView(
+                    session_id=row.public_id,
+                    platform=row.platform,
+                    app_version=row.app_version,
+                    created_at=row.created_at,
+                    last_seen_at=row.last_seen_at,
+                    current=row.public_id == auth.session_public_id,
+                )
+                for row in rows
+            ]
+
+    async def revoke_session(self, auth: AuthContext, session_public_id: str) -> None:
+        try:
+            public_id = normalize_public_id(session_public_id, expected_prefix="SES")
+        except ValueError:
+            raise AppError(ErrorCode.NOT_FOUND) from None
+        now = self._s.clock()
+        async with self._db.transaction() as session:
+            # Another user's session answers 404, exactly like a missing one (§50).
+            target = await fetch_owned_one(
+                session,
+                select(UserSession.id, UserSession.revoked_at).where(
+                    UserSession.public_id == public_id
+                ),
+                owner_column=UserSession.user_id,
+                auth=auth,
+            )
+            if target.revoked_at is not None:
+                return
+            await self._revoke(session, target.id, "USER_REVOKED", now)
+            await record_audit(
+                session,
+                actor=_user_actor(auth.user_public_id),
+                action="auth.session_revoked",
+                resource_type="user_session",
+                resource_id=public_id,
+            )
+        security_event("auth.session_revoked", session_public_id=public_id)
+
+    async def step_up(self, auth: AuthContext, *, firebase_id_token: str) -> datetime:
+        """Fresh-OTP re-authentication for sensitive actions (§48). Returns its expiry."""
+        await self._s.rate_limiter.hit(
+            "auth.step_up.user",
+            auth.user_public_id,
+            limit=self._s.limits.step_up_per_user_per_hour,
+            window_seconds=_HOUR,
+        )
+        identity = await self._verified_identity(firebase_id_token)
+        lookup_hash = self._s.vault.lookup_hash(self._normalize_verified_phone(identity))
+        now = self._s.clock()
+        if (now - identity.auth_time) > self._s.step_up_max_age:
+            raise AppError(ErrorCode.STEP_UP_REQUIRED)
+        async with self._db.transaction() as session:
+            owner = (
+                await session.execute(select(User.phone_lookup_hash).where(User.id == auth.user_id))
+            ).scalar_one()
+            if owner != lookup_hash:
+                security_event("auth.step_up_phone_mismatch", user_public_id=auth.user_public_id)
+                raise AppError(ErrorCode.STEP_UP_REQUIRED)
+            await session.execute(
+                update(UserSession).where(UserSession.id == auth.session_id).values(step_up_at=now)
+            )
+            await record_audit(
+                session,
+                actor=_user_actor(auth.user_public_id),
+                action="auth.step_up",
+                resource_type="user_session",
+                resource_id=auth.session_public_id,
+            )
+        security_event("auth.step_up", session_public_id=auth.session_public_id)
+        return now + self._s.step_up_max_age
+
+    # ---- per-request authentication -----------------------------------------------------
+    async def authenticate(self, access_token: str) -> AuthContext:
+        try:
+            claims = self._s.access_tokens.verify(access_token)
+        except InvalidAccessTokenError:
+            raise AppError(ErrorCode.UNAUTHENTICATED) from None
+        async with self._db.transaction() as session:
+            row = (
+                await session.execute(
+                    select(
+                        UserSession.id,
+                        UserSession.revoked_at,
+                        UserSession.step_up_at,
+                        User.id.label("user_id"),
+                        User.status,
+                    )
+                    .join(User, User.id == UserSession.user_id)
+                    .where(
+                        UserSession.public_id == claims.session_public_id,
+                        User.public_id == claims.user_public_id,
+                    )
+                )
+            ).one_or_none()
+        if row is None:
+            raise AppError(ErrorCode.UNAUTHENTICATED)
+        if row.revoked_at is not None or row.status == "DELETED":
+            raise AppError(ErrorCode.SESSION_REVOKED)
+        return AuthContext(
+            user_id=row.user_id,
+            user_public_id=claims.user_public_id,
+            session_id=row.id,
+            session_public_id=claims.session_public_id,
+            status=row.status,
+            step_up_at=row.step_up_at,
+        )
+
+    # ---- account --------------------------------------------------------------------------
+    async def me(self, auth: AuthContext) -> AccountSummary:
+        async with self._db.transaction() as session:
+            user = await self._user_by_id(session, auth.user_id)
+            return await self._summary(session, user)
+
+    async def capabilities(self, auth: AuthContext) -> CapabilityState:
+        async with self._db.transaction() as session:
+            return await capability_state(session, user_id=auth.user_id, status=auth.status)
+
+    async def accept_consent(
+        self, auth: AuthContext, *, document_type: str, version: str, ip: str | None
+    ) -> AccountSummary:
+        async with self._db.transaction() as session:
+            policy = await load_policy(session)
+            if policy is None or document_type not in policy.documents:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    details=[ErrorDetail(loc="body.document_type", type="not_published")],
+                )
+            if policy.documents[document_type] != version:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    details=[ErrorDetail(loc="body.version", type="not_current_version")],
+                )
+            inserted = (
+                await session.execute(
+                    pg_insert(ConsentRecord)
+                    .values(
+                        id=uuid7(),
+                        user_id=auth.user_id,
+                        document_type=document_type,
+                        document_version=version,
+                        ip_coarse=coarse_ip(ip),
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=["user_id", "document_type", "document_version"]
+                    )
+                    .returning(ConsentRecord.id)
+                )
+            ).scalar_one_or_none()
+            if inserted is not None:
+                await record_audit(
+                    session,
+                    actor=_user_actor(auth.user_public_id),
+                    action="consent.accepted",
+                    resource_type="consent",
+                    resource_id=f"{document_type}:{version}",
+                    ip_coarse=coarse_ip(ip),
+                )
+            user = await self._user_by_id(session, auth.user_id)
+            return await self._summary(session, user)
+
+    # ---- internals -------------------------------------------------------------------------
+    async def _limit_ip(self, bucket: str, ip: str | None) -> None:
+        await self._s.rate_limiter.hit(
+            bucket, ip or "unknown", limit=self._s.limits.per_ip_per_hour, window_seconds=_HOUR
+        )
+
+    async def _verified_identity(self, token: str) -> VerifiedPhoneIdentity:
+        try:
+            return await self._s.identity.verify(token)
+        except IdentityTokenError as exc:
+            security_event("auth.identity_token_rejected", reason=str(exc))
+            raise _verification_failed() from None
+
+    def _normalize_verified_phone(self, identity: VerifiedPhoneIdentity) -> str:
+        settings = self._s.settings
+        try:
+            return normalize_phone(
+                identity.phone_number,
+                default_region=settings.phone_default_region,
+                allowed_regions=settings.phone_allowed_regions,
+            )
+        except InvalidPhoneError:
+            raise _phone_error("body.firebase_id_token") from None
+
+    async def _user_by_phone_hash(
+        self, session: AsyncSession, lookup_hash: bytes
+    ) -> _UserRow | None:
+        row = (
+            await session.execute(
+                select(User.id, User.public_id, User.username, User.phone_last4, User.status).where(
+                    User.phone_lookup_hash == lookup_hash
+                )
+            )
+        ).one_or_none()
+        return None if row is None else _UserRow(*row)
+
+    async def _user_by_id(self, session: AsyncSession, user_id: uuid.UUID) -> _UserRow:
+        row = (
+            await session.execute(
+                select(User.id, User.public_id, User.username, User.phone_last4, User.status).where(
+                    User.id == user_id
+                )
+            )
+        ).one()
+        return _UserRow(*row)
+
+    async def _link_identity(self, session: AsyncSession, user: _UserRow, subject: str) -> None:
+        """Record the Firebase UID for this account; refuse a UID bound to another account."""
+        await session.execute(
+            pg_insert(UserAuthIdentity)
+            .values(id=uuid7(), user_id=user.id, provider=FIREBASE_PHONE, provider_subject=subject)
+            .on_conflict_do_nothing(index_elements=["provider", "provider_subject"])
+        )
+        linked = (
+            await session.execute(
+                select(UserAuthIdentity.user_id).where(
+                    UserAuthIdentity.provider == FIREBASE_PHONE,
+                    UserAuthIdentity.provider_subject == subject,
+                )
+            )
+        ).scalar_one()
+        if linked != user.id:
+            security_event("auth.identity_mismatch", user_public_id=user.public_id)
+            raise _verification_failed()
+
+    async def _open_session(
+        self,
+        session: AsyncSession,
+        user: _UserRow,
+        client: ClientInfo,
+        verdict: IntegrityVerdict,
+        now: datetime,
+    ) -> tuple[TokenBundle, bool, str]:
+        fingerprint = _installation_hash(client.installation_id)
+        device_id = (
+            await session.execute(
+                select(Device.id).where(
+                    Device.user_id == user.id, Device.device_fingerprint_hash == fingerprint
+                )
+            )
+        ).scalar_one_or_none()
+        new_device = device_id is None
+        device_id = (
+            await session.execute(
+                pg_insert(Device)
+                .values(
+                    id=uuid7(),
+                    user_id=user.id,
+                    device_fingerprint_hash=fingerprint,
+                    platform=client.platform,
+                    app_version=client.app_version,
+                )
+                .on_conflict_do_update(
+                    index_elements=["user_id", "device_fingerprint_hash"],
+                    set_={"last_seen_at": now, "app_version": client.app_version},
+                )
+                .returning(Device.id)
+            )
+        ).scalar_one()
+        session_id = uuid7()
+        session_public_id = new_public_id("SES")
+        await session.execute(
+            pg_insert(UserSession).values(
+                id=session_id,
+                public_id=session_public_id,
+                user_id=user.id,
+                device_id=device_id,
+                ip_coarse=client.ip_coarse,
+                integrity_verdict=verdict.label,
+            )
+        )
+        tokens = await self._issue_tokens(
+            session,
+            session_id=session_id,
+            claims=AccessClaims(user.public_id, session_public_id),
+            now=now,
+        )
+        return tokens, new_device, session_public_id
+
+    async def _issue_tokens(
+        self, session: AsyncSession, *, session_id: uuid.UUID, claims: AccessClaims, now: datetime
+    ) -> TokenBundle:
+        refresh_token = new_secret(REFRESH_TOKEN_PREFIX)
+        await session.execute(
+            pg_insert(RefreshToken).values(
+                id=uuid7(),
+                session_id=session_id,
+                token_hash=hash_secret(refresh_token),
+                issued_at=now,
+                expires_at=now + self._s.refresh_ttl,
+            )
+        )
+        return TokenBundle(
+            access_token=self._s.access_tokens.issue(claims, now=now),
+            access_token_expires_in=int(self._s.access_tokens.ttl.total_seconds()),
+            refresh_token=refresh_token,
+            refresh_token_expires_in=int(self._s.refresh_ttl.total_seconds()),
+        )
+
+    async def _revoke(
+        self, session: AsyncSession, session_id: uuid.UUID, reason: str, now: datetime
+    ) -> None:
+        await session.execute(
+            update(UserSession)
+            .where(UserSession.id == session_id, UserSession.revoked_at.is_(None))
+            .values(revoked_at=now, revoke_reason=reason)
+        )
+
+    async def _summary(self, session: AsyncSession, user: _UserRow) -> AccountSummary:
+        state = await capability_state(session, user_id=user.id, status=user.status)
+        return AccountSummary(
+            public_id=user.public_id,
+            username=user.username,
+            phone_last4=user.phone_last4,
+            status=user.status,
+            capabilities=state.capabilities,
+            terms_required=state.terms_required,
+        )

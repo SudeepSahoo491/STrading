@@ -17,7 +17,22 @@ def test_committed_schema_is_up_to_date() -> None:
 def test_schema_documents_health_and_error_envelope() -> None:
     schema = json.loads(render_schema())
 
-    assert set(schema["paths"]) == {"/health/live", "/health/ready"}
+    assert set(schema["paths"]) == {
+        "/health/live",
+        "/health/ready",
+        # P3: identity, sessions and account. No password endpoint (D-044).
+        "/v1/auth/start",
+        "/v1/auth/verify",
+        "/v1/auth/register",
+        "/v1/auth/refresh",
+        "/v1/auth/logout",
+        "/v1/auth/sessions",
+        "/v1/auth/sessions/{session_id}",
+        "/v1/auth/step-up",
+        "/v1/me",
+        "/v1/consents",
+    }
+    assert "HTTPBearer" in schema["components"]["securitySchemes"]
     components = schema["components"]["schemas"]
     assert {"ErrorEnvelope", "ErrorBody", "ErrorDetail"} <= set(components)
     ready_responses = schema["paths"]["/health/ready"]["get"]["responses"]

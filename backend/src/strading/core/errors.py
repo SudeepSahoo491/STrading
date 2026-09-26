@@ -5,7 +5,8 @@ user-safe ``message``. Framework ``HTTPException.detail`` strings, exception mes
 text and stack traces are never sent to the client; unexpected errors are logged
 server-side (masked) under the request_id and answered with ``INTERNAL_ERROR``.
 
-Only generic codes live here; feature codes (``PAYMENT_PENDING``...) arrive with their phase.
+Generic codes arrived in P1; identity and session codes in P3. Feature codes
+(``PAYMENT_PENDING``...) arrive with their phase.
 """
 
 from __future__ import annotations
@@ -39,6 +40,14 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
+    # P3: identity, sessions and authorization.
+    SESSION_REVOKED = "SESSION_REVOKED"
+    STEP_UP_REQUIRED = "STEP_UP_REQUIRED"
+    INTEGRITY_CHECK_FAILED = "INTEGRITY_CHECK_FAILED"
+    TERMS_NOT_ACCEPTED = "TERMS_NOT_ACCEPTED"
+    ACCOUNT_RESTRICTED = "ACCOUNT_RESTRICTED"
+    USERNAME_UNAVAILABLE = "USERNAME_UNAVAILABLE"
+    SIGNUP_TICKET_INVALID = "SIGNUP_TICKET_INVALID"
 
 
 # HTTP status and the fixed public message for each code.
@@ -57,6 +66,16 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.RATE_LIMITED: (429, "Too many requests. Please try again later."),
     ErrorCode.INTERNAL_ERROR: (500, "An unexpected error occurred. Please try again later."),
     ErrorCode.SERVICE_UNAVAILABLE: (503, "The service is temporarily unavailable."),
+    ErrorCode.SESSION_REVOKED: (401, "This session has ended. Please sign in again."),
+    ErrorCode.STEP_UP_REQUIRED: (403, "Please verify your phone number again to continue."),
+    ErrorCode.INTEGRITY_CHECK_FAILED: (403, "This device could not be verified."),
+    ErrorCode.TERMS_NOT_ACCEPTED: (403, "Please read and accept the required terms first."),
+    ErrorCode.ACCOUNT_RESTRICTED: (403, "Your account is restricted. Please contact support."),
+    ErrorCode.USERNAME_UNAVAILABLE: (409, "This username is not available."),
+    ErrorCode.SIGNUP_TICKET_INVALID: (
+        401,
+        "Your sign-up session has expired. Please verify your phone number again.",
+    ),
 }
 
 # Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.
@@ -93,11 +112,13 @@ class AppError(Exception):
         *,
         status_code: int | None = None,
         details: list[ErrorDetail] | None = None,
+        retry_after_seconds: int | None = None,
     ) -> None:
         self.code = code
         self.message = message or default_message(code)
         self.status_code = status_code or status_for(code)
         self.details = details
+        self.retry_after_seconds = retry_after_seconds
         super().__init__(code.value)
 
 
@@ -117,8 +138,16 @@ def _validation_details(errors: Any) -> list[ErrorDetail]:
 async def _handle_app_error(_: Request, exc: Exception) -> Response:
     if not isinstance(exc, AppError):
         return internal_error_response()
+    headers = None
+    if exc.retry_after_seconds is not None:
+        headers = {"Retry-After": str(exc.retry_after_seconds)}
     return error_response(
-        status_code=exc.status_code, code=exc.code, message=exc.message, details=exc.details
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        details=exc.details,
+        retry_after_seconds=exc.retry_after_seconds,
+        headers=headers,
     )
 
 

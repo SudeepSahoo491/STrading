@@ -3,7 +3,15 @@
 A secure **Android digital marketplace** for legitimately licensable digital products (photos, videos, courses, eBooks/PDFs, templates, graphics, audio, 3D assets, software, other). It is a **marketplace, not an investment platform.**
 
 ## Project status
-- **Phases 0 and 1 are complete** (P1 merged to `develop`). The owner approved P2 on 2026-09-26 together with D-039 (adjustments: "delete" hides from normal admin-panel views only; only SUPER_ADMIN sees and can unhide hidden entries; hide/unhide audited; nothing erased) and D-040 (1 reward point = ₹1; the reward formula wins over the PDF's examples). **Phase 2 is complete and committed on `feature/p2-database-foundation` (D-041 approved).** Before P3, read the "P2 → P3 boundary" in IMPLEMENTATION_PLAN.md: P3 reuses P2 components and never edits migrations 0001–0004.
+- **Phases 0, 1 and 2 are complete and merged into `develop`** (P2 with D-039, D-040 and D-041 approved; a CI hotfix followed). `develop` is at `40acc85` and pushed. The P2 → P3 boundary in IMPLEMENTATION_PLAN.md still applies: later phases reuse P2 components and never edit applied migrations.
+- **P3 prerequisites approved by the owner (2026-09-26):**
+  - D-005: backend-owned sessions; Firebase proves the phone
+  - D-042: 30-day rotating refresh tokens with reuse detection, 30 days measured from each successful rotation
+  - D-043: username required at sign-up; unique, case-insensitive; `^[A-Za-z][A-Za-z0-9_]{2,29}$`; users cannot change it; admins rename only through an audited action
+  - D-031: consumer capabilities; separate staff roles
+  - D-044: OTP-only, with no consumer passwords in V1
+- **D-004's device proof-of-possession is still Proposed and must not be treated as approved.**
+- **Phase 3 is implemented on `feature/p3-identity-sessions` (branched from `develop` at `40acc85`) and awaits owner review; it is not committed.** The P0→P3 audit fixes (D-046) are on the same branch. See "P3 status" in IMPLEMENTATION_PLAN.md. **D-045 is approved except item 14** (cloud phone-key custody, open as Q-042 for P12), and **D-046 is approved**. Still open: D-004, Q-039, Q-040, Q-041, Q-042. Do not start P4 without the owner's go-ahead.
 - **Do not start any later phase until the owner explicitly approves it.** Each phase needs its own go-ahead; no other wording counts as permission.
 - After that command, follow [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) **one phase at a time**. Stop at every phase boundary with a verification report. Never build the whole app in one go.
 
@@ -44,7 +52,8 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
 
 ## Workflow rules
 - **Cloud and deployment:** do not create GCP or Firebase resources, deploy, or build or sign an APK unless the owner explicitly asks. Local development uses containers and emulators.
-- **Git:** a local repository exists on `main` (no remote). `STrading.pdf` and `docs/reference/little_ui_example/` are **never committed** (owner decision); `.gitignore` excludes them. `develop` and `feature/p1-foundation` were created when P1 started. Do not create or modify GitHub repos automatically, never ask for GitHub passwords or tokens, never force-push, never delete history. Branches: `main` (protected), `develop`, `feature/*`, `hotfix/*`. Commit only when the owner asks.
+- **Git:** the repository has a private GitHub remote (`origin`, created and connected by the owner). `main`, `develop`, `feature/p1-foundation`, `feature/p2-database-foundation` and `hotfix/ci-first-run` are pushed; the P3 branch is local only. `STrading.pdf` and `docs/reference/little_ui_example/` are **never committed** (owner decision); `.gitignore` excludes them. Local development keys live in the git-ignored `backend/.env.local` or the compose `local-keys` volume, never in Git. Do not create or modify GitHub repos automatically, never ask for GitHub passwords or tokens, never force-push, never delete history. Branches: `main` (protected), `develop`, `feature/*`, `hotfix/*`. Commit only when the owner asks.
 - **Stack:** Python 3.12+/FastAPI/SQLAlchemy 2/Alembic/PostgreSQL 16 on Cloud Run + Cloud SQL; Flutter (Android first); separate admin web (React+TS). See DECISIONS.
+- **Local run:** `docker compose up --build -d` starts everything, including generated local-only keys (D-046). Push only when the owner asks.
 - **Tests:** real PostgreSQL for integration tests, not SQLite. Every financial or authorization rule needs tests. A phase is done only when lint, types and tests pass and the phase report is delivered.
 - When a decision changes, update the relevant `docs/` file and add a superseding D- entry. Never delete old D- entries.

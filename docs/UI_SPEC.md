@@ -35,11 +35,16 @@ Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62
 ## 2. App entry and authentication (§3)
 ```
 Splash → (session valid?) → Home
-          └─ no → Phone entry → OTP entry → [new user: username + referral code (optional?, Q-019)]
+          └─ no → Phone entry → OTP entry → [new user: choose username (required, D-043) + referral code (optional?, Q-019)]
                   → Mandatory terms & behaviour rules acceptance (§0A) → Home
 ```
 - **Phone entry:** country fixed to +91 (A-001); number validation; "Send OTP". Errors: invalid number, rate limited ("Too many attempts, try again in N min"), integrity failure ("This device can't be verified").
 - **OTP entry:** 6 digits, resend timer, auto-fill via SMS Retriever/User Consent. The app never requests `READ_SMS` (§66). Errors: wrong/expired OTP, too many attempts.
+- **Username (new users only, D-043):**
+  - Shown after the OTP is verified; it cannot be skipped.
+  - Hint: "3–30 characters: letters, numbers and _. Must start with a letter. You can't change it later."
+  - Errors: invalid format; "This username is not available" (a case-insensitive match).
+  - There is no username-change option anywhere in the consumer app.
 - **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. Declining blocks marketplace features (§0A).
 - **Account restricted states:** FROZEN / BLOCKED / SUSPENDED screens with the reason category and a Customer Care entry.
 

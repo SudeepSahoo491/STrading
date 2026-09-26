@@ -21,7 +21,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
                         ┌──────────────────────────────┐
   Buyer / Seller ─────▶ │  Android app (Flutter)        │  untrusted client
                         └──────────────┬───────────────┘
-                                       │ HTTPS (TLS, pinned) + Play Integrity + device-bound tokens
+                                       │ HTTPS (TLS, pinned) + Play Integrity + rotating tokens (device binding: D-004)
   Staff (admins) ─────▶ ┌──────────────▼───────────────┐
   (PC / phone browser)  │ External HTTPS Load Balancer  │  Cloud Armor (WAF, rate rules)
                         │  + Identity-Aware Proxy (admin│
@@ -140,14 +140,18 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 
 ### 4.1 Sign-in / registration (§3, D-005)
 ```
-App → POST /v1/auth/start {phone, integrity_token}    → rate-limit, normalize E.164, nonce
+App → POST /v1/auth/start {phone}                      → rate-limit, normalize E.164, nonce
 App ↔ Firebase Auth (OTP SMS)                          → Firebase ID token
-App → POST /v1/auth/verify {firebase_id_token, nonce, integrity_token, device_pubkey}
-      API: verify ID token (Admin SDK) → phone from token → HMAC lookup hash
-           → existing user? login : INSERT user (UNIQUE phone_lookup_hash)
-           → create user_session, issue access JWT (KMS-signed) + rotating refresh token
+App → POST /v1/auth/verify {firebase_id_token, nonce, client}
+      API: verify ID token (Google keys; emulator locally) → phone from token → HMAC lookup hash
+           → existing user? create user_session, issue access JWT (KMS-signed) + rotating refresh token
+           → new phone?     no account yet; return {registration_required, signup_ticket}
+App → POST /v1/auth/register {signup_ticket, username, client}     (new phones only, D-043; referral_code in P7)
+      API: one transaction: INSERT user (UNIQUE phone_lookup_hash, UNIQUE citext username)
+           + auth identity + user_session → issue tokens
 App ← {access_token, refresh_token, user summary}
 ```
+Every call above also sends the Play Integrity token in the `X-Integrity-Token` header, not in the body. `client` is `{installation_id, platform, app_version}`, used for the session list and device signals only. Refresh tokens last 30 days from each rotation, rotate on every use, and reuse revokes the session family (D-042). The device-key binding (`device_pubkey`) is part of D-004 and is added only if D-004 is approved.
 
 ### 4.2 Listing creation (§13, §28, §44, §76)
 ```

@@ -72,9 +72,26 @@ def _test_router() -> APIRouter:
     return router
 
 
+def make_settings(**overrides: object) -> Settings:
+    """Test settings with authentication fully configured for the test environment: the
+    Firebase Auth emulator verifier, the integrity stub, generated keys and in-memory rate
+    limits (all refused outside local/test by settings validation)."""
+    values: dict[str, object] = {
+        "env": "test",
+        "database_url": None,
+        "redis_url": None,
+        "log_json": True,
+        "firebase_project_id": "demo-strading",
+        "firebase_auth_emulator": True,
+        "integrity_mode": "stub",
+    }
+    values.update(overrides)
+    return Settings(**values)  # type: ignore[arg-type]
+
+
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(env="test", database_url=None, redis_url=None, log_json=True)
+    return make_settings()
 
 
 @pytest.fixture

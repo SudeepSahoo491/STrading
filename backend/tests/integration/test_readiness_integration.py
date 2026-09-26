@@ -11,16 +11,14 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from strading.api.main import create_api_app
 from strading.core.config import Settings
+from tests.conftest import make_settings
 
 pytestmark = pytest.mark.integration
 
 
 def _settings(database_url: str, redis_url: str) -> Settings:
-    return Settings(
-        env="test",
-        database_url=database_url,  # type: ignore[arg-type]
-        redis_url=redis_url,  # type: ignore[arg-type]
-        readiness_timeout_seconds=3,
+    return make_settings(
+        database_url=database_url, redis_url=redis_url, readiness_timeout_seconds=3
     )
 
 
@@ -32,7 +30,7 @@ def test_ready_with_real_postgres_and_redis(postgres_url: str, redis_url: str) -
 
     assert response.status_code == 200
     assert response.json()["data"] == {"status": "ready"}
-    assert [c.name for c in app.state.readiness_checks] == ["database", "redis"]
+    assert [c.name for c in app.state.readiness_checks] == ["database", "redis", "auth"]
 
 
 def test_postgres_is_version_16(postgres_url: str) -> None:

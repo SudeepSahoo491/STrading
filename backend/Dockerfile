@@ -21,7 +21,10 @@ RUN uv sync --frozen --no-dev --no-editable
 
 # ---- runtime: no build tools, non-root user ---------------------------------------------
 FROM base AS runtime
-RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
+# /app/local-keys is an empty mount point for the local-only key volume (compose.yaml);
+# it stays empty and unused in the cloud.
+RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app \
+    && mkdir -p /app/local-keys && chown app:app /app/local-keys && chmod 700 /app/local-keys
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 # Migrations ship in the image so the same artifact can run `alembic upgrade head` (migrate job).

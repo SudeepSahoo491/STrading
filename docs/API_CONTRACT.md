@@ -14,7 +14,7 @@ This is a *contract plan*. The OpenAPI schema generated in Phase 1 onward become
 - **Transport:** HTTPS only. Consumer API host `api.<domain>`; admin API host `admin-api.<domain>` behind IAP (D-013). No CORS on the consumer API.
 - **Authentication:**
   - Consumer: `Authorization: Bearer <access JWT>` (D-005).
-  - Sensitive routes also carry `X-Device-Proof` (a Keystore-key signature over method + path + body hash + timestamp + nonce) and `X-Integrity-Token` (Play Integrity), per D-004.
+  - Sensitive routes also carry `X-Integrity-Token` (Play Integrity). `X-Device-Proof` (a Keystore-key signature over method + path + body hash + timestamp + nonce) is part of D-004, which is still Proposed. It is not built until D-004 is approved (D-042).
   - Admin: IAP header + admin session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`) + CSRF token.
 - **Authorization:** every endpoint checks permissions server-side and applies object-level ownership checks (§50). Another user's object returns `404 NOT_FOUND`.
 - **Idempotency (§57):** mandatory `Idempotency-Key` (UUID) on every mutating money, entitlement or evidence endpoint, marked **🔁**. The server stores key + request fingerprint + response, scoped to the caller and endpoint. A same key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`. A repeated request returns the stored response byte-for-byte with header `Idempotent-Replayed: true`. A missing or non-UUID key returns `422 VALIDATION_ERROR` (`loc: header.Idempotency-Key`). A duplicate arriving while the original is still running waits, and after 10 s returns `409 CONFLICT_STATE` (retry). A failed request does not consume its key. Keys are kept for 7 days (D-041).
@@ -22,7 +22,8 @@ This is a *contract plan*. The OpenAPI schema generated in Phase 1 onward become
 - **Validation:** Pydantic models with `extra="forbid"` (mass-assignment protection), strict types, string length limits and enum checks.
 - **Money in responses:** `{ "amount_paise": 212900, "display": "₹2,129" }`. The client never computes money.
 - **Pagination:** cursor-based, `?cursor=…&limit≤50`.
-- **Rate limits:** per D-028. `429 RATE_LIMITED` includes `retry_after`.
+- **Rate limits:** per D-028. `429 RATE_LIMITED` includes `error.retry_after_seconds` and a `Retry-After` header (D-045).
+- **Request size (§49, D-046):** every request body is limited to `STRADING_MAX_REQUEST_BODY_BYTES` (64 KiB by default). A larger declared or streamed body returns `413 PAYLOAD_TOO_LARGE`; a malformed or repeated `Content-Length` returns HTTP 400 `VALIDATION_ERROR`. Files never pass through the API: they go to storage through signed URLs (P4).
 
 ### Response envelope (§60)
 ```json
@@ -34,6 +35,8 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 ### Error codes (initial set)
 - **Authentication and authorization:** `UNAUTHENTICATED`, `SESSION_REVOKED`, `STEP_UP_REQUIRED`, `INTEGRITY_CHECK_FAILED`, `FORBIDDEN`, `NOT_FOUND`
 - **Request handling:** `VALIDATION_ERROR`, `RATE_LIMITED`, `IDEMPOTENCY_KEY_REUSED`, `CONFLICT_STATE`
+- **Sign-up (built in P3, D-043):** `USERNAME_UNAVAILABLE` (409), `SIGNUP_TICKET_INVALID` (401: expired, already used or unknown)
+- **Statuses (P3, D-045):** `SESSION_REVOKED` 401, `STEP_UP_REQUIRED` 403, `INTEGRITY_CHECK_FAILED` 403, `TERMS_NOT_ACCEPTED` 403, `ACCOUNT_RESTRICTED` 403. `RATE_LIMITED` (429) carries `error.retry_after_seconds` and a `Retry-After` header.
 - **Account:** `TERMS_NOT_ACCEPTED`, `ACCOUNT_RESTRICTED`, `BEHAVIOUR_RESTRICTED`
 - **Selling:** `RIGHTS_NOT_VERIFIED`, `RESALE_NOT_PERMITTED`, `PRICE_LIMIT_EXCEEDED` (§76, carries `max_allowed`), `PRICE_BELOW_MINIMUM`
 - **Buying:** `LISTING_UNAVAILABLE`, `ORDER_LOCKED`, `CANCEL_LIMIT_REACHED` (§17), `SELF_TRADE_BLOCKED`
@@ -54,16 +57,17 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 
 | Method & path | Src | Auth | Notes |
 |---|---|---|---|
-| POST `/v1/auth/start` | [PDF] | none + integrity | Body `{phone, integrity_token}`. Normalizes to E.164, rate-limits, returns `{nonce}`. The response is identical whether or not the phone exists. |
-| POST `/v1/auth/verify` | [PDF] | none + integrity | Body `{firebase_id_token, nonce, device_public_key, referral_code?}`. The backend verifies the Firebase token, takes the phone from the token, and logs in or creates exactly one account (§3). Returns `{access_token, refresh_token, user:{public_id, username, phone_last4, status, terms_required[]}}`. The referral is recorded only on account creation, is immutable, and self-referral is rejected. |
-| POST `/v1/auth/refresh` | [proposed] §48 | refresh + device proof | Rotates the token. Reuse revokes the session family. |
-| POST `/v1/auth/logout` | [PDF] | bearer | Server-side revoke. |
-| GET `/v1/auth/sessions` | [proposed] §48 | bearer | Session list. |
-| DELETE `/v1/auth/sessions/{id}` | [proposed] §48 | bearer | Revoke a session. |
-| POST `/v1/auth/step-up` | [proposed] §48 | bearer | Fresh-OTP proof (Firebase re-auth token). Returns a short-lived step-up grant. |
-| POST `/v1/auth/password/change` | [PDF] | bearer + step-up | Only if passwords are enabled (Q-010). |
-| GET `/v1/me` | [PDF] | bearer | `{public_id, username, phone_last4, status, capabilities, behaviour_points_display}`. Never the full phone. |
-| POST `/v1/consents` | [proposed] §0A | bearer | Accept `{document_type, version}`. Mandatory terms gate. |
+| POST `/v1/auth/start` | [PDF] | none + integrity | **Built in P3.** Body `{phone}`; header `X-Integrity-Token`. Normalizes to E.164 (A-001), rate-limits (5 per phone and 300 per IP address per hour), returns `{nonce, expires_in_seconds}`. The nonce is single use, bound to the phone and lives 10 minutes. The response is identical whether or not the phone has an account. |
+| POST `/v1/auth/verify` | [PDF] | none + integrity | **Built in P3.** Body `{firebase_id_token, nonce, client:{installation_id, platform:"ANDROID", app_version}}`. The backend verifies the Firebase token, takes the phone from the token only, and consumes the nonce for the same phone (§3). **Existing phone:** `{outcome:"SIGNED_IN", tokens:{token_type, access_token, access_token_expires_in, refresh_token, refresh_token_expires_in}, user:{public_id, username, phone_last4, status, capabilities, terms_required[]}}`. **New phone:** creates no account and returns `{outcome:"REGISTRATION_REQUIRED", signup_ticket, signup_ticket_expires_in}` (single use, 10 minutes, bound to the verified phone; D-043). `device_public_key` is added only if D-004 is approved (D-042). |
+| POST `/v1/auth/register` | [proposed] D-043 | signup ticket + integrity | **Built in P3.** Body `{signup_ticket, username, client}`, answering `201`. Creates exactly one account, its auth identity, device and first session in one transaction (`UNIQUE(phone_lookup_hash)`). The username must match `^[A-Za-z][A-Za-z0-9_]{2,29}$` and be unique case-insensitively; a taken name returns `409 USERNAME_UNAVAILABLE` and the ticket stays usable. A phone that already has an account returns `409 CONFLICT_STATE`. Returns the same body as a successful sign-in. `referral_code` is added in P7 (Q-019); the referral is recorded only on account creation, is immutable, and self-referral is rejected. |
+| POST `/v1/auth/refresh` | [proposed] §48 | refresh token + integrity | **Built in P3.** Body `{refresh_token}`. Rotates the token; each new refresh token lives 30 days from that rotation (D-042). Reusing a rotated token revokes the whole session (`401 SESSION_REVOKED`). A device proof is required only if D-004 is approved. |
+| POST `/v1/auth/logout` | [PDF] | bearer | **Built in P3.** Server-side revoke of the current session: its access and refresh tokens stop working immediately. |
+| GET `/v1/auth/sessions` | [proposed] §48 | bearer | **Built in P3.** `{sessions:[{session_id, platform, app_version, created_at, last_seen_at, current}]}`: the caller's live sessions only. |
+| DELETE `/v1/auth/sessions/{session_id}` | [proposed] §48 | bearer | **Built in P3.** Revoke one of the caller's sessions. Another user's session answers `404`, like a missing one. |
+| POST `/v1/auth/step-up` | [proposed] §48 | bearer + integrity | **Built in P3.** Body `{firebase_id_token}` from a fresh OTP for the same phone (`auth_time` within 5 minutes). Returns `{step_up_valid_until}`; step-up-protected actions accept the session for 5 minutes. |
+| ~~POST `/v1/auth/password/change`~~ | [PDF] | — | **Not in V1** (D-044: consumer authentication is OTP-only). The route is not registered. It may return as an additive feature through a new owner decision. |
+| GET `/v1/me` | [PDF] | bearer | **Built in P3.** `{public_id, username, phone_last4, status, capabilities:{can_buy, can_sell, can_create}, terms_required:[{document_type, version}]}`. Never the full phone. `behaviour_points_display` is added in P8. |
+| POST `/v1/consents` | [proposed] §0A | bearer | **Built in P3.** Accept `{document_type, version}`; only the current version of a published document (policy `consent.requirements`, Q-040) is accepted. Repeating it is harmless. Returns the same body as `/v1/me`. |
 | GET `/v1/config/public` | [proposed] §39 | bearer (or none) | Public UI config: banners, section order, price bands, announcements, maintenance flag, reward display template. |
 | POST `/v1/account/deletion-request` | [proposed] Q-022 | bearer + step-up | Flow pending Q-022. |
 

@@ -69,6 +69,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0002_audit_log",
         "0003_ops_idempotency_outbox",
         "0004_runtime_config",
+        "0005_identity_and_sessions",
     ]
     for revision in revisions:
         command.upgrade(config, revision)
