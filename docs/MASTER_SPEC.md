@@ -138,7 +138,13 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - rate-limit attempts
   - invalidate older sessions after sensitive changes where appropriate
 
-  ❓ OPEN Q-010: are user passwords in V1? The API list includes `/v1/auth/password/change`.
+  ✅ RESOLVED Q-010 (owner, 2026-09-26): consumer authentication is **OTP-only in V1**; no consumer passwords, and `/v1/auth/password/change` is not built in V1. Passwords may be added later as an additive feature (D-044).
+- **Username (owner decision D-043, resolves Q-035):**
+  - required at sign-up
+  - unique, case-insensitive
+  - 3–30 characters: ASCII letters, digits and underscore, starting with a letter
+  - users cannot change it; an authorized admin or the Super Admin may rename it only through an audited administrative action
+- **Sessions (D-005, D-042):** the backend owns sessions; access tokens are short-lived; refresh tokens rotate, have reuse detection and last 30 days. Device binding is pending D-004.
 
 ---
 
@@ -146,7 +152,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
 
 - Authentication answers "who is the user?" Authorization answers "what may the user do?" **Every endpoint performs authorization.**
 - **Consumer/platform roles (§4):** CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
-- **Admin roles (§36):** Support Agent (support only), Moderator (content/report moderation), **Finance** (transactions/settlements), Admin (operational management), Super Admin (very restricted critical operations). ⚠ CONFLICT C-008: FINANCE is missing from §4.
+- **Admin roles (§36):** Support Agent (support only), Moderator (content/report moderation), **Finance** (transactions/settlements), Admin (operational management), Super Admin (very restricted critical operations). ✅ RESOLVED C-008 (owner, 2026-09-26, D-031): consumers have capabilities (`can_buy`, `can_sell`, `can_create`) controlled by account state, terms acceptance and restrictions, with no role selection. Staff are separate identities with the roles SUPPORT_AGENT, MODERATOR, FINANCE, ADMIN, SUPER_ADMIN. The FINANCE permission matrix is detailed in P10.
 - Never rely on a role sent by the client. Roles and permissions come from trusted server-side data. Use RBAC.
 - Sensitive admin actions require additional authorization (step-up authentication and/or second-admin approval).
 

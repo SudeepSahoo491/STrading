@@ -197,6 +197,8 @@ def idempotency(
     """FastAPI dependency factory. ``principal`` resolves the authenticated caller (P3)."""
 
     async def dependency(request: Request) -> IdempotencyGuard:
+        # Authenticate first: an anonymous caller learns nothing about the key rules (P3).
+        principal_id = await principal(request)
         key = _parse_key(request.headers.get(IDEMPOTENCY_HEADER))
         db: Database | None = getattr(request.app.state, "db", None)
         if db is None:
@@ -204,7 +206,7 @@ def idempotency(
         settings = request.app.state.settings
         return IdempotencyGuard(
             db,
-            principal_id=await principal(request),
+            principal_id=principal_id,
             endpoint=endpoint,
             key=key,
             fingerprint=fingerprint_request(request.method, endpoint, await request.body()),

@@ -1,0 +1,15 @@
+# Gitleaks configuration for the WORKING-TREE scan only (scripts/secret-scan.*).
+# It is the strict repository config plus one exception: backend/.env.local, the
+# intentionally local file of generated development keys (strading.tools.local_keys).
+#
+# The scripts use this file only after checking that backend/.env.local is git-ignored and
+# NOT tracked; otherwise they scan strictly. Git history, staged changes (pre-commit) and CI
+# always use the strict .gitleaks.toml, which has no exception for this path.
+title = "STrading gitleaks config (working tree)"
+
+[extend]
+path = "/repo/.gitleaks.toml"
+
+[[allowlists]]
+description = "Local-only development keys: git-ignored, never tracked (verified by the script)"
+paths = ['''(^|/)backend/\.env\.local$''']

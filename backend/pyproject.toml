@@ -12,6 +12,9 @@ dependencies = [
   "asyncpg>=0.29",
   "redis>=5.0",
   "alembic>=1.13",
+  "pyjwt[crypto]>=2.10",
+  "phonenumbers>=8.13",
+  "cryptography>=44",
 ]
 
 [dependency-groups]
@@ -92,6 +95,8 @@ markers = [
 [tool.coverage.run]
 source = ["strading"]
 branch = true
+# SQLAlchemy async runs through greenlets; without this, lines after awaits are missed.
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 show_missing = true

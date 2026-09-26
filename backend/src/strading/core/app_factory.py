@@ -18,10 +18,10 @@ from strading import __version__
 from strading.core.config import Settings
 from strading.core.envelope import ErrorEnvelope
 from strading.core.errors import register_exception_handlers
-from strading.core.health import build_readiness_checks
+from strading.core.health import Closer, ReadinessCheck, build_readiness_checks
 from strading.core.health import router as health_router
 from strading.core.logging_config import configure_logging
-from strading.core.middleware import RequestContextMiddleware
+from strading.core.middleware import RequestContextMiddleware, RequestSizeLimitMiddleware
 from strading.db.engine import Database
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,11 @@ COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
+def _lifespan(
+    settings: Settings,
+    extra_checks: Sequence[ReadinessCheck],
+    extra_closers: Sequence[Closer],
+) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db: Database | None = None
@@ -43,6 +47,8 @@ def _lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContextMan
             )
         app.state.db = db
         checks, closers = build_readiness_checks(settings, db)
+        checks = [*checks, *extra_checks]
+        closers = [*closers, *extra_closers]
         app.state.readiness_checks = checks
         logger.info("service_started", extra={"readiness_checks": [c.name for c in checks]})
         try:
@@ -62,7 +68,11 @@ def create_app(
     *,
     title: str,
     routers: Sequence[APIRouter] = (),
+    readiness_checks: Sequence[ReadinessCheck] = (),
+    closers: Sequence[Closer] = (),
 ) -> FastAPI:
+    """``readiness_checks`` and ``closers`` let a service add its own dependencies (for
+    example the consumer API's authentication configuration) to readiness and shutdown."""
     configure_logging(settings)
     docs = settings.api_docs_enabled
     app = FastAPI(
@@ -73,13 +83,15 @@ def create_app(
         redoc_url=None,
         openapi_url="/openapi.json" if docs else None,
         responses=COMMON_ERROR_RESPONSES,
-        lifespan=_lifespan(settings),
+        lifespan=_lifespan(settings, readiness_checks, closers),
     )
     app.state.settings = settings
     app.state.db = None
     app.state.readiness_checks = []
 
     register_exception_handlers(app)
+    # Starlette runs the last-added middleware first: request context wraps the size limit.
+    app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=settings.max_request_body_bytes)
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(health_router)

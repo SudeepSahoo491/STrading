@@ -27,7 +27,7 @@ Derived from `STrading.pdf` §3, §5, §6, §12, §17, §18, §19–§21A, §30,
 | Column | Notes |
 |---|---|
 | id, public_id (`USR…`) | §3 internal UUID + public UID |
-| username | UNIQUE (case-insensitive, `citext`), rules per Q-035 |
+| username | `citext NOT NULL UNIQUE`, `CHECK (username ~ '^[A-Za-z][A-Za-z0-9_]{2,29}$')`. Stored as entered, compared case-insensitively (D-043). The consumer API role has no `UPDATE` on this column; only the admin role can rename, through an audited action (P10). |
 | phone_encrypted BYTEA | envelope-encrypted E.164 (D-027) |
 | phone_key_version | KEK/DEK metadata |
 | phone_lookup_hash BYTEA | HMAC-SHA256; **UNIQUE** (§3) |
@@ -36,21 +36,33 @@ Derived from `STrading.pdf` §3, §5, §6, §12, §17, §18, §19–§21A, §30,
 | status | `ACTIVE`, `FROZEN`, `BLOCKED`, `SUSPENDED`, `PERMANENTLY_RESTRICTED`, `DELETION_PENDING`, `DELETED` |
 | created_at, updated_at | |
 
-Status changes are recorded in `core.user_status_events` (proposed). §21A needs "qualifying BLOCKED or FROZEN status events" and the history must survive restoration. Columns: user_id, from_status, to_status, reason, case_id, actor, created_at. Append-only.
+Status changes are recorded in `core.user_status_events` (proposed, **not built in P3**, because P3 changes no status). §21A needs "qualifying BLOCKED or FROZEN status events" and the history must survive restoration. Columns: user_id, from_status, to_status, reason, case_id, actor, created_at. Append-only. **Owner of the follow-up: P8** (behaviour freezes are the first status changes), built before any code changes `users.status`; P10 admin actions use it too. The admin role's P3 grant `UPDATE (status)` must not be used until this table exists and every status change writes an event in the same transaction (D-046).
 
 ### `core.user_auth_identities` (PDF)
-id, user_id, provider (`FIREBASE_PHONE`, future), provider_subject (Firebase UID), created_at. `UNIQUE(provider, provider_subject)`.
+id, user_id, provider (`FIREBASE_PHONE`), provider_subject (Firebase UID), created_at. `UNIQUE(provider, provider_subject)`. A UID linked to another account is refused.
 
-### `core.user_sessions` (PDF)
-id, user_id, device_id, refresh_token_hash, token_family_id, device_public_key, created_at, last_seen_at, expires_at, revoked_at, revoke_reason, ip_coarse, asn, integrity_verdict.
-- Index `(user_id, revoked_at)`.
-- Refresh rotation inserts a new row per rotation, or keeps a `rotated_from` chain.
+### `core.devices` (built in P3; fraud device signals §41, sessions §48)
+id, user_id, device_fingerprint_hash (SHA-256 of the app installation ID), platform (`ANDROID`), app_version, first_seen_at, last_seen_at. `UNIQUE(user_id, device_fingerprint_hash)`.
 
-### `core.devices` (proposed; fraud device signals §41, sessions §48)
-id, user_id, device_fingerprint_hash, platform, app_version, first_seen, last_seen.
+### `core.user_sessions` (PDF; built in P3, D-042, D-045)
+id, public_id (`SES-…`), user_id, device_id, created_at, last_seen_at, step_up_at, revoked_at, revoke_reason (`LOGOUT`, `USER_REVOKED`, `REFRESH_REUSE`, `ACCOUNT_DELETED`, `SUSPICIOUS`), ip_coarse (/24 or /48), integrity_verdict.
+- One row per signed-in device session (the refresh-token family). Index `(user_id, revoked_at)`.
+- `revoked_at` and `revoke_reason` are set together (CHECK).
+- `device_public_key` is added only if D-004 is approved (D-042). It would be an additive migration.
 
-### `core.consent_records` (PDF)
-id, user_id, document_type (`TERMS`, `PRIVACY`, `BEHAVIOUR_RULES`, `SELLER_TERMS`, `LICENCE_TERMS`), document_version, accepted_at, ip_coarse. Append-only. It is the gate for §0A's "mandatory terms".
+### `core.refresh_tokens` (built in P3, D-042)
+id, session_id, token_hash (SHA-256, UNIQUE), issued_at, expires_at, rotated_at.
+- A refresh token expires 30 days after it is issued, so each successful rotation starts a new 30 days (D-042). There is no absolute session maximum.
+- Rotation sets `rotated_at` on the presented row and inserts its successor. A rotated token presented again revokes the session.
+
+### `core.auth_challenges` (built in P3, D-043, D-045)
+id, kind (`LOGIN_NONCE`, `SIGNUP_TICKET`), secret_hash (UNIQUE), phone_lookup_hash, phone_hmac_key_version, phone_encrypted, phone_key_version, phone_last4, provider_subject, created_at, expires_at, consumed_at.
+- Short-lived, single-use secrets; only their hashes are stored. A sign-up ticket must carry the encrypted phone and the Firebase UID (CHECK).
+
+### `core.consent_records` (PDF; built in P3)
+id, user_id, document_type (`TERMS`, `PRIVACY`, `BEHAVIOUR_RULES`, `SELLER_TERMS`, `LICENCE_TERMS`), document_version, accepted_at, ip_coarse. `UNIQUE(user_id, document_type, document_version)`. Append-only. It is the gate for §0A's "mandatory terms"; the required documents and current versions come from the policy `consent.requirements` (Q-040).
+
+**P3 grants (D-045):** no role can DELETE identity rows. The consumer API cannot update `core.users` at all; only the admin role can update `username`, `status` and `updated_at`. Other updates are column-level bookkeeping. Reporting cannot read phone ciphertext, lookup hashes, token or challenge hashes, or device fingerprints.
 
 ### `core.account_deletion_requests` (PDF)
 id, user_id, requested_at, status, processed_at, retention_notes. The flow is pending Q-022.
@@ -388,7 +400,7 @@ Each item below is **one** database transaction. Side effects go through the out
 
 | # | Use case | Locks / guards | Writes |
 |---|---|---|---|
-| T1 | Sign-up / login (§3) | `UNIQUE(phone_lookup_hash)`; upsert-by-hash | users, auth identity, behaviour_account (100), referral + sequence_no (lock referrer's referral_code row), consent, session, audit |
+| T1 | Sign-up / login (§3) | `UNIQUE(phone_lookup_hash)` and case-insensitive `UNIQUE(username)`; a plain INSERT (no upsert): a race loses with a unique violation and gets `409` | **Built in P3:** the ticket is consumed, and users, auth identity, device, session, refresh token and audit rows are written in one transaction (`/v1/auth/register`, D-043). Consent is recorded separately (`/v1/consents`). **Added later in the same transaction:** behaviour_account (100 tenths = 10 points) in P8; referral + sequence_no (lock the referrer's referral_code row) in P7 |
 | T2 | Publish listing (§28, §76) | lock provenance + licence + user capacity scope `FOR UPDATE` | listing status, capacity reservations, audit, outbox |
 | T3 | Create order (§14, §56) | partial unique index on listing; lock listing; buyer eligibility | order, instruction snapshot, status history, listing→LOCKED, **provisional settlement record in `PENDING_BUYER_EVIDENCE` (not final, no proceeds; D-036)**, audit, outbox (lock-expiry task). **No reward, capacity, licence, owned item or commission rows are written here.** |
 | T4 | Submit evidence (§16) | lock order; state guard; idempotency key | evidence submission (new version), verification event, sub-status, maybe → VERIFYING, audit |

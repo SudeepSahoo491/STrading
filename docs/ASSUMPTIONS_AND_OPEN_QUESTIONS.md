@@ -81,7 +81,7 @@ Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENT
   4. Is the referral link blocked automatically, or only by an admin decision? The PDF says "through admin".
 - **Proposal (D-024):** record `sequence_no` per referrer so any of these rules can be evaluated. Create cases only; no automatic blocking. **The rule definitions need owner confirmation.**
 
-### C-008 🟢 Role lists differ (needed before P3 finishes)
+### C-008 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer capabilities plus separate staff roles, including FINANCE (D-031); the FINANCE permission matrix is left to P10 — Role lists differ
 - §4 roles: CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
 - §36 admin roles: Support Agent, Moderator, **Finance**, Admin, Super Admin.
 - **Questions:**
@@ -234,7 +234,7 @@ These docs do not reach legal conclusions. They only flag that §12 and §22 req
 - the "large-value listing" threshold that needs step-up authentication
 - per-type upload size limits and allowed file types
 - evidence screenshot size and format limits
-- access and refresh token lifetimes
+- ~~access and refresh token lifetimes~~ set for consumers: access about 10 minutes (D-005), refresh 30 days from each successful rotation (D-042)
 - admin session timeout
 
 The docs use placeholders. Values must be supplied through versioned policy config (§89).
@@ -254,7 +254,7 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 
 ### Identity, admin, accounts
 
-**Q-010 🟢 User passwords in V1.**
+**Q-010 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer authentication is OTP-only in V1; no consumer passwords in P3; passwords may be added later as an additive feature (D-044). User passwords in V1.**
 - §3 prefers OTP only, but §59 lists `/v1/auth/password/change`. Are user passwords included in V1?
 
 **Q-019 🟡 (P7) Referral capture and visibility.**
@@ -279,9 +279,29 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 - Play policy requires in-app account deletion. Audit, financial and fraud history must be kept.
 - What is retained, for how long, and what is anonymized?
 
-**Q-035 🟡 (P3) Username rules.**
+**Q-035 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): required at sign-up; unique, case-insensitive; 3–30 ASCII letters, digits or underscore, starting with a letter; users cannot change it; an admin or the Super Admin may rename it only through an audited administrative action (D-043). Username rules.**
 - Is the username chosen at sign-up? Unique? Changeable? What character rules apply?
 - Public UID: the proposed format is in D-023.
+
+**Q-040 🟡 (needed during P4: creating products is gated by `can_create`/`can_sell`) Consent documents and capability mapping (found in P3).**
+- §0A requires mandatory terms to be accepted before the relevant functionality, but neither the PDF nor the docs say **which documents each capability needs**, or what the documents say.
+- P3 built the gate with no hard-coded list: the versioned policy `consent.requirements` names the documents, their current versions and the documents each of `can_buy`, `can_sell` and `can_create` needs (D-045). **With no published policy, every capability is off (fail closed).**
+- **Owner or legal decision needed:** the documents (the terms, the privacy policy, the behaviour rules, seller terms, licence terms), their texts and versions, and the capability mapping. For example, does `can_buy` need the terms, the privacy policy and the behaviour rules, and does `can_sell` also need the seller terms?
+
+**Q-042 🟡 (P12) Cloud custody of the phone-encryption key (D-045 item 14, left open by the owner).**
+- D-027 limits phone decryption to a small audited function. A single cached data key, wrapped by KMS and held by the consumer API, would let that API decrypt every phone.
+- **Options:** per-record envelope encryption, where the consumer API may only *encrypt* with KMS and only an audited service may decrypt; or asymmetric encryption, with a public key in the consumer API and the private key only in the audited decryption service; or another model the owner prefers.
+- The P3 storage format (key version per value) allows either. **Owner decision needed before P12.**
+
+**Q-041 🟡 (P4 verification) The local storage emulator enforces no access control (recorded as D-038 required).**
+- `fake-gcs-server` serves every object to anyone, so P4's check "direct object URLs fail (emulator)" cannot be proven locally.
+- **Proposal:** in P4, test that the API never returns raw bucket URLs, only short-lived signed URLs; prove bucket privacy (public-access prevention, direct URLs refused) on real Cloud Storage in staging (P12).
+- **Owner decision needed:** accept that the P4 verification item is split this way.
+
+**Q-039 🟡 (P3) Reserved usernames (found while recording D-043).**
+- D-043 does not say whether some names are blocked. Examples: `admin`, `support`, `moderator`, `strading`, or names that imitate staff.
+- Without a reserved list, a user could register a name that looks like an official account.
+- **No rule has been added.** An owner decision is needed: no reserved names, or a reserved list. A list would be kept in versioned configuration so it can grow.
 
 ### Content and product
 

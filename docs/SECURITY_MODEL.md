@@ -43,15 +43,18 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 ## 3. Authentication
 
-### 3.1 Consumers (§3, §48, D-005)
+### 3.1 Consumers (§3, §48, D-005, D-042, D-044)
 - **Phone OTP** comes from Firebase Auth / Identity Platform. The backend verifies the Firebase ID token and takes the phone number *only* from the verified token.
-- The backend issues its **own** short-lived access token (about 10 minutes, KMS-signed JWT, minimal claims) and a **rotating, device-bound refresh token**:
+- **OTP only in V1** (D-044): consumers have no password.
+- The backend is the authority for logged-in state, sessions, logout, revocation and suspicious-session invalidation. It issues its **own** short-lived access token (about 10 minutes, KMS-signed JWT, minimal claims) and a **rotating refresh token** (D-042):
   - the refresh token is stored hashed server-side
-  - refresh requires a Keystore key proof-of-possession signature
+  - its lifetime is 30 days
   - reuse detection revokes the entire session family
+  - binding it to a device key, with a Keystore proof-of-possession signature on refresh, is part of **D-004 (still Proposed)**. It is not built until D-004 is approved.
+- **New accounts** are created only through `/v1/auth/register` with a username that follows D-043, after the OTP is verified.
 - **Play Integrity** is required on sign-in, refresh, and money, evidence and listing endpoints. A failed verdict means refusal or step-up, per policy.
-- **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, changing password, large-value listings, large payouts and account recovery (§48).
-- **Passwords**, if enabled (Q-010): Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change (§3).
+- **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, large-value listings, large payouts and account recovery (§48). §48 also lists changing a password, which does not apply to consumers in V1 (D-044).
+- **Passwords:** none for consumers in V1 (D-044). If they are added later through a new owner decision, §3's rules apply: Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change.
 - **Enumeration resistance.** `/auth/start` responds identically whether or not the phone exists.
 - **OTP abuse.** Rate limits per phone hash, device and IP, plus Firebase's own abuse protection and App Check / Play Integrity.
 
@@ -69,8 +72,8 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - **Every endpoint authorizes** (§4). Roles and permissions come only from the server DB, never from token claims set by the client or from request bodies.
 - **Object-level checks (IDOR, §50)** apply to licences, orders, owned items/downloads, tickets, seller payout/destination data, commission records, reward records, evidence files and behaviour history. The requester must be the owner or an authorized staff role. Queries are always scoped (`WHERE owner_id = :current_user`). Never fetch by ID alone and filter afterwards.
 - **Mass assignment.** Pydantic input models list the allowed fields explicitly. Fields such as `status`, `price_max`, `reward`, `owner_id` and `verified` are never bindable from the client.
-- **Consumer capabilities** (D-031): `can_buy`, `can_sell` and `can_create` are derived from terms acceptance, account status (ACTIVE/FROZEN/BLOCKED/SUSPENDED), behaviour restrictions and open blocking cases.
-- **Staff permission matrix (proposed).** ✅ allowed · 🔐 allowed with step-up · 👥 needs a second-admin approval above the threshold · — denied
+- **Consumer capabilities** (D-031, approved): `can_buy`, `can_sell` and `can_create` are derived from terms acceptance, account status (ACTIVE/FROZEN/BLOCKED/SUSPENDED), behaviour restrictions and open blocking cases. Consumers never choose a role. Consumer tokens never carry staff permissions, because staff are separate identities.
+- **Staff permission matrix (proposed; the staff role model is approved in D-031, and the detailed matrix, including FINANCE, is finalized in P10).** ✅ allowed · 🔐 allowed with step-up · 👥 needs a second-admin approval above the threshold · — denied
 
 | Capability | SUPPORT_AGENT | MODERATOR | FINANCE | ADMIN | SUPER_ADMIN |
 |---|---|---|---|---|---|
@@ -92,6 +95,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 | Exceed global reward maximum (D-030) | — | — | — | — | 🔐 |
 | Behaviour adjustments / restore to 4 | — | — | — | 🔐 | 🔐 |
 | Freeze/block/unblock users, referrer freeze | — | — | — | 🔐 | 🔐 |
+| Rename a consumer username (D-043; audited, reason required; whether step-up is needed is decided in P10) | — | — | — | ✅ | ✅ |
 | Buyer false-UTR penalty | — | — | 🔐 | 🔐 | 🔐 |
 | Approve seller payment destinations (Q-012) | — | — | 🔐 | 🔐 | 🔐 |
 | Remote UI config | — | — | — | ✅ | ✅ |
@@ -106,16 +110,16 @@ The second-admin approver must be a different person with an equal or higher rol
 ---
 
 ## 5. Session security (§48)
-- Short-lived access tokens. Refresh tokens rotate, are stored hashed and are device-bound. On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
+- Short-lived access tokens. Refresh tokens rotate, are stored hashed and last 30 days (D-042). Device binding is still pending D-004. On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
 - `user_sessions` keeps device info, created/last-seen timestamps, IP/ASN (coarse) and integrity verdict. Users can list sessions and revoke any of them.
-- **Suspicious-session invalidation:** refresh reuse, impossible travel or ASN changes on sensitive actions, integrity failure, or a phone change.
-- Log-out is server-side: the session is revoked and the access-token deny-list is honoured until expiry.
+- **Suspicious-session invalidation:** built in P3 for refresh-token reuse (the whole session is revoked, audited and logged). The other planned triggers are tracked follow-ups (D-046): integrity failure and impossible-travel or ASN changes on sensitive actions (P8, fraud signals), and a phone change (revoke every session; assigned to P8 by the owner). All of them use the same revoke path, reason `SUSPICIOUS`.
+- Log-out is server-side: the session is revoked. There is no access-token deny-list: every request re-reads the session and user from the database, so a revoked session's access token stops working on its next request (D-045).
 - A security alert for a new device sign-in goes to the in-app message box (§80).
 
 ---
 
 ## 6. API security (§49, §57, §60)
-- HTTPS only (HSTS on the admin web). Request-size limits per route (uploads go straight to GCS by signed URL, never through the API).
+- HTTPS only (HSTS on the admin web). A request-size limit on every API request (64 KiB by default, D-046; `413 PAYLOAD_TOO_LARGE`). Uploads go straight to GCS by signed URL, never through the API.
 - Pydantic validation on input **and output**. Response models whitelist fields, so internal fields such as fraud scores, admin notes and full phone numbers are never serialized to consumers.
 - Parameterized SQL/ORM only. No string-built queries.
 - **SSRF:** the API never fetches user-supplied URLs. Evidence and product files are uploaded, never fetched.
@@ -248,7 +252,7 @@ The second-admin approver must be a different person with an equal or higher rol
 | 3 | Fake UTR | UTR never proof; format validation; UTR bound to one completed order (D-018) | Duplicate-UTR index, cross-order checks | Reject; incident count → 3-incident penalty case | incidents table, audit |
 | 4 | Replay webhook | No webhooks in current version; future: signature + timestamp + event-id dedupe | Dedupe table hits | Drop, alert | provider event log |
 | 5 | Duplicate payment callback | Idempotency keys; unique constraints; finalization guard "not already finalized" | Idempotency conflicts logged | Return original response | idempotency_keys, audit |
-| 6 | Account takeover | OTP + device-bound refresh + Play Integrity; step-up for sensitive changes; session revocation | New-device alerts, refresh reuse, ASN change | Revoke sessions, freeze sensitive actions, notify | security log, sessions |
+| 6 | Account takeover | OTP + rotating refresh with reuse detection (device binding pending D-004) + Play Integrity; step-up for sensitive changes; session revocation | New-device alerts, refresh reuse, ASN change | Revoke sessions, freeze sensitive actions, notify | security log, sessions |
 | 7 | Phone-number abuse | E.164 + HMAC uniqueness; OTP rate limits; blocked-hash list | OTP velocity, VOIP/virtual ranges (if available) | Block/rate-limit, review | security log |
 | 8 | Multi-account fraud | One phone per account; device/destination linkage | Related-account graph | Case → admin action | fraud_cases |
 | 9 | Referral farming | Immutable single referrer; no commission on registration; one level | Farming signals (§43) | Delay/review/reverse commission; freeze | commission events, fraud_cases |
