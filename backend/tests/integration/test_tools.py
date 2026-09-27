@@ -19,7 +19,9 @@ pytestmark = pytest.mark.integration
 @pytest.mark.anyio
 async def test_local_users_are_created_once_with_group_membership(db_urls: DbUrls) -> None:
     await execute(
-        db_urls.migrator, "DROP ROLE IF EXISTS strading_api, strading_admin_api, strading_reporting"
+        db_urls.migrator,
+        "DROP ROLE IF EXISTS strading_api, strading_admin_api, strading_reporting, "
+        "strading_media_worker",
     )
     created = await create_local_users(db_urls.migrator)
     again = await create_local_users(db_urls.migrator)
@@ -30,7 +32,8 @@ async def test_local_users_are_created_once_with_group_membership(db_urls: DbUrl
         db_urls.migrator,
         "SELECT r.rolname, g.rolname, r.rolcanlogin FROM pg_auth_members m "
         "JOIN pg_roles r ON r.oid = m.member JOIN pg_roles g ON g.oid = m.roleid "
-        "WHERE r.rolname IN ('strading_api', 'strading_admin_api', 'strading_reporting')",
+        "WHERE r.rolname IN ('strading_api', 'strading_admin_api', 'strading_reporting', "
+        "'strading_media_worker')",
     )
     assert sorted(rows) == sorted((user, group, True) for user, group in LOCAL_USERS.items())
 

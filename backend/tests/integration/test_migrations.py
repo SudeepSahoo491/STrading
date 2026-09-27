@@ -70,6 +70,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0003_ops_idempotency_outbox",
         "0004_runtime_config",
         "0005_identity_and_sessions",
+        "0006_products_and_rights",
     ]
     for revision in revisions:
         command.upgrade(config, revision)
@@ -107,7 +108,7 @@ def test_group_roles_exist_and_cannot_log_in(db_urls: DbUrls) -> None:
         db_urls.migrator,
         "SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname LIKE 'strading\\_%' ORDER BY 1",
     )
-    assert rows == [(role, False) for role in sorted(roles.ALL_ROLES)]
+    assert rows == [(role, False) for role in sorted(roles.ALL_GROUP_ROLES)]
 
 
 def test_objects_are_owned_by_the_migrator_role(db_urls: DbUrls) -> None:
@@ -139,4 +140,5 @@ async def test_seed_audit_rows_form_a_valid_chain(db_urls: DbUrls) -> None:
         await engine.dispose()
 
     assert result.ok
-    assert result.rows_checked == 3
+    # Two feature flags and the capacity model (0004), the declaration policy V1 (0006).
+    assert result.rows_checked == 4

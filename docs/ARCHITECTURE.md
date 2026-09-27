@@ -103,7 +103,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 | Worker | Trigger | Responsibility | Access (least privilege §70) |
 |---|---|---|---|
 | `dispatcher` | outbox polling / DB notify | publish `outbox_events` to Pub/Sub | read/update `ops.outbox_events`; publish |
-| `media-processor` | Pub/Sub `upload.received` | MIME sniffing, size checks, SHA-256, ClamAV scan, fingerprints, previews, move to approved buckets | read quarantine; write processed buckets; write processing results only |
+| `media-processor` | until P12: polls the outbox and claims `upload.received` idempotently (D-048); from P12: Pub/Sub `upload.received` | magic-byte type checks against the `uploads.rules` policy, size checks, SHA-256, ClamAV scan, fingerprints, previews, copy to the approved bucket (D-034, D-047) | its own DB role and identity; read quarantine; write processed buckets; write processing results only |
 | `notifier` | Pub/Sub `notification.*` | write the inbox row (if not already written) and send FCM push per channel policy (D-026) | notifications tables + FCM |
 | `timers` | Cloud Tasks (per order) + Scheduler sweeper | seller evidence 12 h / 48 h / +24 h rules, lock expiry, commission confirmation delay | orders, behaviour, settlement tables |
 | `fraud-scorer` | Pub/Sub order/listing/referral events | compute risk signals and cases (§40–§43, §75) | fraud tables, read-only views of orders/referrals |
@@ -118,7 +118,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
   |---|---|---|---|
   | `uploads-quarantine` | raw uploads via signed PUT URLs (product files, rights evidence, payment evidence) | client (signed URL only) | media-processor |
   | `uploads-approved` | scanned and approved originals | media-processor | api (to create delivery sessions) |
-  | `product-previews` | watermarked, reduced previews | media-processor | api (short-lived signed GET) |
+  | `product-previews` | reduced previews (no watermark while Q-034 is deferred) | media-processor | api (short-lived signed GET) |
   | `product-files` | production product files | media-processor | api content-session issuer |
   | `payment-evidence` (proposed: evidence is kept separate from product files) | buyer/seller screenshots, additional evidence | media-processor (after scan) | admin-api (finance/admin roles) |
   | `generated-certificates` | licence certificates | certificates worker | api (owner only) |
@@ -157,6 +157,7 @@ Every call above also sends the Play Integrity token in the `X-Integrity-Token` 
 ```
 POST /v1/products (draft) → POST /v1/uploads (signed PUT URL to quarantine)
 → client uploads bytes directly to GCS quarantine
+→ POST /v1/products/{id}/versions {upload_id} (claims the upload; outbox upload.received)
 → media-processor: validate type/size → SHA-256 → ClamAV → fingerprints → preview → approved bucket
 → POST /v1/products/{id}/rights-declaration (+ /rights-evidence for LICENSED_RESALE)
 → POST /v1/listings (price) ; POST /v1/listings/{id}/resale-preview returns max allowed price

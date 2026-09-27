@@ -66,7 +66,8 @@ async def test_app_role_can_append_but_not_read_audit_rows(db_urls: DbUrls) -> N
             session, actor=Actor.system("test"), action="probe", resource_type="probe"
         )
     await expect_sqlstate(db_urls.app, "SELECT * FROM audit.audit_logs", PERMISSION_DENIED)
-    assert (await execute(db_urls.readonly, "SELECT count(*) FROM audit.audit_logs"))[0][0] == 4
+    # Four seed rows (0004, 0006) plus the probe.
+    assert (await execute(db_urls.readonly, "SELECT count(*) FROM audit.audit_logs"))[0][0] == 5
 
 
 async def test_app_role_reads_but_never_writes_configuration(db_urls: DbUrls) -> None:
@@ -113,7 +114,7 @@ async def test_readonly_role_reads_only_what_it_should(db_urls: DbUrls) -> None:
     )
 
 
-@pytest.mark.parametrize("url_attr", ["app", "admin", "readonly"])
+@pytest.mark.parametrize("url_attr", ["app", "admin", "readonly", "media"])
 async def test_no_application_role_can_create_objects(db_urls: DbUrls, url_attr: str) -> None:
     url = getattr(db_urls, url_attr)
     for schema in ("core", "ledger", "audit", "ops", "public"):

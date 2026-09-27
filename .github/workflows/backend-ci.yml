@@ -42,8 +42,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       STRADING_REQUIRE_INTEGRATION: "1"
+      # P4: video keyframe and Chromaprint tests must run here, never skip (D-047 item 21).
+      STRADING_REQUIRE_MEDIA_TOOLS: "1"
     steps:
       - uses: actions/checkout@v7
+      - name: Media tools for fingerprint tests (ffmpeg, fpcalc)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -84,6 +88,40 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build the API image (not pushed)
         run: docker build --tag strading-api:ci .
+      - name: Build the media-processor image (not pushed)
+        run: docker build --target media --tag strading-media:ci .
+
+  # P4 verification with the media profile enabled (owner clarification, D-047 item 21):
+  # the deployed-like stack (API, worker, ClamAV, emulators) end to end.
+  media-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - name: a. Start the media profile
+        working-directory: .
+        run: scripts/verify-p4-media.sh start
+      - name: b. Wait for ClamAV health
+        working-directory: .
+        run: scripts/verify-p4-media.sh wait-clamav
+      - name: c. Wait for the API and the media worker
+        working-directory: .
+        run: scripts/verify-p4-media.sh wait-worker
+      - name: d. Media E2E tests
+        working-directory: .
+        run: scripts/verify-p4-media.sh test
+      - name: e. Worker logs and event-consumption state on failure
+        if: failure()
+        working-directory: .
+        run: scripts/verify-p4-media.sh diagnose
+      - name: f. Clean up
+        if: always()
+        working-directory: .
+        run: docker compose --profile media down -v
 
   secret-scan:
     runs-on: ubuntu-latest

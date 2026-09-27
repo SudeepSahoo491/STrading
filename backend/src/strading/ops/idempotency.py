@@ -192,9 +192,14 @@ def _parse_key(raw: str | None) -> uuid.UUID:
 
 
 def idempotency(
-    endpoint: str, principal: PrincipalResolver
+    endpoint: str, principal: PrincipalResolver, *, scope_to_path: bool = False
 ) -> Callable[[Request], Awaitable[IdempotencyGuard]]:
-    """FastAPI dependency factory. ``principal`` resolves the authenticated caller (P3)."""
+    """FastAPI dependency factory. ``principal`` resolves the authenticated caller (P3).
+
+    ``scope_to_path`` (P4): for endpoints whose path names the object (``/products/{id}/...``),
+    the request path is part of the fingerprint, so a key reused on another object's path is
+    ``IDEMPOTENCY_KEY_REUSED`` instead of a replay of the other object's response.
+    """
 
     async def dependency(request: Request) -> IdempotencyGuard:
         # Authenticate first: an anonymous caller learns nothing about the key rules (P3).
@@ -209,7 +214,11 @@ def idempotency(
             principal_id=principal_id,
             endpoint=endpoint,
             key=key,
-            fingerprint=fingerprint_request(request.method, endpoint, await request.body()),
+            fingerprint=fingerprint_request(
+                request.method,
+                f"{endpoint} {request.url.path}" if scope_to_path else endpoint,
+                await request.body(),
+            ),
             retention=timedelta(hours=settings.idempotency_retention_hours),
         )
 

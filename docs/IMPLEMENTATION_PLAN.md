@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phases 0 and 1 are complete (P1 merged to `develop`). Phase 2 is complete and committed on branch `feature/p2-database-foundation` (not yet merged to `develop`). P3 has not started.**
+**Current status: Phases 0 to 3 are complete and merged into `develop` (at `6c8ac82`). Phase 4 is implemented and verified on `feature/p4-products-uploads-provenance` and awaits owner review (see "P4 status"). P5 has not started and needs the owner's explicit go-ahead.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -155,12 +155,12 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - A refresh-token replay revokes the session family. Logout invalidates tokens server-side.
 - Authorization tests: every endpoint rejects anonymous callers and other users' objects.
 
-### P3 status (2026-09-26): implemented; decisions approved; awaiting the commit instruction
+### P3 status (2026-09-26): complete and merged into `develop` (PR #1, merge commit `6c8ac82`; CI green)
 - **Built:** migration `0005_identity_and_sessions` (7 tables, citext); `strading.auth` (phone vault, tokens, Firebase verifiers, integrity stub, rate limits, capabilities, object-level authorization, security log, use cases, dependencies); `/v1/auth/start|verify|register|refresh|logout|sessions|sessions/{id}|step-up`, `/v1/me`, `/v1/consents`; `strading.tools.local_keys`; compose wiring. Engineering choices are in **D-045** (approved except item 14) and **D-046** (approved).
 - **Verified by tests:** all the verification items above, plus: real Firebase Auth emulator tokens end to end; forged, expired, foreign-key and algorithm-confusion access tokens rejected; every protected `/v1` route rejects anonymous and forged callers; IDOR on sessions; step-up freshness and phone match; the terms gate and capabilities; database grants, CHECKs and append-only consents; the Redis limiter and its fail-closed outage policy; no phone numbers or secrets in logs or audit rows.
 - **Not in P3 (by decision):** consumer passwords (D-044); device proof-of-possession (D-004, still proposed); the admin rename (P10); referral capture (P7); behaviour restrictions (P8).
 - **Owner decisions (2026-09-26):** D-045 approved except item 14 (cloud phone-key custody, open as Q-042 for P12); D-046 approved; the phone-change session revocation is assigned to P8.
-- **Still open for the owner:** D-004 (device proof); Q-039 (reserved usernames); Q-040 (consent documents and capability mapping; until a policy is published every capability is off; needed during P4); Q-041 (storage-emulator limits for P4 verification); Q-042 (cloud phone-key custody, P12).
+- **Still open for the owner:** D-004 (device proof); Q-039 (reserved usernames); Q-040 (consent documents and capability mapping; until a policy is published every capability is off; needed during P4); Q-041 (storage-emulator limits for P4 verification; resolved since by D-048 item 7); Q-042 (cloud phone-key custody, P12).
 - **P0→P3 audit (2026-09-26):** defects B1–B3 fixed (request-size limit, one-command local start, local secret scan; D-046). B4–B8 are tracked follow-ups with owners in D-046. Documentation inconsistencies corrected.
 - **Needs the cloud (P12):** the Play Integrity API verifier; Firebase revocation checks; KMS/Secret Manager keys. Until then staging and prod keep authentication unavailable (fail closed).
 
@@ -168,20 +168,87 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ## Phase 4 — Products, uploads, media pipeline and rights provenance
 **Goal:** secure upload, scanning, fingerprinting and the provenance model.
-**Prerequisites:** P3. 🟡 Q-024 (allowed types/software), Q-018 (size limits). 🟢 Q-034 (watermarking). 🟡 Q-040 (capability mapping, needed during P4), Q-041 (storage-emulator verification).
-**Carried-in follow-ups:** B8, the public-ID collision retry helper (D-046).
+**Prerequisites:** P3 ✅.
+- ✅ Decided by the owner on 2026-09-26 (D-048):
+  - D-034 approved as written;
+  - the worker polls the existing outbox (no Pub/Sub emulator; Pub/Sub in P12);
+  - the `uploads.rules` policy, failing closed (Q-024 in part, Q-018 upload items);
+  - platform-controlled licence-type codes, with no legal categories invented in P4;
+  - category equals product type in V1;
+  - a rights-declaration policy V1 with the PDF wording;
+  - the Q-041 verification split.
+- ✅ **D-047 (the P4 engineering specifics) is approved by the owner with clarifications (2026-09-26):**
+  - `POST /v1/products` creates the draft first, and `POST /v1/uploads` needs an existing product owned by the caller (another user's product → `404`);
+  - SOFTWARE drafts may exist but cannot become submit-ready unless `uploads.rules` allows a representation (Q-024 stays open);
+  - the declaration text is read from the seeded policy record, never hard-coded;
+  - the media pipeline runs under `docker compose --profile media`;
+  - P4 processing never makes content sellable (promotion to `product-files` is P10).
+- 🟡 Runtime dependencies that do not block the build:
+  - Q-040: creating products stays off until the consent policy is published;
+  - the `uploads.rules` values: uploads stay off until the owner publishes a policy.
+- 🟢 Q-034: watermarking is deferred, and P4 previews have no watermark.
+- **Carried-in follow-ups:** B8, the public-ID collision retry helper (D-046).
+
 **Scope**
-- `products`, `product_versions`, `product_files`, `product_fingerprints`, `rights_provenance`, `rights_evidence`, `moderation_cases`.
-- `POST /v1/uploads` (signed PUT URL to quarantine, content-type and size bound), `POST /v1/products`, `/versions`, `/rights-declaration`, `/rights-evidence`, `/submit`, `GET /rights`, `/provenance`.
-- Media-processor worker (D-034): magic-byte type checks, SHA-256, ClamAV, perceptual/audio/video fingerprints where practical, preview generation, archive safety limits. Uses the local storage emulator.
-- Duplicate and near-duplicate risk signals (a fingerprint match is a signal, not a verdict, §6).
+- Tables:
+  - `products`, `product_versions`, `product_files`, `uploads`, `product_fingerprints`, `rights_provenance`, `rights_evidence`, `moderation_cases`;
+  - added by D-047: `fingerprint_bands`, `content_match_signals`, `rights_declarations`, `ops.event_consumptions`.
+- Endpoints:
+  - `POST /v1/uploads`: a signed PUT URL into quarantine, bound to the content type and size;
+  - `POST /v1/products`;
+  - per product: `/versions`, `/rights-declaration`, `/rights-evidence`, `/submit` (POST); `/rights`, `/provenance`, `/fingerprints` (GET; `/fingerprints` for the owner and internal use, D-048);
+  - added by D-047: `GET /v1/products/{id}` (the owner's view in P4), `GET /v1/me/products`, `GET /v1/rights-declarations/current`.
+- Local stack (D-047 item 21, owner clarification):
+  - `docker compose up`: the API, database and emulators only;
+  - `docker compose --profile media up --build`: the complete P4 media pipeline (adds ClamAV and the media-processor).
+- Media-processor worker (D-034, approved):
+  - its own database role and identity;
+  - magic-byte type checks, SHA-256, ClamAV;
+  - perceptual, audio and video fingerprints where practical;
+  - previews without a watermark;
+  - archive safety limits;
+  - locally it claims `upload.received` from the outbox and uses the storage emulator.
+- The `uploads.rules` policy (fails closed) and the `rights.declarations` policy V1 (§6 wording, published by the migration).
+- Duplicate and near-duplicate risk signals: a fingerprint match is a signal, not a verdict (§6).
 - `UNKNOWN` origin can never be published (DB check + service rule).
+- **Not in P4:**
+  - `GET /v1/products` discovery (P5);
+  - `POST /v1/products/{id}/report` (P8, D-048);
+  - moderation decisions and promotion to `product-files` (P10);
+  - watermarking (Q-034).
 
 **Verification**
-- Malicious fixtures (EICAR test file, zip bomb, path-traversal archive, polyglot file, oversize file, wrong extension) are all rejected.
-- Raw uploads are never reachable without a signed URL. Test that direct object URLs fail (emulator).
+- Malicious fixtures are all rejected: the EICAR test file, a zip bomb, a path-traversal archive, a polyglot file, an oversize file and a wrong extension (a declared type that differs from the detected one).
+- **Raw uploads are never reachable without a signed URL (split by the owner, D-048 item 7).**
+  - P4 tests that the API never returns raw bucket or object URLs, bucket names or object keys; only short-lived signed URLs.
+  - The emulator's lack of access control is not treated as proof.
+  - Bucket privacy and signed access are proven on real Cloud Storage in P12/staging.
 - Declarations are recorded server-side with the policy version.
 - Provenance chain queries return complete lineage.
+- With no `uploads.rules` or `rights.declarations` policy, the affected endpoints fail closed.
+- A SOFTWARE draft with no allowed representation cannot be submitted. Executable and installer files are rejected, including inside archives.
+- Processing produces hashes, fingerprints and previews but never a sellable product: no product reaches `APPROVED` and nothing is written to `product-files` in P4.
+- **The P4 verification suite runs explicitly with the media profile enabled** (`docker compose --profile media up --build`, with real ClamAV and the storage emulator), as well as through the automated tests.
+
+---
+
+### P4 status (2026-09-26): implemented on `feature/p4-products-uploads-provenance`; awaiting owner review
+- **Built:**
+  - migration `0006_products_and_rights`: 12 tables, the `strading_media` role, guard triggers, the `ops.media_events` view and the seeded rights-declaration policy V1;
+  - `strading.products` (policies, use cases, views);
+  - `strading.storage` (signed URLs);
+  - `strading.media` (format registry and detection, archive safety, ClamAV client, fingerprints, previews, leased outbox consumer, processor, worker entrypoint);
+  - `/v1/products`, `/v1/uploads`, `/v1/me/products`, `/v1/rights-declarations/current` and the product sub-resources (versions, rights declaration, rights evidence, submit, rights, provenance, fingerprints);
+  - the Dockerfile `media` target, the compose `media` profile with emulators started by default, and the CI media-profile job.
+  - Implementation notes are in D-047.
+- **Verified by tests:** every P4 verification item above.
+- **Verification run (2026-09-27, local):**
+  - Media profile, staged with `scripts/verify-p4-media.sh`: the media E2E tests passed 10 of 10, with unchanged timeouts. They cover a clean photo processed, declared and submitted; EICAR, zip bomb, path traversal, polyglot, wrong extension, oversize and executable all rejected; video keyframes and Chromaprint audio; and only signed URLs leaving the API. All 11 `upload.received` events of the run were consumed once (`DONE`, first attempt), and none were left unclaimed.
+  - Full suite with real PostgreSQL: 560 passed, 15 skipped, 0 failed, 93% coverage. The skips are the 10 E2E tests (run separately above) and 5 tests for the host: EICAR ×2 (the host antivirus), ffmpeg/fpcalc ×2 (not installed on the host; the same fingerprints pass in the media containers) and one Linux-only archive-name test. CI runs these 5.
+  - The unit suite in a Linux container (uv 0.8.4, Python 3.12, locked dependencies): 348 passed, none skipped, including the EICAR and backslash-name tests.
+  - ruff, mypy (strict), bandit, pip-audit, the OpenAPI drift check, the gitleaks secret scan, Semgrep (`p/python`, `p/security-audit`), pre-commit and `git diff --check` pass.
+  - Semgrep flagged one P4 model helper that built status server defaults with `text(f"'{default}'")`. The values were constants, but the helper now passes the plain string, which SQLAlchemy quotes itself. The DDL is identical, and the migration model-drift, product DB and product API tests passed again (38 of 38).
+- **Still open for the owner:** D-004, Q-039, Q-040 (a runtime dependency: creating products stays off until the consent policy is published), Q-042, the rest of Q-024 (the `uploads.rules` values, and whether executables may ever be sold), Q-043 and Q-044.
 
 ---
 
@@ -248,6 +315,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 **Prerequisites:** P7. 🔴 **C-007** (referral thresholds), **Q-006** (point mechanics), **Q-011** (false-UTR penalty). 🟡 Q-007 (recovery triggers), Q-013 (destination-unavailable threshold).
 **Carried-in follow-ups (D-045, D-046):**
 - `core.user_status_events`, built before any status change;
+- `POST /v1/products/{id}/report` and the `content_reports` table it writes, moved here from P9 by the owner (D-048). A report creates a review case only;
 - B4, the blocked-phone pre-check;
 - B5, suspicious-session invalidation: integrity failure, impossible travel or ASN change, and phone-change session revocation;
 - behaviour restrictions feeding `restricted_capabilities`;
@@ -272,7 +340,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 ## Phase 9 — Support, reports, reviews, notifications, refunds and disputes
 **Prerequisites:** P8. 🔴 **Q-014** (refund semantics). 🟡 **C-005**/D-010 (message revisions), **C-010**/D-026 (channels).
 **Scope**
-- `support_tickets`, `support_messages` (+ revisions), `content_reports` (value + copyright categories), `reviews` (eligibility and anti-manipulation), `notifications` inbox, FCM notifier (emulated or logged locally), `refunds`, `pricing_disputes`, `adjustments` (+ approvals).
+- `support_tickets`, `support_messages` (+ revisions), `content_reports` follow-up (the table and `POST /v1/products/{id}/report` are built in P8, D-048; P9 adds the report status in the message box), `reviews` (eligibility and anti-manipulation), `notifications` inbox, FCM notifier (emulated or logged locally), `refunds`, `pricing_disputes`, `adjustments` (+ approvals).
 - Refund and dispute use cases produce reversal and adjustment entries only (§38, §64).
 
 **Verification**

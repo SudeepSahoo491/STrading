@@ -37,6 +37,8 @@ class ErrorBody(StrictModel):
     details: list[ErrorDetail] | None = None
     # Set on RATE_LIMITED: seconds until the caller may retry (also sent as Retry-After).
     retry_after_seconds: int | None = None
+    # Set on UPLOAD_REJECTED: a fixed public reason code (D-047 item 19).
+    reason: str | None = None
 
 
 class ErrorEnvelope(StrictModel):
@@ -67,10 +69,15 @@ def error_response(
     details: list[ErrorDetail] | None = None,
     headers: dict[str, str] | None = None,
     retry_after_seconds: int | None = None,
+    reason: str | None = None,
 ) -> JSONResponse:
     body = ErrorEnvelope(
         error=ErrorBody(
-            code=code, message=message, details=details, retry_after_seconds=retry_after_seconds
+            code=code,
+            message=message,
+            details=details,
+            retry_after_seconds=retry_after_seconds,
+            reason=reason,
         ),
         request_id=current_request_id(),
     )

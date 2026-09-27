@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+import socket
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -29,14 +31,23 @@ from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
+from testcontainers.core.container import DockerContainer
 
 from strading.db import roles
 
 POSTGRES_IMAGE = "postgres:16.15-alpine"
 REDIS_IMAGE = "redis:7.2.11-alpine"
+GCS_IMAGE = "fsouza/fake-gcs-server:1.56.1"
+CLAMAV_IMAGE = "clamav/clamav:1.5.4"
+CLAMD_CONF = Path(__file__).resolve().parents[3] / "infra" / "local" / "clamav" / "clamd.conf"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 TEMPLATE_DB = "strading_template"
-LOGIN_ROLES = {"it_app": roles.APP, "it_admin": roles.ADMIN, "it_readonly": roles.READONLY}
+LOGIN_ROLES = {
+    "it_app": roles.APP,
+    "it_admin": roles.ADMIN,
+    "it_readonly": roles.READONLY,
+    "it_media": roles.MEDIA,
+}
 
 
 def _docker_available() -> bool:
@@ -110,6 +121,7 @@ class DbUrls:
     app: str
     admin: str
     readonly: str
+    media: str
 
 
 @pytest.fixture(scope="session")
@@ -139,6 +151,7 @@ def db_urls(postgres_url: str, migrated_template: dict[str, str]) -> Iterator[Db
             app=as_login(postgres_url, "it_app", migrated_template["it_app"], name),
             admin=as_login(postgres_url, "it_admin", migrated_template["it_admin"], name),
             readonly=as_login(postgres_url, "it_readonly", migrated_template["it_readonly"], name),
+            media=as_login(postgres_url, "it_media", migrated_template["it_media"], name),
         )
     finally:
         execute_autocommit(postgres_url, f"DROP DATABASE {name} WITH (FORCE)")
@@ -158,3 +171,78 @@ def empty_database_url(postgres_url: str) -> Iterator[str]:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+# ------------------------------------------------------------------ P4 media services
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@dataclass(frozen=True, slots=True)
+class GcsEmulator:
+    endpoint: str  # used by clients for signed URLs and by the worker's storage client
+
+
+@pytest.fixture(scope="session")
+def gcs_emulator(docker_engine: None) -> Iterator[GcsEmulator]:
+    """fake-gcs-server on a fixed host port, so signed URLs name a reachable host.
+
+    It enforces no access control (Q-041): tests use it for I/O only, never as proof of
+    bucket privacy.
+    """
+    port = _free_port()
+    endpoint = f"http://127.0.0.1:{port}"
+    container = (
+        DockerContainer(GCS_IMAGE)
+        .with_bind_ports(4443, port)
+        .with_command(
+            f"-scheme http -port 4443 -external-url {endpoint} -public-host 127.0.0.1:{port} "
+            "-backend memory"
+        )
+    )
+    with container:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=2):
+                    break
+            except OSError:
+                time.sleep(0.5)
+        yield GcsEmulator(endpoint=endpoint)
+
+
+@dataclass(frozen=True, slots=True)
+class Clamd:
+    host: str
+    port: int
+
+
+def _clamd_ready(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=5) as connection:
+            connection.sendall(b"zPING\0")
+            return connection.recv(16).startswith(b"PONG")
+    except OSError:
+        return False
+
+
+@pytest.fixture(scope="session")
+def clamd(docker_engine: None) -> Iterator[Clamd]:
+    """A real ClamAV with its bundled signatures; freshclam is off, so runs are offline."""
+    container = (
+        DockerContainer(CLAMAV_IMAGE)
+        .with_exposed_ports(3310)
+        .with_env("CLAMAV_NO_FRESHCLAMD", "true")
+        .with_volume_mapping(str(CLAMD_CONF), "/etc/clamav/clamd.conf", "ro")
+    )
+    with container:
+        host = container.get_container_host_ip()
+        port = int(container.get_exposed_port(3310))
+        deadline = time.monotonic() + 300
+        while not _clamd_ready(host, port):
+            if time.monotonic() > deadline:
+                pytest.fail("ClamAV did not become ready within 300 s.")
+            time.sleep(2)
+        yield Clamd(host=host, port=port)

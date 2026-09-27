@@ -11,9 +11,8 @@ import json
 import logging
 import sys
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol
 
-from strading.core.config import Settings
 from strading.core.masking import mask_text, mask_value
 from strading.core.request_context import get_request_id
 
@@ -86,7 +85,20 @@ class TextFormatter(logging.Formatter):
         return mask_text(line)
 
 
-def configure_logging(settings: Settings) -> None:
+class LoggingSettings(Protocol):
+    """What logging needs from a service's settings (the API's or the media worker's)."""
+
+    @property
+    def service_name(self) -> str: ...
+    @property
+    def env(self) -> str: ...
+    @property
+    def log_json(self) -> bool: ...
+    @property
+    def log_level(self) -> str: ...
+
+
+def configure_logging(settings: LoggingSettings) -> None:
     """Install the masked handler on the root logger. Safe to call repeatedly."""
     root = logging.getLogger()
     for handler in list(root.handlers):

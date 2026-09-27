@@ -50,6 +50,15 @@ firebase-debug.*.log
 *.sqlite
 *.sqlite3
 *.db
+# Database dumps and backups (PDF §85: never commit production DB dumps)
+*.dump
+*.pgdump
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+dumps/
+backups/
 
 # --- Python / FastAPI -------------------------------------------------------
 __pycache__/
@@ -131,6 +140,8 @@ temp/
 *.swp
 uploads/
 media/
+# ...but the media-processor's source package is code, not uploaded media (P4).
+!backend/src/strading/media/
 
 # --- IDE / OS local files ---------------------------------------------------
 .vscode/

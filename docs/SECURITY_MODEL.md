@@ -32,7 +32,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 2. **Evidence is not proof.** UTRs and screenshots from either party never finalize an order. Only `TransactionVerificationService` plus an authorized source, or an authorized human reviewer, can (§1, §15).
 3. **Nothing is finalized while verification is pending.** No licence, owned item, reward, capacity, commission or completed seller proceeds (§56, §91).
 4. **One account per phone number** under `UNIQUE(phone_lookup_hash)` (§3).
-5. **Rights gate.** Nothing is published without ORIGINAL or LICENSED_RESALE provenance. `UNKNOWN` can never be published. Resale requires the 7-condition check (§6, §28).
+5. **Rights gate.** Nothing is published without ORIGINAL or LICENSED_RESALE provenance. `UNKNOWN` can never be published: the service refuses it, and a database trigger and CHECK back that up (D-047). Seller claims about an external licence are evidence, never the platform's accepted rights. Resale requires the 7-condition check (§6, §28).
 6. **Ledgers are append-only and audit logs are append-only.** Corrections are reversals or adjustments (§52, §67).
 7. **Every mutating money or entitlement operation is idempotent and transactional** (§56, §57).
 8. **Frozen payment instruction.** A running order's beneficiary never changes (§13).
@@ -148,7 +148,7 @@ The second-admin approver must be a different person with an equal or higher rol
 | **Restricted-PII / financial** | full phone number, bank account number, UPI VPA, IFSC | Application-level **envelope encryption** (KMS) for phone and account number. VPA and IFSC are encrypted as well (proposed). Decrypted only in audited functions. Masked in UIs, e.g. `XXXXXX1234`, except where the buyer must see the order's instruction (§14). |
 | **Confidential** | payment evidence, rights evidence, fraud signals, admin notes, behaviour history | Private buckets and tables, role-restricted, signed URLs of a few minutes for staff viewing. |
 | **Internal** | orders, ledgers, listings | DB access controls, IDOR checks. |
-| **Public** | published listing metadata, previews (watermarked) | Served through the API with short-lived signed preview URLs. |
+| **Public** | published listing metadata, previews (watermarking deferred by the owner; P4 previews carry none, Q-034) | Served through the API with short-lived signed preview URLs. |
 
 - In transit: TLS everywhere, including private connections to Cloud SQL through the connector.
 - At rest: Google-managed encryption plus app-level encryption for Restricted fields (§2).
@@ -159,15 +159,29 @@ The second-admin approver must be a different person with an equal or higher rol
 
 ## 8. File protection (§44, §45, §72, §73)
 - **Uploads.** Short-lived signed PUT URLs bound to object key, content type and maximum size. They land in `uploads-quarantine` only.
-- **Processing** by an isolated `media-processor`:
-  - magic-byte type detection with a per-category allow-list
+  - Each upload is bound to one user, product and purpose, and can be claimed only once (D-047).
+  - The API never reads the bytes and never returns bucket names, object keys or unsigned object URLs.
+  - No client file name is collected.
+- **Allowed types and limits** come from the versioned `uploads.rules` policy (D-048). **With no active policy, uploads fail closed.**
+  - The detector's format registry contains no executable or installer formats (D-047). Executables are rejected, including inside archives, until the owner decides otherwise (Q-024).
+- **Processing** by an isolated `media-processor` (D-034, approved):
+  - it has its own database role and cloud identity, with no phone or token keys and no access to identity tables;
+  - locally it claims `upload.received` outbox events idempotently (D-048);
+  - magic-byte type detection with a per-type allow-list, plus mismatch and polyglot checks
   - size limits and SHA-256
   - ClamAV scan
   - archive limits (zip-bomb ratio, entry count, depth, no absolute or `..` paths, no symlinks)
   - **nothing is ever executed**
-  - fingerprints, then previews
+  - media parsers (`ffmpeg`, `fpcalc`) run as subprocesses with timeouts and resource limits, and never through a shell
+  - nothing becomes `CLEAN` without a completed malware scan (fail closed)
+  - fingerprints, then previews (metadata stripped, no watermark in P4)
+  - a fingerprint match is a risk signal for moderation and fraud, never a verdict, and is never shown to consumers
 - Moderation must approve before files move to production buckets.
 - **All buckets are private** with public-access prevention enforced. Only short-lived signed URLs are used. Raw object URLs are never given to consumers.
+  - **Verification split (owner, D-048 item 7):** P4 tests that the API never returns raw URLs.
+  - The local emulator enforces no access control and is not treated as proof.
+  - Bucket privacy and signed access are verified on real Cloud Storage in P12/staging.
+- **Signing keys:** locally, a generated local-only key (D-046 volume). In the cloud, IAM `signBlob` through workload identity, with no key file (P12).
 - **Evidence files** (payment and rights) are hashed and version-chained: a replacement creates a new version and the old one is kept (§16). They are bound to order/product and user, and readable only by the submitter and authorized staff.
 - **Owned Things delivery:**
   - the server authorizes each content session (user, licence, order, account, content and freeze status)

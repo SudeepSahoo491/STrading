@@ -43,6 +43,7 @@ from strading.auth.tokens import (
 )
 from strading.core.config import Settings
 from strading.core.errors import AppError, ErrorCode
+from strading.storage.signing import load_rsa_signing_key
 from strading.tools.local_keys import KEYS, main
 from tests.conftest import make_settings
 from tests.integration.auth_helpers import PROJECT, emulator_token
@@ -447,5 +448,22 @@ def test_local_keys_are_generated_once_valid_and_never_printed(
     decode_key(values["STRADING_PHONE_ENCRYPTION_KEY"], name="enc")
     decode_key(values["STRADING_PHONE_HMAC_KEY"], name="mac")
     load_signing_key(values["STRADING_ACCESS_TOKEN_SIGNING_KEY"].strip('"'))
+    load_rsa_signing_key(values["STRADING_STORAGE_SIGNING_KEY"].strip('"'))  # P4
     printed = capsys.readouterr().out
     assert all(values[name] not in printed for name in KEYS)
+
+
+def test_local_keys_upgrade_adds_only_the_missing_storage_key(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A P3 key file gains the P4 storage key; the phone and token keys stay untouched."""
+    monkeypatch.setenv("STRADING_ENV", "local")
+    env_file = tmp_path / "keys.env"
+    p3_lines = [f"{name}=kept-{name}" for name in KEYS if name != "STRADING_STORAGE_SIGNING_KEY"]
+    env_file.write_text("\n".join(p3_lines) + "\n", encoding="utf-8")
+
+    assert main(["--env-file", str(env_file)]) == 0
+
+    content = env_file.read_text(encoding="utf-8")
+    assert all(line in content for line in p3_lines)
+    assert content.count("STRADING_STORAGE_SIGNING_KEY=") == 1

@@ -1,7 +1,10 @@
 # STrading local development environment. LOCAL ONLY: never use for staging or production.
 #
-#   docker compose up --build -d          # PostgreSQL 16 + Redis + migrations + API on :8000
-#   docker compose --profile emulators up -d   # also the GCS and Firebase Auth emulators
+#   docker compose up --build -d
+#       API, database (PostgreSQL 16 + migrations), Redis and the emulators
+#       (Cloud Storage and Firebase Auth) only. Uploads are issued but not processed.
+#   docker compose --profile media up --build -d
+#       the complete P4 media pipeline: also ClamAV and the media-processor (D-047 item 21).
 #
 # Every port is bound to 127.0.0.1. There are no credentials in this file: PostgreSQL uses
 # local "trust" auth inside this private Docker network only (cloud uses IAM auth, D-022).
@@ -23,6 +26,9 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+      # First start and crash recovery can be slow on small machines (seen while ClamAV loads);
+      # failures in this window do not count, and a healthy answer ends it at once.
+      start_period: 300s
 
   redis:
     image: redis:7.2.11-alpine
@@ -86,6 +92,12 @@ services:
       # Least privilege locally too: strading_api is a member of the strading_app role.
       STRADING_DATABASE_URL: postgresql+asyncpg://strading_api@postgres:5432/strading
       STRADING_REDIS_URL: redis://redis:6379/0
+      # Private buckets on the storage emulator; clients get signed URLs only (D-047).
+      # The signing key is local-only and comes from the local-keys volume.
+      STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
+      STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
+      STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -106,21 +118,81 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # ---- Emulators (profile "emulators"; used from Phase 3/4, scaffolded in Phase 1) -------
+  # ---- Emulators (started by default since P4; owner decision, D-047 item 21) ------------
+  # fake-gcs-server enforces no access control, so it proves nothing about bucket privacy:
+  # that is verified on real Cloud Storage in P12 (Q-041, D-048 item 7).
+  # -external-url is the in-network address the worker follows for downloads and resumable
+  # uploads; -public-host routes the signed URLs that clients send to 127.0.0.1:4443.
   gcs-emulator:
-    profiles: ["emulators"]
     image: fsouza/fake-gcs-server:1.56.1
-    command: ["-scheme", "http", "-port", "4443", "-external-url", "http://127.0.0.1:4443", "-backend", "memory"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        mkdir -p /storage/strading-local-uploads-quarantine
+        /storage/strading-local-uploads-approved /storage/strading-local-product-previews
+        && exec /bin/fake-gcs-server -scheme http -port 4443
+        -external-url http://gcs-emulator:4443 -public-host 127.0.0.1:4443
+        -backend filesystem -filesystem-root /storage
     ports:
       - "127.0.0.1:4443:4443"
+    volumes:
+      - gcs-data:/storage
 
   firebase-auth-emulator:
-    profiles: ["emulators"]
     build:
       context: ./infra/local/firebase-emulator
     ports:
       - "127.0.0.1:9099:9099"
 
+  # ---- Media pipeline (profile "media", D-034) --------------------------------------------
+  # ClamAV with its bundled signature database (freshclam refreshes it when online). It is
+  # reachable only inside the compose network.
+  clamav:
+    profiles: ["media"]
+    image: clamav/clamav:1.5.4
+    volumes:
+      - ./infra/local/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+  # The worker has its own image target, database login (strading_media) and no auth keys.
+  media-processor:
+    profiles: ["media"]
+    build:
+      context: ./backend
+      target: media
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: media-processor
+      STRADING_LOG_LEVEL: INFO
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_media_worker@postgres:5432/strading
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
+      STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
+      STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
+      STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_CLAMAV_HOST: clamav
+      STRADING_MEDIA_TEMP_DIR: /app/media-work
+    volumes:
+      - media-work:/app/media-work
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+      gcs-emulator:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   postgres-data:
   local-keys:
+  gcs-data:
+  media-work:

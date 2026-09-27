@@ -5,7 +5,7 @@ user-safe ``message``. Framework ``HTTPException.detail`` strings, exception mes
 text and stack traces are never sent to the client; unexpected errors are logged
 server-side (masked) under the request_id and answered with ``INTERNAL_ERROR``.
 
-Generic codes arrived in P1; identity and session codes in P3. Feature codes
+Generic codes arrived in P1; identity and session codes in P3; upload codes in P4. Feature codes
 (``PAYMENT_PENDING``...) arrive with their phase.
 """
 
@@ -48,6 +48,8 @@ class ErrorCode(StrEnum):
     ACCOUNT_RESTRICTED = "ACCOUNT_RESTRICTED"
     USERNAME_UNAVAILABLE = "USERNAME_UNAVAILABLE"
     SIGNUP_TICKET_INVALID = "SIGNUP_TICKET_INVALID"
+    # P4: uploads (D-047 item 19). Carries ``error.reason``.
+    UPLOAD_REJECTED = "UPLOAD_REJECTED"
 
 
 # HTTP status and the fixed public message for each code.
@@ -76,6 +78,7 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
         401,
         "Your sign-up session has expired. Please verify your phone number again.",
     ),
+    ErrorCode.UPLOAD_REJECTED: (422, "This file cannot be accepted."),
 }
 
 # Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.
@@ -113,12 +116,14 @@ class AppError(Exception):
         status_code: int | None = None,
         details: list[ErrorDetail] | None = None,
         retry_after_seconds: int | None = None,
+        reason: str | None = None,
     ) -> None:
         self.code = code
         self.message = message or default_message(code)
         self.status_code = status_code or status_for(code)
         self.details = details
         self.retry_after_seconds = retry_after_seconds
+        self.reason = reason
         super().__init__(code.value)
 
 
@@ -147,6 +152,7 @@ async def _handle_app_error(_: Request, exc: Exception) -> Response:
         message=exc.message,
         details=exc.details,
         retry_after_seconds=exc.retry_after_seconds,
+        reason=exc.reason,
         headers=headers,
     )
 

@@ -42,7 +42,7 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 - **Buying:** `LISTING_UNAVAILABLE`, `ORDER_LOCKED`, `CANCEL_LIMIT_REACHED` (§17), `SELF_TRADE_BLOCKED`
 - **Payment:** `PAYMENT_PENDING`, `VERIFICATION_PENDING`, `VERIFICATION_REJECTED`, `EVIDENCE_INVALID`
 - **Owned Things:** `LICENSE_INACTIVE`, `CONTENT_ACCESS_DENIED`
-- **Uploads:** `UPLOAD_REJECTED`
+- **Uploads:** `UPLOAD_REJECTED` (422), carrying `error.reason`: `TYPE_NOT_ALLOWED`, `TYPE_MISMATCH`, `SIZE_EXCEEDED`, `EXECUTABLE_CONTENT`, `POLYGLOT`, `ARCHIVE_UNSAFE`, `CORRUPT`, `MALWARE_DETECTED`, `MISSING_OBJECT` (D-047 item 19). Scanner and fingerprint internals are never returned.
 - **System:** `MAINTENANCE_MODE`
 - **Generic (added in P1, D-038):** `METHOD_NOT_ALLOWED` (405), `PAYLOAD_TOO_LARGE` (413), `INTERNAL_ERROR` (500), `SERVICE_UNAVAILABLE` (503). `VALIDATION_ERROR` may include `error.details: [{loc, type}]`, and input values are never echoed.
 
@@ -77,18 +77,20 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 
 | Method & path | Src | Auth | Idem | Notes |
 |---|---|---|---|---|
-| POST `/v1/uploads` | [proposed] §44 | bearer | 🔁 | `{purpose, content_type, size_bytes}` → `{upload_id, signed_put_url, expires_at}`. The URL is bound to type and size. |
+| POST `/v1/uploads` | [proposed] §44 | bearer (`can_create`) | 🔁 | `{purpose, product_id, content_type, size_bytes}` → `{upload_id, signed_put_url, required_headers, expires_at}`. P4 purposes: `PRODUCT_FILE`, `RIGHTS_EVIDENCE` (payment evidence in P6). Checked against the active `uploads.rules` policy (D-048); no policy → `503`. The URL is a short-lived V4 signed PUT into quarantine, bound to the exact content type and a maximum size. No file name is collected. **The product must already exist** (`POST /v1/products` creates the draft first) **and belong to the caller**: another user's product answers `404`, and an upload never creates a product (D-047 item 3, owner clarification). |
 | GET `/v1/products` | [PDF] | bearer | | Discovery (see §4 of this doc). Published only. |
-| GET `/v1/products/{id}` | [PDF] | bearer | | Public detail. Includes the §26 fields and the mandatory reward disclaimer text. No seller username (D-016 pending C-006). |
-| POST `/v1/products` | [PDF] | bearer (`can_create`) | 🔁 | Draft `{title, description, category, product_type, tags}`. |
-| POST `/v1/products/{id}/versions` | [PDF] | owner | 🔁 | `{upload_id}` → processing starts. |
-| POST `/v1/products/{id}/rights-declaration` | [PDF] | owner | 🔁 | `{origin_type: ORIGINAL_CREATION \| LICENSED_RESALE, declaration_text_version, licensed_resale:{original_rights_holder, source_license_id, licence_type, resale_permission, transferability, expires_at}}`. Recorded server-side with the policy version. |
-| POST `/v1/products/{id}/rights-evidence` | [PDF] | owner | 🔁 | `{upload_id, evidence_type}`. Evidence only; never authoritative (§6). |
-| GET `/v1/products/{id}/rights` | [PDF] | owner/admin | | Rights summary. |
-| GET `/v1/products/{id}/provenance` | [PDF] | owner/admin | | Provenance chain. |
-| GET `/v1/products/{id}/fingerprints` | [PDF] | **owner/admin only** | | Consumers other than the owner are denied; fingerprint internals are fraud-sensitive (§41). |
-| POST `/v1/products/{id}/submit` | [PDF] | owner | 🔁 | Submit for moderation. |
-| POST `/v1/products/{id}/report` | [PDF] | bearer | 🔁 | `{category, reason, upload_ids[]}`. Categories combine §11 and §33. Creates a review case only. |
+| GET `/v1/products/{id}` | [PDF] | bearer | | Public detail (P5). Includes the §26 fields and the mandatory reward disclaimer text. No seller username (D-016 pending C-006). **In P4 (D-047 item 1): the owner's view only** (status, versions and their processing status, previews as 5-minute signed GET URLs); other callers get `404` until discovery exists. |
+| GET `/v1/me/products` | [proposed] §13 | bearer | | The caller's own products for the Sell flow, cursor-paginated (D-047 item 1). |
+| GET `/v1/rights-declarations/current` | [proposed] §6 | bearer | | The active `rights.declarations` policy: `{version, texts: {ORIGINAL_CREATION, LICENSED_RESALE}}`. No policy → `503` (D-048 item 6). |
+| POST `/v1/products` | [PDF] | bearer (`can_create`) | 🔁 | Draft `{title, description, category, product_type, tags}`. In V1 `category` must equal `product_type` (D-048 item 5). |
+| POST `/v1/products/{id}/versions` | [PDF] | owner (`can_create`) | 🔁 | `{upload_id}` → the upload is claimed once and processing starts (the media-processor, D-034). Only while the product is `DRAFT`. |
+| POST `/v1/products/{id}/rights-declaration` | [PDF] | owner (`can_create`) | 🔁 | `{origin_type: ORIGINAL_CREATION \| LICENSED_RESALE, declaration_version, licensed_resale:{external_rights_holder, external_licence_id, external_licence_name, claimed_resale_allowed, claimed_transfer_allowed, external_licence_expires_at}}`. Recorded server-side with the policy version and the text hash (D-048 item 6). A stale `declaration_version` → `409`; no policy → `503`. The external licence fields are **evidence metadata only**, never the platform licence type (D-048 item 4). Only before submit. |
+| POST `/v1/products/{id}/rights-evidence` | [PDF] | owner (`can_create`) | 🔁 | `{upload_id, evidence_type, supersedes_evidence_id?}`. Evidence only; never authoritative (§6). Types: `LICENCE_DOCUMENT`, `PURCHASE_RECEIPT`, `SOURCE_FILE`, `PROJECT_FILE`, `CREATION_METADATA`, `EARLIER_VERSION`, `OTHER`. A replacement creates a new version. |
+| GET `/v1/products/{id}/rights` | [PDF] | owner/admin | | Rights summary: the seller's claims and the platform's accepted values, kept separate. |
+| GET `/v1/products/{id}/provenance` | [PDF] | owner/admin | | Provenance chain up the parent links, with declarations and evidence summaries. Other users' products in the chain show only public ID, origin type and verification status. |
+| GET `/v1/products/{id}/fingerprints` | [PDF] | **owner/internal only** (P4, D-048) | | Consumers other than the owner get `404`. The owner sees per file: role, SHA-256, the fingerprint kinds computed and when. Perceptual values and match signals are never returned (§41, fraud-sensitive). |
+| POST `/v1/products/{id}/submit` | [PDF] | owner (`can_create`) | 🔁 | Submit for moderation: needs a `READY` version and a declaration (origin not `UNKNOWN`). Opens a moderation case; `UNKNOWN` can never be published (D-047 item 14). |
+| POST `/v1/products/{id}/report` | [PDF] | bearer | 🔁 | **P8 (D-048).** `{category, reason, upload_ids[]}`. Categories combine §11 and §33. Creates a review case only. |
 | GET/POST `/v1/products/{id}/reviews` | [proposed] §74 | bearer | 🔁 (POST) | POST requires a COMPLETED purchase by the caller, who is not the seller, with one review per order. |
 
 ---
