@@ -264,8 +264,15 @@ async def test_the_declaration_policy_v1_is_seeded_with_the_pdf_wording(db_urls:
             "I acquired a licence that explicitly permits resale/redistribution/transfer.",
         )
     ]
-    # No production uploads.rules and no licence-type codes are invented (D-048 items 3, 4).
-    for key in ("uploads.rules", "licence.types", "consent.requirements"):
+    # Licence types: only the two owner-approved codes, seeded by 0007 (D-051); P4 invented none.
+    codes = await execute(
+        db_urls.app,
+        "SELECT jsonb_object_keys(params->'codes') FROM core.policy_versions_current "
+        "WHERE policy_key = 'licence.types' ORDER BY 1",
+    )
+    assert codes == [("PERSONAL_NO_RESALE",), ("PERSONAL_RESALE",)]
+    # No production uploads.rules and no consent mapping are invented (D-048 item 3, Q-040).
+    for key in ("uploads.rules", "consent.requirements"):
         assert (
             await execute(
                 db_urls.app, "SELECT 1 FROM core.policy_versions WHERE policy_key = :k", {"k": key}

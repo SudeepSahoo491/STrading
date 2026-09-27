@@ -5,8 +5,8 @@ user-safe ``message``. Framework ``HTTPException.detail`` strings, exception mes
 text and stack traces are never sent to the client; unexpected errors are logged
 server-side (masked) under the request_id and answered with ``INTERNAL_ERROR``.
 
-Generic codes arrived in P1; identity and session codes in P3; upload codes in P4. Feature codes
-(``PAYMENT_PENDING``...) arrive with their phase.
+Generic codes arrived in P1; identity and session codes in P3; upload codes in P4; listing codes
+in P5. Feature codes (``PAYMENT_PENDING``...) arrive with their phase.
 """
 
 from __future__ import annotations
@@ -20,7 +20,8 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
-from strading.core.envelope import ErrorDetail, error_response
+from strading.core.envelope import ErrorDetail, MoneyOut, error_response
+from strading.domain.money import money_json
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,12 @@ class ErrorCode(StrEnum):
     SIGNUP_TICKET_INVALID = "SIGNUP_TICKET_INVALID"
     # P4: uploads (D-047 item 19). Carries ``error.reason``.
     UPLOAD_REJECTED = "UPLOAD_REJECTED"
+    # P5: listings (§76; D-049). The price codes carry the server-computed limit.
+    RIGHTS_NOT_VERIFIED = "RIGHTS_NOT_VERIFIED"
+    RESALE_NOT_PERMITTED = "RESALE_NOT_PERMITTED"
+    PRICE_LIMIT_EXCEEDED = "PRICE_LIMIT_EXCEEDED"
+    PRICE_BELOW_MINIMUM = "PRICE_BELOW_MINIMUM"
+    LISTING_UNAVAILABLE = "LISTING_UNAVAILABLE"
 
 
 # HTTP status and the fixed public message for each code.
@@ -79,6 +86,14 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
         "Your sign-up session has expired. Please verify your phone number again.",
     ),
     ErrorCode.UPLOAD_REJECTED: (422, "This file cannot be accepted."),
+    ErrorCode.RIGHTS_NOT_VERIFIED: (
+        409,
+        "This product's rights and moderation must be approved before it can be listed.",
+    ),
+    ErrorCode.RESALE_NOT_PERMITTED: (403, "This item cannot be resold."),
+    ErrorCode.PRICE_LIMIT_EXCEEDED: (422, "The price is above the maximum you can set."),
+    ErrorCode.PRICE_BELOW_MINIMUM: (422, "The price is below the minimum listing price."),
+    ErrorCode.LISTING_UNAVAILABLE: (409, "This listing is no longer available."),
 }
 
 # Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.
@@ -117,6 +132,8 @@ class AppError(Exception):
         details: list[ErrorDetail] | None = None,
         retry_after_seconds: int | None = None,
         reason: str | None = None,
+        max_allowed_paise: int | None = None,
+        min_allowed_paise: int | None = None,
     ) -> None:
         self.code = code
         self.message = message or default_message(code)
@@ -124,7 +141,13 @@ class AppError(Exception):
         self.details = details
         self.retry_after_seconds = retry_after_seconds
         self.reason = reason
+        self.max_allowed_paise = max_allowed_paise
+        self.min_allowed_paise = min_allowed_paise
         super().__init__(code.value)
+
+
+def _money(amount_paise: int | None) -> MoneyOut | None:
+    return None if amount_paise is None else MoneyOut(**money_json(amount_paise))
 
 
 def internal_error_response() -> Response:
@@ -153,6 +176,8 @@ async def _handle_app_error(_: Request, exc: Exception) -> Response:
         details=exc.details,
         retry_after_seconds=exc.retry_after_seconds,
         reason=exc.reason,
+        max_allowed=_money(exc.max_allowed_paise),
+        min_allowed=_money(exc.min_allowed_paise),
         headers=headers,
     )
 

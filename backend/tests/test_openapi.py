@@ -44,10 +44,24 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/products/{product_id}/rights",
         "/v1/products/{product_id}/provenance",
         "/v1/products/{product_id}/fingerprints",
+        # P5: listings, the listing limit and listing discovery (D-049, D-052).
+        "/v1/listings",
+        "/v1/listings/my",
+        "/v1/listings/resale-preview",
+        "/v1/listings/{listing_id}",
+        "/v1/listings/{listing_id}/publish",
+        "/v1/listings/{listing_id}/cancel",
     }
     assert "/v1/products/{product_id}/report" not in schema["paths"]
-    # Discovery (GET /v1/products) arrives in P5; P4 only creates.
+    # Discovery is the listing endpoint (D-049 item 3); GET /v1/products is not built.
     assert set(schema["paths"]["/v1/products"]) == {"post"}
+    assert set(schema["paths"]["/v1/listings"]) == {"get", "post"}
+    assert set(schema["paths"]["/v1/listings/{listing_id}"]) == {"get", "patch"}
+    # No buyer hold, sale, control or staff endpoint in P5 (service-layer interfaces only).
+    assert not [path for path in schema["paths"] if "admin" in path or "hold" in path]
+    # The price errors carry the server-computed limit (§76).
+    error_body = schema["components"]["schemas"]["ErrorBody"]["properties"]
+    assert {"max_allowed", "min_allowed"} <= set(error_body)
     assert "HTTPBearer" in schema["components"]["securitySchemes"]
     components = schema["components"]["schemas"]
     assert {"ErrorEnvelope", "ErrorBody", "ErrorDetail"} <= set(components)

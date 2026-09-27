@@ -19,6 +19,7 @@ from strading.domain.money import (
     parse_rupees_to_paise,
     purchase_reward_paise,
     referral_commission_paise,
+    round_down_div,
     round_half_up_div,
 )
 
@@ -42,6 +43,23 @@ def test_reward_formula_examples(price_paise: int, reward_paise: int) -> None:
 
 def test_referral_commission_example() -> None:
     assert referral_commission_paise(200_000) == 1_000  # ₹2,000 -> ₹10.00
+
+
+def test_rate_results_round_down_to_the_paisa() -> None:
+    # Owner decision D-053: ₹2,129 × 6.2% + ₹5 = ₹136.998 → ₹136.99, never ₹137.00.
+    assert apply_rate_bps(212_900, 620) == 13_199
+    assert purchase_reward_paise(212_900) == 13_699
+    assert referral_commission_paise(199) == 0  # 0.995 paisa → 0
+    assert referral_commission_paise(212_900) == 1_064  # 1,064.5 paise → 1,064
+    assert apply_rate_bps(-212_900, 620) == -13_199  # symmetric: reversals negate exactly
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "expected"),
+    [(5, 10, 0), (9, 10, 0), (10, 10, 1), (19, 10, 1), (-9, 10, 0), (-19, 10, -1), (0, 7, 0)],
+)
+def test_round_down_boundaries(numerator: int, denominator: int, expected: int) -> None:
+    assert round_down_div(numerator, denominator) == expected
 
 
 @pytest.mark.parametrize(
@@ -75,9 +93,15 @@ def test_rounding_error_is_at_most_half(numerator: int, denominator: int) -> Non
 
 
 @given(prices, rates)
-def test_rate_application_equals_exact_fraction_rounded(price: int, rate: int) -> None:
+def test_rate_application_never_exceeds_the_exact_value(price: int, rate: int) -> None:
+    # D-053: the fraction of a paisa is dropped, so the result is within one paisa below.
     exact = Fraction(price * rate, 10_000)
-    assert abs(apply_rate_bps(price, rate) - exact) <= Fraction(1, 2)
+    assert 0 <= exact - apply_rate_bps(price, rate) < 1
+
+
+@given(st.integers(min_value=-(10**15), max_value=10**15), st.integers(1, 10**6))
+def test_round_down_is_symmetric(numerator: int, denominator: int) -> None:
+    assert round_down_div(-numerator, denominator) == -round_down_div(numerator, denominator)
 
 
 @given(prices, prices)

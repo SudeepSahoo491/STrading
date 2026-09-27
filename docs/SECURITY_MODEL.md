@@ -38,6 +38,13 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 8. **Frozen payment instruction.** A running order's beneficiary never changes (§13).
 9. **One level of referral payout only** (§19).
 10. **No secrets in the client, repository, docs or logs** (§46, §68, §71, §85).
+11. **Listings (P5, D-049):**
+    - **Price limits:** the server alone computes the effective maximum (the lower of the ₹10,000 policy maximum and the available capacity) and enforces the ₹101 minimum. Client-sent limits are ignored.
+    - **One copy, one buyer:** exactly one concurrent buyer can hold a listing (the listing row is locked and availability re-checked), and a race test proves it. A hold carries a server-generated token, so a stale caller can never undo a newer hold.
+    - **Controls:** a control whose engine does not exist yet is recorded as `PENDING_CONTROL`, never as passed; such a listing is neither published nor discoverable (D-051 item 3), a trigger enforces this for every role, and the consumer API role cannot record a P8 result.
+    - **Metadata edits** can never swap the product version, file, licence or source licence.
+    - **Staff approval** in P5 is a service-layer use case with internal staff authorization and no endpoint. No temporary or fake admin route is ever exposed.
+    - **Licences and lots:** P5 code never creates a licence or a capacity lot.
 
 ---
 
@@ -252,7 +259,8 @@ The second-admin approver must be a different person with an equal or higher rol
   - suspicious reward or commission accumulation
   - chargeback/payment-reversal patterns
   - account-takeover signals
-- **Structural mitigations:** no seller identity on listing cards and a randomized discovery feed (§42 / D-016) to make targeted collusive trading harder; the commission exclusions (§20); behaviour points; referral accountability.
+- **Structural mitigations:** no seller identity on listing cards and no typing of product names or usernames (§42) to make targeted collusive trading harder; the commission exclusions (§20); behaviour points; referral accountability.
+  - **Changed by the owner (D-049 item 3):** the randomized discovery feed that §42 asked for (D-016) is replaced by price bands with deterministic price sorting. **Effect:** two colluding users can find each other's listing more easily, for example by agreeing on an unusual exact price, so the circular-trading and self-trade detection (§41, §42; P8) carries more of this protection. Recorded for the owner; not a blocker.
 - Fraud logic and thresholds are never exposed to users (§41, §60).
 
 ---
@@ -271,7 +279,7 @@ The second-admin approver must be a different person with an equal or higher rol
 | 8 | Multi-account fraud | One phone per account; device/destination linkage | Related-account graph | Case → admin action | fraud_cases |
 | 9 | Referral farming | Immutable single referrer; no commission on registration; one level | Farming signals (§43) | Delay/review/reverse commission; freeze | commission events, fraud_cases |
 | 10 | Self-trading | Block `buyer == seller`; related-account signals (§41) | Graph/device/destination links | Reject order or flag for review | fraud_signals |
-| 11 | Circular trading | Anonymous random feed; commission exclusions | Cycle detection A↔B, A→B→C→A | Hold rewards/commission; case | fraud_cases |
+| 11 | Circular trading | No seller identity on cards, no name search (§42); commission exclusions. (The random feed was dropped by the owner, D-049 item 3.) | Cycle detection A↔B, A→B→C→A | Hold rewards/commission; case | fraud_cases |
 | 12 | Stolen content | Rights declaration, provenance, evidence review | Fingerprint matches, reports | Hide/freeze/remove, revoke licences, refund, suspend | reports, audit |
 | 13 | Malware uploads | Quarantine, type allow-list, ClamAV, no execution, archive limits | Scanner verdicts | Reject, flag uploader | media processing log |
 | 14 | API abuse | Auth, rate limits, Cloud Armor, size limits, Play Integrity | Rate-limit metrics, anomaly alerts | Throttle/block | security log |

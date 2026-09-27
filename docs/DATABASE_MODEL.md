@@ -164,37 +164,65 @@ id, public_id (`VER-…`), product_id, version_no, upload_id (unique), status (`
 ### Policies used by P4 (runtime configuration, D-032)
 - **`uploads.rules`** (D-048 item 3): the allowed formats and size limits per product type, the rights-evidence formats, and archive allowance, depth, entry count, total size and compression ratio. **Not seeded:** uploads fail closed until the owner publishes it.
 - **`rights.declarations`** (D-048 item 6): version 1, with the §6 wording, is published by migration `0006`.
-- **`licence.types`** (D-048 item 4): reserved for the platform licence-type codes (Q-043). Nothing is published in P4.
+- **`licence.types`** (D-048 item 4): the platform licence-type registry. Version 1 is seeded by migration **0007** with the two owner-approved codes `PERSONAL_NO_RESALE` and `PERSONAL_RESALE` (D-050 in part, D-051). A code is an identifier; its permissions are policy data, copied into each licence at issuance.
+
+### Policies added by P5 (D-049)
+- **`listing.price_rules`** (D-049 item 12): minimum **₹101** (10,100 paise) and maximum **₹10,000** (1,000,000 paise), inclusive, backend-enforced. It has room for category maximums; none are set. Owner-approved values, so the P5 migration may publish version 1.
+- **Discovery price bands** (D-049 items 3 and 11): exactly ₹100–₹500, ₹500–₹1,999 and ₹2,000–₹10,000, stored as versioned configuration (§39). Discovery filters only, never listing limits.
 
 ---
 
-## 5. Listings and pricing
+## 5. Listings and pricing (P5, owner decision D-049)
 
 ### `core.listings` (PDF)
 | Column | Notes |
 |---|---|
 | id, public_id | |
-| seller_user_id, product_id, product_version_id | |
+| seller_user_id, product_id, product_version_id | The product version is fixed when the listing is created and can never change through a listing update (D-049 item 6). |
 | listing_type | `ORIGINAL`, `RESALE` (§7) |
-| source_license_id | for RESALE: the licence being resold |
-| price_paise | seller price |
-| max_allowed_price_paise_at_publish | backend-computed snapshot |
+| source_license_id | RESALE: the seller's licence being resold (FK `core.licenses`, P5). NULL for ORIGINAL. |
+| licence_type_code, licence_type_policy_version | ORIGINAL: the code offered to the buyer, one of the two `licence.types` codes (D-051). RESALE: copied from the licence being resold, never upgradable. |
+| display_title, display_description | Display metadata for ORIGINAL and RESALE listings, editable in `DRAFT`, `PENDING_CONTROLS` and `PUBLISHED` without re-moderation (owner rule J, D-052). NULL means the product's own title and description. |
+| price_paise | The seller's price, `CHECK (price_paise > 0)`; the policy limits are checked by the service against `listing.price_rules`. Changes only while `DRAFT` (D-052; also enforced by the trigger). |
+| max_allowed_price_paise_at_publish | backend-computed snapshot: the lower of the policy maximum and the available capacity |
 | capacity_model_snapshot | `ITEM_BOUND` / `POOLED` (D-015) |
-| status | `DRAFT`, `PENDING_MODERATION`, `PUBLISHED`, `LOCKED`, `SOLD`, `CANCELLED`, `FROZEN`, `HIDDEN`, `REMOVED` |
-| quantity_model | `SINGLE_UNIT` / `MULTI_COPY`, pending Q-016 |
-| payment_destination_policy | which approved destinations may be used |
 | price_policy_version | §89 |
-| created_at, published_at, updated_at | |
+| status | `DRAFT`, `PENDING_CONTROLS`, `PUBLISHED`, `LOCKED`, `SOLD`, `CANCELLED`, `FROZEN`, `REMOVED` (state machine below) |
+| hold_buyer_user_id, hold_token, hold_reference, hold_expires_at, held_at | The buyer's hold while `LOCKED` (D-052): set exactly while `LOCKED` (`CHECK`), never to the seller. The token is server-generated; release and sale completion need it. The reference is the caller's (P6: the order). |
+| sale_order_id | The P6 sale order; required for `SOLD`. The foreign key to `core.orders` is added in P6. |
+| created_at, published_at, sold_at, updated_at | |
 
-- Indexes: `(status, price_paise)`, `(status, category)` via product, `(seller_user_id)`.
-- Discovery queries use `status = 'PUBLISHED'` only (§27).
+- **One copy per listing** (Q-016 resolved, D-049 item 2): there is no quantity column. A seller who wants to sell again creates another listing.
+- **No payment-destination columns in P5** (D-049 item 8). P6 adds the destination link.
+- Indexes: `(status, price_paise, id)` for discovery with price sorting, `(seller_user_id, status)`. At most one non-terminal listing per RESALE licence: `UNIQUE (source_license_id) WHERE status IN ('DRAFT','PENDING_CONTROLS','PUBLISHED','LOCKED','FROZEN')`.
+- Discovery reads available listings only: `PUBLISHED` (or `LOCKED` by an expired hold), on an `APPROVED` product, from an `ACTIVE` seller and, for RESALE, on an `ACTIVE` licence. `PENDING_CONTROLS` is never discoverable (D-051 item 3).
+- The consumer API role writes listings only through the listing use cases. A database guard, as in P4 (D-047 item 14), allows only the transitions below, so the API role can never set `SOLD`, `FROZEN` or `REMOVED`.
+
+### Listing state machine (P5)
+| From | To | Trigger | Conditions and effects |
+|---|---|---|---|
+| (new) | `DRAFT` | seller `POST /v1/listings` | `can_sell`; the rights gate (§28); ORIGINAL: moderation eligibility (the product is `APPROVED` and its rights are `ACCEPTED`); RESALE: the 7-condition check (§6) on the seller's licence, with no second content moderation (D-049 item 6); price limits. No reservation yet. |
+| `DRAFT` | `PUBLISHED` | seller publish | Every gate re-checked in one transaction; price ≤ the effective maximum; **capacity reserved**; every required control `PASSED`. |
+| `DRAFT` | `PENDING_CONTROLS` | seller publish | As above, but at least one required control is `PENDING_CONTROL` (D-049 item 9). Capacity reserved. **Never final approval, never discoverable** (D-051 item 3). |
+| `PENDING_CONTROLS` | `PUBLISHED` | P8 records every pending control as `PASSED` | Never before P8 decides. |
+| `PENDING_CONTROLS` | `FROZEN` | a control fails | P8/P10 then decide. |
+| `PUBLISHED` (or `LOCKED` with an expired hold) | `LOCKED` | buyer hold (P6 order creation calls `hold_listing`) | The listing row is locked and availability re-checked (seller, product and licence still eligible, buyer is not the seller): exactly one concurrent buyer succeeds; the others get `LISTING_UNAVAILABLE`. A new hold token is issued. Leaves discovery at once. |
+| `LOCKED` | `PUBLISHED` | the order is cancelled or expires (P6; timers Q-005), with the current hold token; or `expire_holds` | The seller's reservation stays `ACTIVE` (D-052). Buyers see the listing again only while it is still eligible (checked live). A stale token changes nothing. |
+| `LOCKED` | `SOLD` | verified sale, in the P6 finalization transaction (§56) | Reservation → `CONSUMED`, with consumption rows. Terminal: never available again. |
+| `DRAFT`, `PENDING_CONTROLS`, `PUBLISHED` (or `LOCKED` with an expired hold) | `CANCELLED` | seller cancel | Reservation → `RELEASED`. Refused while a hold is live. Terminal. |
+| any non-terminal | `FROZEN` | staff freeze or control result (P8/P10) | The reservation is kept until the case is decided. |
+| `FROZEN` | previous state or `REMOVED` | staff decision (P10) | `REMOVED` releases the reservation. Terminal. |
+
+- Every transition writes an append-only **`core.listing_status_events`** row: listing_id, from_status, to_status, reason, actor, order_id, created_at. Nothing is deleted (D-049 item 4).
+- **`core.listing_control_results`** (append-only; D-049 item 9): listing_id, control_code, result (`PASSED`, `FAILED`, `PENDING_CONTROL`), source (the implemented check, or `P8_PENDING`), policy_version, evaluated_at. Controls implemented in P5 record real results (account status, capabilities, product and licence status, rights, open moderation cases, price, capacity). Behaviour restrictions, fraud and risk rules, and blocking fraud or copyright cases are recorded as `PENDING_CONTROL` until P8. `PENDING_CONTROL` never counts as passed.
+- **Staff approval (D-049 item 5):** moderation eligibility for ORIGINAL products is granted by a service-layer use case running as the admin database role for staff with the moderation role, never as the consumer API role, and with no P5 endpoint.
 
 ---
 
 ## 6. Rewards and resale capacity (ledgers)
 
 ### `core.reward_configs` (PDF)
-id, version, default_rate_bps (620), fixed_reward_paise (500), seller_evidence_reward_paise (500, pending Q-003), reward_unit_value_paise (100: 1 point = ₹1, D-040), rounding_rule (`HALF_UP_PAISE`), effective_from, created_by_admin_id, reason. Versioned; never mutated.
+id, version, default_rate_bps (620), fixed_reward_paise (500), seller_evidence_reward_paise (500, pending Q-003), reward_unit_value_paise (100: 1 point = ₹1, D-040), rounding_rule (`DOWN_PAISE`: any fraction of a paisa dropped, D-053), effective_from, created_by_admin_id, reason. Versioned; never mutated.
 
 ### `core.reward_overrides` (proposed; §10 storage list)
 id, default_rate_bps, override_rate_bps, fixed_component_paise, reason, admin_id, starts_at, expires_at, target_product_id, target_listing_id, target_order_id, approval_id, created_at. Append-only; a revocation is a new row.
@@ -206,25 +234,39 @@ id, public_id, user_id, source_type (`ORDER_PURCHASE`, `SELLER_EVIDENCE`, `ADJUS
 - Index `(user_id, created_at)`.
 
 ### `ledger.resale_capacity_lots` (PDF §54)
-lot_id (id + public `LOT-…`), user_id, source_order_id, source_license_id (for ITEM_BOUND binding), principal_value_paise, reward_value_paise, total_capacity_paise, remaining_capacity_paise (projection), status (`ACTIVE`, `EXHAUSTED`, `REVERSED`, `FROZEN`), created_at.
-- `UNIQUE(source_order_id)`: one lot per eligible purchase.
-- `CHECK(remaining_capacity_paise BETWEEN 0 AND total_capacity_paise)`.
-- Index `(user_id, status, created_at, id)` for deterministic FIFO.
+lot_id (id + public `LOT-…`), user_id, source_order_id, source_license_id, principal_value_paise, reward_value_paise, total_capacity_paise, reward_policy_version, created_at. **Immutable** (append-only, D-052); created only by the P6 finalization under the eligibility contract below.
+- `UNIQUE(source_order_id)` and `UNIQUE(source_license_id)`: one lot per eligible purchase.
+- `CHECK(total_capacity_paise = principal_value_paise + reward_value_paise)`.
+- The PDF's `remaining_capacity` and `status` are derived, never stored (§54: "never silently rewrite remaining capacity"): **`ledger.resale_capacity_lot_balances`** gives consumed, adjusted and remaining per lot.
+- Index `(user_id, created_at, id)` for deterministic FIFO.
 
-### `ledger.resale_capacity_reservations` (proposed; D-015, C-012)
-id, user_id, listing_id, lot_id, reserved_paise, status (`ACTIVE`, `CONSUMED`, `RELEASED`), created_at, closed_at. Status changes are recorded as `resale_capacity_reservation_events` (append-only).
+### `ledger.resale_capacity_reservations` (proposed; D-015, lifecycle approved by the owner in D-049 item 4)
+id, user_id, listing_id (unique), lot_id (ITEM_BOUND only), capacity_model, reserved_paise, created_at. Append-only: a reservation ends with one row in **`ledger.resale_capacity_reservation_closures`** (reservation_id unique, kind `CONSUMED` or `RELEASED`, reason, sale_order_id for `CONSUMED`). A reservation without a closure is active (D-052).
+- Created when the seller publishes (`DRAFT` → `PUBLISHED` or `PENDING_CONTROLS`), for the listing price. At most one `ACTIVE` reservation per listing.
+- `CONSUMED` only by the verified sale (P6 finalization, `complete_sale`); `RELEASED` by a seller cancellation or a staff removal. A buyer's order being cancelled does not release it (D-052).
+- ITEM_BOUND reserves against the lot of the licence being resold; an ORIGINAL listing has no capacity under ITEM_BOUND (D-051 item 2). POOLED (the intended model, behind the legal flag) reserves against the user's pooled scope and allocates FIFO lots on consumption.
 
 ### `ledger.resale_capacity_consumptions` (PDF)
 id, user_id, sale_order_id, listing_id, lot_id, consumed_amount_paise, created_at. `UNIQUE(sale_order_id, lot_id)`.
 
 ### `ledger.resale_capacity_adjustments` (PDF)
-id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`, D-009), created_at.
+id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`; D-039, which superseded D-009 with the same two kinds), created_at.
 
 **Derived available capacity:**
 - ITEM_BOUND: per licence = the lot for that licence, minus reservations and consumptions, plus adjustments.
 - POOLED: the sum over ACTIVE lots.
 
 The derivation is implemented as views and validated by the reconciliation job.
+
+**Capacity-lot eligibility contract (owner, D-049 items 7 and 13).** A lot is created only inside the P6 finalization transaction, and only when **all** hold:
+1. the purchase is `COMPLETED`;
+2. an active platform licence was issued for it;
+3. that licence carries an applicable resale permission (its licence-type permissions allow resale);
+4. no disqualifying product, licence or account restriction applies.
+
+`total_capacity_paise` = the authoritative purchase amount + the authoritative reward result of that purchase (D-007, D-040). A purchase without an applicable resale right creates no lot. P5 implements and tests this rule; P6 applies it. P5 creates no lots.
+
+**Effective listing maximum (D-049 item 12):** the lower of the `listing.price_rules` maximum (global or category) and the user's available capacity, as derived above. Computed server-side at `resale-preview`, create and publish.
 
 ---
 
@@ -311,8 +353,10 @@ id, public_id, order_id UNIQUE, seller_user_id, gross_entitlement_paise, platfor
 
 ## 9. Licences and Owned Things
 
+**Phase ownership (D-049 item 7):** these licence tables are built in **P5** as the authoritative read model for the RESALE gate. **P6** creates the purchase-derived licence instances and transfers in finalization. P5 application code writes no licence rows (tests seed them through the test harness).
+
 ### `core.licenses` (PDF §6)
-id, public_id (`LIC-…`), product_id, product_version_id, grantor_user_id, grantee_user_id, original_order_id, licence_type, permitted_actions JSONB, resale_allowed, transfer_allowed, derivative_creation_allowed, derivative_resale_allowed, status (`ACTIVE`, `TRANSFERRED`, `REVOKED`, `SUSPENDED`, `EXPIRED`), product_file_hash, licence_version, platform_terms_version, licence_hash (hash of canonical licence content), parent_license_id (chain), issued_at.
+id, public_id (`LIC-…`), product_id, product_version_id, grantor_user_id, grantee_user_id, original_order_id, licence_type_code + licence_type_policy_version (the registry code, D-048 item 4, D-050 pending; never free text), permitted_actions JSONB, resale_allowed, transfer_allowed, derivative_creation_allowed, derivative_resale_allowed, status (`ACTIVE`, `TRANSFERRED`, `REVOKED`, `SUSPENDED`, `EXPIRED`), product_file_hash, licence_version, platform_terms_version, licence_hash (hash of canonical licence content), parent_license_id (chain), issued_at.
 - **Never rewritten.** Status changes are recorded in `core.license_status_events` (proposed). A resale creates a new row (§6).
 - Index `(grantee_user_id, status)`. `UNIQUE(original_order_id)`.
 

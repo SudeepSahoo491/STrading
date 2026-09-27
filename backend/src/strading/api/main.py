@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from strading.api.routes import account, auth, products
+from strading.api.routes import account, auth, listings, products
 from strading.auth.services import build_auth_services
 from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
@@ -39,7 +39,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
     app = create_app(
         settings,
         title=API_TITLE,
-        routers=(auth.router, account.router, products.router),
+        routers=(auth.router, account.router, products.router, listings.router),
         readiness_checks=(
             ReadinessCheck("auth", auth_configured),
             ReadinessCheck("storage", storage_configured),
