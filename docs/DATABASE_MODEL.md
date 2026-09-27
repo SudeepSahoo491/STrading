@@ -91,33 +91,80 @@ id, user_id UNIQUE, code UNIQUE (e.g. `REF-A7H3`), status (`ACTIVE`, `BLOCKED`).
 ---
 
 ## 4. Products, rights and provenance
+Built in P4 (migration `0006_products_and_rights`). Owner decisions are in D-048; the column-level specifics are in D-047 (item 2), approved by the owner with clarifications (2026-09-26). P4 never makes a product sellable: nothing reaches `APPROVED` and nothing is promoted to `product-files` before moderation (P10).
 
 ### `core.products` (PDF §5)
-id, public_id, creator_user_id, title, description, category, product_type (`PHOTO`, `VIDEO`, `COURSE`, `EBOOK`, `PDF`, `TEMPLATE`, `GRAPHIC`, `AUDIO`, `MUSIC`, `3D_ASSET`, `SOFTWARE`, `OTHER`), tags TEXT[], current_version_id, licence_type, original_price_paise, status (`DRAFT`, `PROCESSING`, `PENDING_MODERATION`, `APPROVED`, `REJECTED`, `SUSPENDED`, `FROZEN`, `REMOVED`), moderation_status, search_vector TSVECTOR, created_at, updated_at.
-- Indexes: GIN(search_vector), GIN(title gin_trgm_ops), (category), (status), (licence_type), (created_at) (§27).
+- Columns:
+  - id, public_id (`PRD-…`), creator_user_id;
+  - title, description, category, product_type (`PHOTO`, `VIDEO`, `COURSE`, `EBOOK`, `PDF`, `TEMPLATE`, `GRAPHIC`, `AUDIO`, `MUSIC`, `3D_ASSET`, `SOFTWARE`, `OTHER`), tags TEXT[];
+  - current_version_id, licence_type_code, original_price_paise;
+  - status (`DRAFT`, `PENDING_MODERATION`, `APPROVED`, `REJECTED`, `SUSPENDED`, `FROZEN`, `REMOVED`), moderation_status (`NOT_SUBMITTED`, `PENDING`, `APPROVED`, `REJECTED`);
+  - search_vector TSVECTOR, created_at, updated_at.
+- **Category (D-048 item 5):** in V1 the category vocabulary equals the product-type vocabulary, enforced by `CHECK (category = product_type)`. A richer taxonomy can replace the check later.
+- **Licence type (D-048 item 4):** `licence_type_code` is a versioned, platform-controlled code, never free text. P4 sets none; the codes and their meaning come with listings and licences (Q-043).
+- `original_price_paise` is set by the listing (P5).
+- `PROCESSING` is not a product status: processing belongs to a version (D-047).
+- Indexes: GIN(search_vector), GIN(title gin_trgm_ops), (category), (status), (licence_type_code), (created_at) (§27), (creator_user_id, created_at).
 
 ### `core.product_versions` (PDF)
-id, product_id, version_no, file_hash_sha256, content_fingerprint_ref, created_at, status. `UNIQUE(product_id, version_no)`.
+id, public_id (`VER-…`), product_id, version_no, upload_id (unique), status (`PROCESSING`, `READY`, `REJECTED`, `FAILED`), rejection_reason, file_hash_sha256 (set when `READY`, and only then), created_at, processed_at. `UNIQUE(product_id, version_no)`. The consumer API inserts the row; only the worker changes its status.
 
 ### `core.product_files` (PDF)
-id, product_version_id, role (`ORIGINAL`, `PREVIEW`, `SOURCE_EVIDENCE`), bucket, object_key (server-generated), mime_type_detected, size_bytes, sha256, scan_status (`PENDING`, `CLEAN`, `INFECTED`, `ERROR`), created_at.
+- Columns: id, product_version_id, role (`ORIGINAL`, `PREVIEW`), upload_id, bucket, object_key, mime_type_detected, size_bytes, sha256, status (`PENDING`, `CLEAN`, `REJECTED`, `FAILED`), scan_status (`PENDING`, `CLEAN`, `INFECTED`, `ERROR`, `NOT_SCANNED`), rejection_reason (public code), scan_detail (internal), created_at.
+- Written only by the media-processor, once (write-once). `CLEAN` requires a clean scan and a hash (`CHECK`).
+- `scan_detail` holds scanner and signature names. The consumer API cannot read it.
+- Rights evidence keeps its own file columns, so there is no `SOURCE_EVIDENCE` role.
 
 ### `core.uploads` (proposed; signed-URL issuance tracking §44)
-id, user_id, purpose (`PRODUCT_FILE`, `RIGHTS_EVIDENCE`, `PAYMENT_EVIDENCE`, `ADDITIONAL_EVIDENCE`), object_key, max_bytes, content_type, expires_at, status, created_at.
+- Columns:
+  - id, public_id (`UPL-…`), user_id;
+  - purpose (`PRODUCT_FILE`, `RIGHTS_EVIDENCE`; `PAYMENT_EVIDENCE`, `ADDITIONAL_EVIDENCE` from P6), product_id;
+  - declared_content_type, declared_size_bytes, object_key (server-generated);
+  - uploads_policy_version, status (`ISSUED`, `CLEAN`, `REJECTED`, `FAILED`; written only by the worker), rejection_reason, expires_at, claimed_at (the claim), processed_at, created_at.
+- An upload is bound to one user, product and purpose, and claimed at most once. No client file name is stored.
 
 ### `core.product_fingerprints` (PDF)
-id, product_file_id, kind (`SHA256`, `PHASH`, `AUDIO_CHROMAPRINT`, `VIDEO_FRAME_PHASH`), value, created_at.
-- Index `(kind, value)` for exact matches, plus a strategy for near-duplicate pHash search (e.g. bucketing by prefix).
+- Columns: id, product_file_id, kind (`SHA256`, `PHASH`, `AUDIO_CHROMAPRINT`, `VIDEO_FRAME_PHASH`), value, frame_index, created_at.
+- Index `(kind, value)` for exact matches.
+- Near-duplicate pHash search uses `core.fingerprint_bands` (proposed, D-047): 8 bands of 8 bits, index `(band_no, band_value)`, then an exact Hamming distance.
+
+### `core.content_match_signals` (proposed, D-047; §5, §6, §41)
+- Columns: id, product_file_id, matched_product_file_id, kind (`EXACT_SHA256`, `NEAR_PHASH`, `EXACT_AUDIO`, `NEAR_VIDEO_FRAME`), distance, same_creator, created_at.
+- Append-only. **A risk signal, never a verdict.** Read by moderation and fraud, never returned to consumers.
 
 ### `core.rights_provenance` (PDF §6)
-id, product_id, creator_user_id, current_rights_holder_user_id, origin_type (`ORIGINAL_CREATION`, `LICENSED_RESALE`, `PLATFORM_CREATED`, `UNKNOWN`), creation_claim_text, declaration_policy_version, source_license_id, parent_product_id, original_file_hash, licence_type, resale_allowed BOOL, transfer_allowed BOOL, derivative_creation_allowed BOOL, derivative_resale_allowed BOOL (§6 derivatives), original_rights_holder, licence_expires_at, evidence_status, verification_status (`PENDING`, `ACCEPTED`, `REJECTED`, `NEEDS_EVIDENCE`), created_at.
-- **Rule:** a product may be published only if `origin_type <> 'UNKNOWN' AND verification_status = 'ACCEPTED'`. This is enforced in the service layer and by a check in the publish transaction.
+- Core columns: id, product_id (one row per product, created as `UNKNOWN` with the product), creator_user_id, current_rights_holder_user_id, origin_type (`ORIGINAL_CREATION`, `LICENSED_RESALE`, `PLATFORM_CREATED`, `UNKNOWN`), current_declaration_id, verification_status (`PENDING`, `ACCEPTED`, `REJECTED`, `NEEDS_EVIDENCE`), evidence_status, original_file_hash (set at submit), created_at.
+- The seller's claims are kept apart from the platform's accepted values (§6):
+  - **claimed (evidence only):** claimed_resale_allowed, claimed_transfer_allowed, external_rights_holder, external_licence_id, external_licence_name, external_licence_expires_at;
+  - **authoritative, NULL until staff accept the rights (P10):** resale_allowed, transfer_allowed, derivative_creation_allowed, derivative_resale_allowed (§6 derivatives), licence_type_code.
+- Links: source_license_id (a platform licence; the foreign key is added in P6) and parent_product_id (FK products).
+- **Rule:** a product may be published only if `origin_type <> 'UNKNOWN' AND verification_status = 'ACCEPTED'`. It is enforced three ways:
+  - in the service layer;
+  - by a trigger that refuses `products.status = 'APPROVED'` otherwise;
+  - by `CHECK (NOT (origin_type = 'UNKNOWN' AND verification_status = 'ACCEPTED'))`.
+
+### `core.rights_declarations` (proposed, D-047; §6 "server-recorded declaration")
+- Columns: id, provenance_id, product_id, user_id, origin_type (`ORIGINAL_CREATION`, `LICENSED_RESALE`), policy_version (of `rights.declarations`, D-048 item 6), text_sha256, claims JSONB (the validated licensed-resale fields), created_at.
+- Append-only. Declaring again before submit adds a row.
 
 ### `core.rights_evidence` (PDF)
-id, provenance_id, submitted_by_user_id, file_id, evidence_type, sha256, version_no, supersedes_id, status, reviewed_by_admin_id, reviewed_at, created_at. Append-only versions (§16 pattern).
+- Columns: id, public_id (`EVD-…`), provenance_id, product_id, submitted_by_user_id, upload_id, evidence_type, version_no, supersedes_id, bucket, object_key, mime_type_detected, size_bytes, sha256, status, scan_status, rejection_reason, scan_detail (internal), review_status, reviewed_by_admin_id, reviewed_at, created_at, processed_at.
+- The consumer API inserts the metadata; the worker fills the file columns.
+- Append-only versions (§16 pattern).
+- Evidence types: `LICENCE_DOCUMENT`, `PURCHASE_RECEIPT`, `SOURCE_FILE`, `PROJECT_FILE`, `CREATION_METADATA`, `EARLIER_VERSION`, `OTHER` (§6).
 
 ### `core.moderation_cases` (proposed; §13 step 10, §34)
-id, product_id / listing_id, reason, status, assigned_admin_id, decision, decided_at.
+- Columns: id, public_id (`CASE-…`, up to 20 characters), subject_type (`PRODUCT`; `LISTING` from P5), product_id / listing_id, reason, status, risk_summary (internal), assigned_admin_id, decision, decided_at, created_at.
+- At most one open case per product.
+
+### `ops.event_consumptions` (proposed, D-047; D-048 item 2)
+- Columns: consumer, event_id, status, attempts, lease_token, lease_expires_at, last_error_type, completed_at. `PRIMARY KEY (consumer, event_id)`.
+- Idempotent, leased claims of outbox events by workers. The media-processor claims `upload.received` from it until Pub/Sub arrives (P12).
+
+### Policies used by P4 (runtime configuration, D-032)
+- **`uploads.rules`** (D-048 item 3): the allowed formats and size limits per product type, the rights-evidence formats, and archive allowance, depth, entry count, total size and compression ratio. **Not seeded:** uploads fail closed until the owner publishes it.
+- **`rights.declarations`** (D-048 item 6): version 1, with the §6 wording, is published by migration `0006`.
+- **`licence.types`** (D-048 item 4): reserved for the platform licence-type codes (Q-043). Nothing is published in P4.
 
 ---
 

@@ -88,6 +88,20 @@ async def get_current_policy(
     return None if row is None else (int(row.version), dict(row.params))
 
 
+async def get_policy_version(
+    session: AsyncSession, policy_key: str, version: int
+) -> dict[str, Any] | None:
+    """One historical policy version (a transaction applies the version it snapshotted)."""
+    params = (
+        await session.execute(
+            select(PolicyVersion.params).where(
+                PolicyVersion.policy_key == policy_key, PolicyVersion.version == version
+            )
+        )
+    ).scalar_one_or_none()
+    return None if params is None else dict(params)
+
+
 async def set_flag(
     session: AsyncSession,
     *,

@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1.7
-# STrading backend image (consumer API). No secrets are baked in: configuration arrives
-# through STRADING_* environment variables at runtime (Secret Manager in the cloud, D-022).
+# STrading backend images. No secrets are baked in: configuration arrives through STRADING_*
+# environment variables at runtime (Secret Manager in the cloud, D-022).
+#
+#   docker build .                  -> the consumer API (target "runtime", the default)
+#   docker build --target media .   -> the media-processor worker (D-034, P4)
+#
+# The API image contains no media tools: ffmpeg, Chromaprint and Pillow live only in the
+# worker image, which has its own database login and service account (D-047 item 11).
 
 FROM python:3.12.14-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -19,18 +25,37 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
-# ---- runtime: no build tools, non-root user ---------------------------------------------
-FROM base AS runtime
+# ---- build for the worker: the same lock plus the "media" extra (Pillow, NumPy) ---------
+FROM builder AS media-builder
+RUN uv sync --frozen --no-dev --no-editable --extra media
+
+# ---- shared runtime base: no build tools, non-root user ---------------------------------
+FROM base AS app-base
+RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /app
+ENV PATH="/app/.venv/bin:${PATH}"
+
+# ---- media-processor worker (compose profile "media") -----------------------------------
+FROM app-base AS media
+# ffmpeg/ffprobe (video frames), fpcalc (Chromaprint audio fingerprints). prlimit (util-linux)
+# is part of the base system and bounds each parser run (D-047 item 6).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/media-work && chown app:app /app/media-work && chmod 700 /app/media-work
+COPY --from=media-builder /app/.venv /app/.venv
+USER app
+CMD ["python", "-m", "strading.media.worker"]
+
+# ---- consumer API (default target) -------------------------------------------------------
+FROM app-base AS runtime
 # /app/local-keys is an empty mount point for the local-only key volume (compose.yaml);
 # it stays empty and unused in the cloud.
-RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app \
-    && mkdir -p /app/local-keys && chown app:app /app/local-keys && chmod 700 /app/local-keys
-WORKDIR /app
+RUN mkdir -p /app/local-keys && chown app:app /app/local-keys && chmod 700 /app/local-keys
 COPY --from=builder /app/.venv /app/.venv
 # Migrations ship in the image so the same artifact can run `alembic upgrade head` (migrate job).
 COPY alembic.ini ./
 COPY migrations ./migrations
-ENV PATH="/app/.venv/bin:${PATH}"
 USER app
 EXPOSE 8000
 # Uvicorn's access log is disabled: the app writes its own masked access log without

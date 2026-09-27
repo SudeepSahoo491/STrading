@@ -30,7 +30,7 @@ def test_ready_with_real_postgres_and_redis(postgres_url: str, redis_url: str) -
 
     assert response.status_code == 200
     assert response.json()["data"] == {"status": "ready"}
-    assert [c.name for c in app.state.readiness_checks] == ["database", "redis", "auth"]
+    assert [c.name for c in app.state.readiness_checks] == ["database", "redis", "auth", "storage"]
 
 
 def test_postgres_is_version_16(postgres_url: str) -> None:

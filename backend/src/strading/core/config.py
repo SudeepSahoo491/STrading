@@ -26,6 +26,9 @@ _HARDENED_ENVIRONMENTS: frozenset[str] = frozenset({"staging", "prod"})
 _EMULATOR_ENVIRONMENTS: frozenset[str] = frozenset({"local", "test"})
 _INTEGRITY_STUB_ENVIRONMENTS: frozenset[str] = frozenset({"local", "test", "dev"})
 IntegrityMode = Literal["stub", "play"]
+# GCS bucket names: 3-63 lowercase letters, digits, dashes, dots or underscores.
+_BUCKET_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$"
+_ENDPOINT_PATTERN = r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
 
 
 class Settings(BaseSettings):
@@ -76,6 +79,25 @@ class Settings(BaseSettings):
     auth_limit_per_ip_per_hour: int = Field(default=300, ge=1, le=100_000)
     step_up_limit_per_user_per_hour: int = Field(default=10, ge=1, le=100)
 
+    # ---- products, uploads and storage (P4: D-034, D-047, D-048) ----
+    # Bucket names per environment (§72). Signed URLs only; buckets are never public.
+    storage_bucket_quarantine: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
+    storage_bucket_approved: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
+    storage_bucket_previews: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
+    # Local/test only: the address clients use for signed URLs to the storage emulator.
+    storage_public_endpoint: str | None = Field(default=None, pattern=_ENDPOINT_PATTERN)
+    # Local/test only: RSA private key (PEM; one line with literal "\n" is accepted) that
+    # signs URLs for the emulator. The cloud signs with IAM signBlob via workload identity (P12).
+    storage_signing_key: SecretStr | None = None
+    upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    preview_url_ttl_seconds: int = Field(default=300, ge=60, le=3600)
+    # Engineering defaults (D-047 items 2 and 3): abuse limits, not business limits.
+    upload_limit_per_user_per_hour: int = Field(default=60, ge=1, le=10_000)
+    max_pending_uploads_per_user: int = Field(default=20, ge=1, le=1_000)
+    product_create_limit_per_user_per_hour: int = Field(default=30, ge=1, le=10_000)
+    # The worker's ceiling: an uploads.rules limit above it makes the policy invalid.
+    media_max_file_bytes: int = Field(default=2 * 1024**3, ge=1024, le=2 * 1024**3)
+
     @model_validator(mode="after")
     def _enforce_environment_rules(self) -> Settings:
         if self.env in _HARDENED_ENVIRONMENTS:
@@ -90,6 +112,11 @@ class Settings(BaseSettings):
         ):
             # FIREBASE_AUTH_EMULATOR_HOST makes Google SDKs accept unsigned tokens (D-038).
             raise ValueError("The Firebase Auth emulator is only allowed in local and test.")
+        if self.env not in _EMULATOR_ENVIRONMENTS and (
+            self.storage_public_endpoint or self.storage_signing_key
+        ):
+            # Local signing keys and the storage emulator never reach the cloud (D-047).
+            raise ValueError("The storage emulator and local signing are only for local and test.")
         if self.integrity_mode == "stub" and self.env not in _INTEGRITY_STUB_ENVIRONMENTS:
             raise ValueError("The Play Integrity stub is only allowed in local, test and dev.")
         return self

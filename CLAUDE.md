@@ -3,7 +3,7 @@
 A secure **Android digital marketplace** for legitimately licensable digital products (photos, videos, courses, eBooks/PDFs, templates, graphics, audio, 3D assets, software, other). It is a **marketplace, not an investment platform.**
 
 ## Project status
-- **Phases 0, 1 and 2 are complete and merged into `develop`** (P2 with D-039, D-040 and D-041 approved; a CI hotfix followed). `develop` is at `40acc85` and pushed. The P2 → P3 boundary in IMPLEMENTATION_PLAN.md still applies: later phases reuse P2 components and never edit applied migrations.
+- **Phases 0, 1, 2 and 3 are complete and merged into `develop`** (P2 with D-039, D-040 and D-041 approved; P3 with D-045 (except item 14) and D-046 approved, PR #1). `develop` is at `6c8ac82` and pushed. The P2 → P3 boundary in IMPLEMENTATION_PLAN.md still applies: later phases reuse P2 components and never edit applied migrations.
 - **P3 prerequisites approved by the owner (2026-09-26):**
   - D-005: backend-owned sessions; Firebase proves the phone
   - D-042: 30-day rotating refresh tokens with reuse detection, 30 days measured from each successful rotation
@@ -11,7 +11,22 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
   - D-031: consumer capabilities; separate staff roles
   - D-044: OTP-only, with no consumer passwords in V1
 - **D-004's device proof-of-possession is still Proposed and must not be treated as approved.**
-- **Phase 3 is implemented on `feature/p3-identity-sessions` (branched from `develop` at `40acc85`) and awaits owner review; it is not committed.** The P0→P3 audit fixes (D-046) are on the same branch. See "P3 status" in IMPLEMENTATION_PLAN.md. **D-045 is approved except item 14** (cloud phone-key custody, open as Q-042 for P12), and **D-046 is approved**. Still open: D-004, Q-039, Q-040, Q-041, Q-042. Do not start P4 without the owner's go-ahead.
+- **P4 prerequisites decided by the owner (2026-09-26, D-048):**
+  - D-034 (the media-processor) is approved as written;
+  - the worker polls the existing outbox, with Pub/Sub in P12;
+  - the `uploads.rules` policy fails closed, with no invented defaults;
+  - licence types are platform-controlled codes, with no legal categories in P4;
+  - category equals product type in V1;
+  - the rights-declaration policy V1 uses the PDF wording;
+  - Q-041 is resolved;
+  - `/fingerprints` is in P4, `/report` moves to P8, and watermarking is deferred.
+- **D-047 (the P4 engineering specifics) is approved by the owner with clarifications (2026-09-26):**
+  - uploads need an existing product owned by the caller;
+  - SOFTWARE drafts cannot become submit-ready without a representation the policy allows;
+  - the declaration text is read from the policy record;
+  - the media pipeline runs under `docker compose --profile media`, and P4 verification runs with it;
+  - P4 processing never makes content sellable.
+- **Phase 4 is implemented on `feature/p4-products-uploads-provenance` (branched from `develop` at `6c8ac82`) and awaits owner review.** See "P4 status" in IMPLEMENTATION_PLAN.md and the D-047 implementation notes. Still open: D-004, Q-039, Q-040 (a runtime policy dependency only), Q-042, the rest of Q-024, Q-043 and Q-044.
 - **Do not start any later phase until the owner explicitly approves it.** Each phase needs its own go-ahead; no other wording counts as permission.
 - After that command, follow [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) **one phase at a time**. Stop at every phase boundary with a verification report. Never build the whole app in one go.
 
@@ -52,8 +67,8 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
 
 ## Workflow rules
 - **Cloud and deployment:** do not create GCP or Firebase resources, deploy, or build or sign an APK unless the owner explicitly asks. Local development uses containers and emulators.
-- **Git:** the repository has a private GitHub remote (`origin`, created and connected by the owner). `main`, `develop`, `feature/p1-foundation`, `feature/p2-database-foundation` and `hotfix/ci-first-run` are pushed; the P3 branch is local only. `STrading.pdf` and `docs/reference/little_ui_example/` are **never committed** (owner decision); `.gitignore` excludes them. Local development keys live in the git-ignored `backend/.env.local` or the compose `local-keys` volume, never in Git. Do not create or modify GitHub repos automatically, never ask for GitHub passwords or tokens, never force-push, never delete history. Branches: `main` (protected), `develop`, `feature/*`, `hotfix/*`. Commit only when the owner asks.
+- **Git:** the repository has a private GitHub remote (`origin`, created and connected by the owner). `main`, `develop`, `feature/p1-foundation`, `feature/p2-database-foundation`, `hotfix/ci-first-run`, `feature/p3-identity-sessions` and `feature/p4-products-uploads-provenance` are pushed. `STrading.pdf` and `docs/reference/little_ui_example/` are **never committed** (owner decision); `.gitignore` excludes them. Local development keys live in the git-ignored `backend/.env.local` or the compose `local-keys` volume, never in Git. Do not create or modify GitHub repos automatically, never ask for GitHub passwords or tokens, never force-push, never delete history. Branches: `main` (protected), `develop`, `feature/*`, `hotfix/*`. Commit only when the owner asks.
 - **Stack:** Python 3.12+/FastAPI/SQLAlchemy 2/Alembic/PostgreSQL 16 on Cloud Run + Cloud SQL; Flutter (Android first); separate admin web (React+TS). See DECISIONS.
-- **Local run:** `docker compose up --build -d` starts everything, including generated local-only keys (D-046). Push only when the owner asks.
+- **Local run:** `docker compose up --build -d` starts the API, database, Redis and the emulators, with generated local-only keys (D-046). `docker compose --profile media up --build -d` adds ClamAV and the media-processor (the complete P4 pipeline, D-047). Push only when the owner asks.
 - **Tests:** real PostgreSQL for integration tests, not SQLite. Every financial or authorization rule needs tests. A phase is done only when lint, types and tests pass and the phase report is delivered.
 - When a decision changes, update the relevant `docs/` file and add a superseding D- entry. Never delete old D- entries.

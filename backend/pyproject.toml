@@ -15,6 +15,13 @@ dependencies = [
   "pyjwt[crypto]>=2.10",
   "phonenumbers>=8.13",
   "cryptography>=44",
+  "google-cloud-storage>=3.4",
+]
+
+[project.optional-dependencies]
+media = [
+    "numpy>=2.3",
+    "pillow>=11.3",
 ]
 
 [dependency-groups]
@@ -29,6 +36,8 @@ dev = [
   "pip-audit>=2.7",
   "testcontainers[postgres,redis]>=4.8",
   "pre-commit>=3.8",
+  "pillow>=11.3",
+  "numpy>=2.3",
 ]
 
 [build-system]
@@ -76,7 +85,7 @@ plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*", "docker.*"]
+module = ["testcontainers.*", "docker.*", "google.cloud.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
@@ -90,6 +99,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers --strict-config"
 markers = [
   "integration: needs Docker (real PostgreSQL 16 / Redis via testcontainers)",
+  "media_e2e: needs `docker compose --profile media up` (P4 media-profile verification)",
 ]
 
 [tool.coverage.run]

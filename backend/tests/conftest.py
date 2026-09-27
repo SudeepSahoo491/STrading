@@ -73,9 +73,10 @@ def _test_router() -> APIRouter:
 
 
 def make_settings(**overrides: object) -> Settings:
-    """Test settings with authentication fully configured for the test environment: the
-    Firebase Auth emulator verifier, the integrity stub, generated keys and in-memory rate
-    limits (all refused outside local/test by settings validation)."""
+    """Test settings with authentication and storage fully configured for the test
+    environment: the Firebase Auth emulator verifier, the integrity stub, generated keys
+    (including a local URL-signing key), in-memory rate limits and emulator bucket names
+    (all refused outside local/test by settings validation)."""
     values: dict[str, object] = {
         "env": "test",
         "database_url": None,
@@ -84,6 +85,10 @@ def make_settings(**overrides: object) -> Settings:
         "firebase_project_id": "demo-strading",
         "firebase_auth_emulator": True,
         "integrity_mode": "stub",
+        "storage_bucket_quarantine": "test-uploads-quarantine",
+        "storage_bucket_approved": "test-uploads-approved",
+        "storage_bucket_previews": "test-product-previews",
+        "storage_public_endpoint": "http://127.0.0.1:4443",
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]

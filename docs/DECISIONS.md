@@ -198,11 +198,12 @@ Step-up MFA is required. The result looks like a direct overwrite to the super a
 **Reason.** It uses the most mature web-security tooling (CSP, sanitization, testing).
 **Alternative.** Flutter Web, for code reuse with the mobile app. It gives weaker control over the DOM, CSP and accessibility.
 
-## D-014 — Asynchronous jobs and timers · Proposed
+## D-014 — Asynchronous jobs and timers · Proposed (P4 upload trigger decided by the owner, D-048 item 2)
 - **Transactional outbox** (D-033) → dispatcher → **Pub/Sub** topics (notifications, media processing, fraud scoring, certificate generation).
 - **Cloud Tasks** schedules per-order timers at 12 h, 48 h and every further 24 h (§17). Each task re-reads the order state and does nothing if it has been resolved.
 - **Cloud Scheduler** runs a periodic **sweeper** that finds overdue orders or expired locks that a lost task may have missed.
 - Idempotency is guaranteed by `UNIQUE(order_id, rule_code, step_no)` on behaviour events and by state-transition guards.
+- **P4 amendment (owner, D-048 item 2):** until P12, the media-processor does not use Pub/Sub. It polls the existing outbox and claims `upload.received` events idempotently (D-047 item 10). There is no local Pub/Sub emulator. The Pub/Sub and Cloud Tasks wiring is deferred to P12. The rest of D-014 stays Proposed.
 
 ## D-015 — Resale capacity model configuration and lifecycle · Adopted (PDF §12) + Proposed lifecycle (C-012)
 - Config key `resale_capacity.model` = `ITEM_BOUND` (default) | `POOLED`. POOLED is only effective when `FEATURE_FLAG_POOLED_RESALE_CAPACITY = true`. Both models are implemented and tested. The active model is snapshotted onto every listing and sale.
@@ -331,13 +332,14 @@ PostgreSQL full-text search (`tsvector`) + `pg_trgm`, with indexes on category, 
 - A dispatcher (Cloud Run job or worker) publishes events to Pub/Sub with at-least-once delivery.
 - Consumers are idempotent, using event IDs.
 
-## D-034 — Upload scanning and media isolation · Proposed (§44, §73)
+## D-034 — Upload scanning and media isolation · Approved by owner as written (P4 prerequisites, 2026-09-26; D-048)
 - A dedicated `media-processor` Cloud Run service with its own service account. It reads quarantine and writes processed files only (§70).
 - It runs **ClamAV** (self-hosted, so no third-party credential) plus type sniffing by magic bytes, not the file extension.
 - Archive handling enforces size, depth and entry-count limits, zip-bomb ratio checks and path-traversal-safe extraction.
 - Nothing uploaded is ever executed.
 - Fingerprints: SHA-256 for all files; pHash for images; Chromaprint for audio (where practical); keyframe pHash for video (where practical).
 - A commercial scanner can be added later behind a `MalwareScanner` interface.
+- **Owner approval (D-048 item 1):** approved as written. The allowed types and limits come from the versioned `uploads.rules` policy (D-048 item 3); the P4 specifics are in D-047.
 
 ## D-036 — Provisional seller settlement record from order creation · Proposed — owner decision required (C-015)
 - The settlement/entitlement row is created in the order-creation transaction with status `PENDING_BUYER_EVIDENCE`. Its amounts are provisional (snapshot of the order amount and fee policy), and it has **no completed proceeds**.
@@ -662,3 +664,372 @@ D-004 (device proof), Q-039 (reserved usernames) and Q-040 (consent documents an
   - the owner phases for B4–B8 and `user_status_events`.
 - **Item 22:** the phone-change session-revocation follow-up is assigned to **P8**. The phone-change flow is not implemented in P3.
 - **Still unresolved:** D-004, Q-039, Q-040, Q-041.
+
+## D-047 — Phase 4 engineering specifics · Approved by owner with clarifications (P4, 2026-09-26)
+Choices P4 needs that D-034, D-048, D-023, D-031, D-032, D-033, D-041 and D-045 leave open. **None changes a business rule.** The items are numbered so they can be approved one by one. Numbers marked *engineering default* are abuse or safety limits, not business limits, and can be changed by setting.
+
+1. **Endpoints in P4.**
+   - From the PDF (§59): `POST /v1/products`, `POST /v1/products/{id}/versions`, `/rights-declaration`, `/rights-evidence`, `/submit`, `GET /v1/products/{id}/rights`, `/provenance`, `/fingerprints` (D-048).
+   - Proposed: `POST /v1/uploads`. `GET /v1/products/{id}`: in P4, **the owner's view only**. The public detail of published products arrives with discovery in P5; until then other callers get `404`. `GET /v1/me/products`: the seller's own products for the Sell flow (cursor pagination). `GET /v1/rights-declarations/current`: the active declaration texts and version, which the app must show before declaring.
+   - **Not in P4:** discovery `GET /v1/products` (P5); `/report` (P8, D-048); reviews (P9); moderation decisions and promotion to `product-files` (P10, admin API); listings (P5).
+2. **Tables (migration `0006_products_and_rights`).**
+   - `core.products`:
+     - `public_id` (`PRD`, already registered) and `creator_user_id`;
+     - `title` (1–120 characters), `description` (at most 5,000), `tags` (at most 10, each 1–30 characters, lower-cased), all *engineering defaults*;
+     - `category` and `product_type`, with `CHECK (category = product_type)` for V1 (D-048 item 5);
+     - `current_version_id`, `licence_type_code` (NULL; nothing sets it in P4, D-048 item 4), `original_price_paise` (NULL until the listing, P5);
+     - `status`, `moderation_status`, a generated `search_vector`, `created_at`, `updated_at`.
+     - Indexes as in DATABASE_MODEL, plus `(creator_user_id, created_at)`. This needs the `pg_trgm` extension, a trusted extension like `citext`.
+     - **Statuses used in P4:** `DRAFT` and `PENDING_MODERATION`. `APPROVED`, `REJECTED`, `SUSPENDED`, `FROZEN` and `REMOVED` are set later (P8, P10). `PROCESSING` is dropped from the product status because processing belongs to a version. `moderation_status`: `NOT_SUBMITTED`, `PENDING`, `APPROVED`, `REJECTED`.
+   - `core.product_versions`:
+     - `public_id` (`VER`, new), `product_id`, `version_no` (`UNIQUE(product_id, version_no)`, assigned under a row lock on the product);
+     - `status`: `PROCESSING`, `READY`, `REJECTED` or `FAILED`;
+     - `rejection_reason`, `file_hash_sha256` (set when `READY`), `created_at`, `processed_at`.
+   - `core.uploads`:
+     - `public_id` (`UPL`, new), `user_id`, `purpose`, `product_id` (the upload is bound to one product);
+     - `declared_content_type`, `declared_size_bytes`;
+     - `object_key`, which the server generates (`q/<uuid7>`). **No client file name is collected or stored anywhere.**
+     - `uploads_policy_version`, `status` (`ISSUED`, `CLAIMED`, `CLEAN`, `REJECTED` or `FAILED`), `expires_at`, `claimed_at`, `created_at`.
+     - P4 accepts only the purposes `PRODUCT_FILE` and `RIGHTS_EVIDENCE`. `PAYMENT_EVIDENCE` and `ADDITIONAL_EVIDENCE` are refused until P6.
+   - `core.product_files`:
+     - `product_version_id`, `role` (`ORIGINAL` or `PREVIEW`), `upload_id` (for `ORIGINAL`);
+     - `bucket`, `object_key`, `mime_type_detected`, `size_bytes`, `sha256`;
+     - `scan_status` (`PENDING`, `CLEAN`, `INFECTED`, `ERROR`) and `rejection_reason` (a public code);
+     - `scan_detail` (engine and signature names), which is internal: the consumer API cannot read it.
+     - The role `SOURCE_EVIDENCE` is dropped, because rights evidence keeps its own file columns.
+   - `core.product_fingerprints`:
+     - `product_file_id`, `kind` (`SHA256`, `PHASH`, `AUDIO_CHROMAPRINT`, `VIDEO_FRAME_PHASH`), `value`, `frame_index` (video), `created_at`.
+     - Near-duplicate search on the 64-bit pHash splits each hash into 8 bands of 8 bits in `core.fingerprint_bands`, indexed on `(band_no, band_value)`. By the pigeonhole principle, two hashes within Hamming distance 7 share at least one band. The candidates are then compared exactly (`bit_count`). The banding should be revisited at scale (P12).
+   - `core.content_match_signals` (new):
+     - `product_file_id`, `matched_product_file_id`, `kind` (`EXACT_SHA256`, `NEAR_PHASH`, `EXACT_AUDIO`, `NEAR_VIDEO_FRAME`), `distance`, `same_creator`, `created_at`.
+     - Append-only. **A signal, not a verdict** (§5, §6).
+     - Read by moderation (P10) and fraud (P8), **never returned to consumers.**
+     - A re-upload by the same creator is recorded with `same_creator = true` (§6: "repeated re-upload detection (no problem with it)").
+   - `core.rights_provenance`: one row per product, created with the product as `origin_type = UNKNOWN`, `verification_status = PENDING`.
+     - The seller's **claims are kept apart from the platform's accepted values** (§6: external licences are evidence only):
+       - claimed: `claimed_resale_allowed`, `claimed_transfer_allowed`, and external licence metadata `external_rights_holder`, `external_licence_id`, `external_licence_name`, `external_licence_expires_at`;
+       - authoritative, NULL until staff accept the rights (P10): `resale_allowed`, `transfer_allowed`, `derivative_creation_allowed`, `derivative_resale_allowed`, `licence_type_code`.
+     - Links:
+       - `source_license_id`, a platform licence (the foreign key is added in P6 with `licenses`);
+       - `parent_product_id`, a foreign key to `products`;
+       - `current_declaration_id`.
+     - `original_file_hash` is set at submit.
+     - `CHECK (NOT (origin_type = 'UNKNOWN' AND verification_status = 'ACCEPTED'))`.
+   - `core.rights_declarations` (new, append-only):
+     - `provenance_id`, `product_id`, `user_id`, `origin_type` (`ORIGINAL_CREATION` or `LICENSED_RESALE`), `policy_version`, `text_sha256`, `claims` (the validated licensed-resale fields), `created_at`.
+     - Declaring again before submit adds a row and moves `current_declaration_id`.
+   - `core.rights_evidence`:
+     - `public_id` (`EVD`, new), `provenance_id`, `submitted_by_user_id`, `upload_id`, `evidence_type`, `version_no`, `supersedes_id`;
+     - the file columns: `bucket`, `object_key`, `mime_type_detected`, `size_bytes`, `sha256`, `scan_status`, `rejection_reason`, and the internal `scan_detail`;
+     - `review_status` (`PENDING`; staff decide in P10), `reviewed_by_admin_id`, `reviewed_at`, `created_at`.
+     - Evidence types come from §6: `LICENCE_DOCUMENT`, `PURCHASE_RECEIPT`, `SOURCE_FILE`, `PROJECT_FILE`, `CREATION_METADATA`, `EARLIER_VERSION`, `OTHER`.
+     - Replacing evidence adds a version that supersedes the old one (§16 pattern). No row is ever deleted.
+   - `core.moderation_cases`:
+     - `public_id` (`CASE`, already registered), `subject_type` (`PRODUCT`; `LISTING` from P5), `product_id`, `reason` (`PRE_PUBLICATION_REVIEW`);
+     - `status` (`OPEN`), `risk_summary` (internal counts of match signals), `assigned_admin_id`, `decision`, `decided_at`, `created_at`.
+     - At most one open case per product (partial unique index).
+   - `ops.event_consumptions` (new, item 10).
+3. **Upload issuance and signed URLs.**
+   - `POST /v1/uploads` takes `{purpose, product_id, content_type, size_bytes}` (`product_id` is added to the documented contract) and requires:
+     - the caller owns the product (otherwise `404`), and the product is `DRAFT`;
+     - the declared type is allowed for that purpose and product type by the active `uploads.rules` policy, and the declared size is within its limit. Otherwise it answers `422 UPLOAD_REJECTED` with a reason.
+   - The answer is `{upload_id, signed_put_url, required_headers, expires_at}`.
+   - The URL is a V4 signed PUT into `uploads-quarantine`:
+     - it expires after 15 minutes (`STRADING_UPLOAD_URL_TTL_SECONDS`, range 60–3600);
+     - it signs `content-type` (exact) and `x-goog-content-length-range: 0,<size_bytes>`, so storage refuses another type or a larger body;
+     - it is never logged (the masking formatter redacts `X-Goog-Signature`).
+   - **Signing behind a `UrlSigner` interface.**
+     - Locally, an RSA key `STRADING_STORAGE_SIGNING_KEY`, generated by `strading.tools.local_keys` (local/test only, D-046).
+     - In the cloud, the IAM Credentials `signBlob` call through workload identity, with no key file (P12).
+     - With no signer or bucket configured, the upload and preview endpoints answer `503`, and only the setting names are logged.
+   - **The API never reads uploaded bytes** and never returns bucket names, object keys or unsigned object URLs.
+   - **An upload is claimed exactly once** by `/versions` or `/rights-evidence`:
+     - it must belong to the same user, product and purpose, be unexpired and be `ISSUED`;
+     - the claim writes the outbox event `upload.received` in the same transaction.
+   - An expired or already-claimed upload answers `409 CONFLICT_STATE`.
+   - **Rate limits** (Redis, failing closed, like D-045), all *engineering defaults*:
+     - `POST /v1/uploads`: 60 per user per hour, and at most 20 unexpired, unclaimed uploads per user;
+     - `POST /v1/products`: 30 per user per hour.
+4. **The `uploads.rules` policy (D-048 item 3).** Its parameters are shown below. **The values are examples, not defaults. No policy is seeded; tests publish an explicit test policy.**
+   ```json
+   {"product_files": {"PHOTO": {"image/jpeg": 52428800, "image/png": 52428800}, "EBOOK": {"application/epub+zip": 104857600}},
+    "rights_evidence": {"application/pdf": 10485760, "image/jpeg": 10485760},
+    "archives": {"allowed_for": ["TEMPLATE"], "max_depth": 2, "max_entries": 1000,
+                 "max_total_uncompressed_bytes": 1073741824, "max_compression_ratio": 100,
+                 "allowed_inner_formats": ["image/png", "application/pdf"]}}
+   ```
+   - A product type missing from `product_files` accepts no uploads.
+   - Formats must come from the format registry (item 5). A limit above the worker ceiling `STRADING_MEDIA_MAX_FILE_BYTES` (2 GiB, *engineering default*) makes the policy invalid.
+   - `archives` is required as soon as any allowed format is a ZIP container.
+   - A missing or malformed policy means `POST /v1/uploads` answers `503`.
+   - The upload records the policy version at issuance, and the worker applies **that** version, so a policy change never alters an upload in flight.
+5. **The format registry: what the detector recognizes (a capability, not a policy).**
+   - Formats:
+     - images: JPEG, PNG, WebP, GIF;
+     - video: MP4/QuickTime (ISO-BMFF brands), WebM;
+     - audio: MP3, WAV, FLAC, Ogg, M4A;
+     - documents and containers: PDF, EPUB, ZIP, glTF binary.
+   - Detection uses our own magic-byte signatures plus structural validation (a full Pillow decode for images; the PDF header and trailer; the ZIP central directory; ISO-BMFF `ftyp`; RIFF, Ogg, FLAC, MPEG frames; the glTF header). There is no `libmagic` dependency.
+   - **The registry has no executable or installer formats.** PE, ELF, Mach-O, DEX/APK, JAR, MSI, and shebang or shell scripts are detected and rejected as `EXECUTABLE_CONTENT`, including inside archives. So a SOFTWARE product cannot upload executables until the owner answers the rest of Q-024. Allowing them would need a new registry entry.
+   - **Mismatch and polyglot checks:**
+     - The declared content type must equal the detected one (`TYPE_MISMATCH`). This covers "wrong extension", since no file name is collected.
+     - Data after a format's end marker (JPEG EOI, PNG IEND, the GIF trailer, PDF `%%EOF` plus whitespace) is rejected as `POLYGLOT`, and so is a second format's signature where it does not belong (a ZIP end-of-central-directory record in a non-ZIP, a PDF header near the start of a non-PDF).
+6. **The media-processor pipeline (D-034), in order.**
+   1. Claim the event (item 10).
+   2. Stream the object from quarantine into a private temporary directory, aborting as soon as it passes the declared size (`SIZE_EXCEEDED`); a missing object is `MISSING_OBJECT`.
+   3. Detect the type, then check the allow-list (`TYPE_NOT_ALLOWED`), the mismatch and polyglot rules, and executables.
+   4. Apply the archive rules (below).
+   5. Compute SHA-256.
+   6. Run the ClamAV scan.
+   7. Compute fingerprints and match signals.
+   8. Generate the preview.
+   9. Copy the clean original to `uploads-approved`.
+   10. Record the results, mark the consumption done and write the outbox event, all in one transaction.
+   11. Delete the quarantine object.
+   - **Rejection codes (public):** `TYPE_NOT_ALLOWED`, `TYPE_MISMATCH`, `SIZE_EXCEEDED`, `EXECUTABLE_CONTENT`, `POLYGLOT`, `ARCHIVE_UNSAFE`, `CORRUPT`, `MALWARE_DETECTED`, `MISSING_OBJECT`.
+     - Signature names, scanner versions and match signals stay internal.
+     - Rejected objects stay in quarantine for investigation until the lifecycle rule (P12).
+   - **Transient failures** (scanner or storage down) retry with backoff. After 5 attempts (`STRADING_MEDIA_MAX_ATTEMPTS`) the file becomes `FAILED`, and the seller can add a new version.
+   - **Fail closed:** nothing becomes `CLEAN` without a completed ClamAV scan that answered OK.
+   - **Archive rules.** ZIP is the only container. Archives are inspected in memory with bounded reads and never extracted to disk. The limits come from the policy:
+     - entry count, nesting depth, total uncompressed size, and the compression ratio both per entry and overall;
+     - names: absolute paths, `..`, backslashes, drive letters, NUL, names over 255 bytes and case-insensitive duplicates are refused;
+     - symlink entries and encrypted entries (which cannot be scanned) are refused;
+     - inner formats must be in `allowed_inner_formats`.
+     - ZIP-based formats such as EPUB always get these checks, even where generic archives are not allowed.
+   - **ClamAV:**
+     - `clamd` over TCP `INSTREAM`, with a small in-house client;
+     - `clamd` is configured with `AlertExceedsMax yes`, so a file too large or too deep to scan fully is rejected, never passed;
+     - its `StreamMaxLength` is at least the policy maximum.
+   - **Parser isolation:**
+     - `ffmpeg` and `fpcalc` run as subprocesses with fixed argument lists and no shell, a timeout (120 s), CPU and memory limits, and local temporary paths only;
+     - Pillow's decompression-bomb limit is set explicitly (`STRADING_MEDIA_MAX_IMAGE_PIXELS`, 100 megapixels, *engineering default*);
+     - nothing uploaded is ever executed.
+7. **Fingerprints and signals.**
+   - Every file gets SHA-256.
+   - Images get pHash (the `imagehash` library).
+   - Audio gets a Chromaprint fingerprint via `fpcalc`: the stored value is the SHA-256 of the raw fingerprint, for exact matches, and the compressed fingerprint is kept internally for later comparison (P8).
+   - Video gets up to 8 evenly spaced keyframes via `ffmpeg`, each stored as a `VIDEO_FRAME_PHASH` row.
+   - Other formats get SHA-256 only.
+   - Matches against other files are recorded as signals. A near duplicate is a pHash distance of at most `STRADING_NEAR_DUPLICATE_MAX_DISTANCE` (6, *engineering default*, tunable by fraud).
+   - **A match never rejects an upload by itself.**
+   - Rights evidence gets SHA-256 only, for reuse signals (the D-018 pattern).
+8. **Previews (no watermark in P4, D-048).**
+   - PHOTO and GRAPHIC: a JPEG of at most 1024 px on the longest side, quality 80, with **all metadata stripped** (EXIF, including GPS).
+   - VIDEO: one poster frame in the same format.
+   - **Other types get no preview in P4**, and the app shows a type placeholder. How much of a PDF, audio file or course may be shown needs an owner decision (Q-044).
+   - Previews go to `product-previews`. The owner's view returns them as signed GET URLs valid for 5 minutes (`STRADING_PREVIEW_URL_TTL_SECONDS`).
+9. **Storage layout.**
+   - `uploads-quarantine` holds raw uploads.
+   - `uploads-approved` holds clean originals, and clean rights evidence under the prefix `rights-evidence/`, which only the admin API will read (P10).
+   - `product-previews` holds previews.
+   - Promotion to `product-files` happens on moderation approval (P10).
+   - Locally the worker creates the emulator buckets at startup (local/test only).
+10. **The worker trigger (D-048 item 2).**
+    - The new table `ops.event_consumptions` has `consumer`, `event_id`, `status`, `attempts`, `lease_token`, `lease_expires_at`, `last_error_type` and `completed_at`, with primary key `(consumer, event_id)`.
+    - The worker polls every 2 s and claims an `upload.received` event with `INSERT … ON CONFLICT DO UPDATE … WHERE status <> 'DONE' AND lease_expires_at < now() RETURNING`. The lease lasts 10 minutes and carries a fresh token, so a crashed worker's event is picked up again.
+    - The result is committed only if the lease token still matches and the file is still `PENDING`, together with `status = 'DONE'`. Delivery is at least once and the effect happens once.
+    - The general dispatcher keeps publishing the same event independently and never consumes it.
+    - In P12, a Pub/Sub push delivers the event ID to the same handler, which uses the same table.
+11. **Worker identity (D-034).**
+    - A new NOLOGIN role `strading_media`, with the local login user `strading_media_worker` (via `strading.tools.local_db_users`).
+    - **Grants:**
+      - `SELECT` on a view `ops.media_events` (only `upload.received` rows), not on the outbox table;
+      - bookkeeping on `ops.event_consumptions`;
+      - column-limited `SELECT` on uploads, product versions and files, rights evidence, and `products(id, product_type, creator_user_id)`;
+      - `UPDATE` of status and result columns only;
+      - `INSERT` into previews in `product_files`, fingerprints, bands, match signals, the outbox and audit.
+    - **No access** to users, phone columns, sessions, tokens, consents, or runtime-config writes. No `DELETE` anywhere.
+    - The consumer API role cannot write scan results (no `UPDATE` on scan columns).
+    - The worker has its own settings class, which loads **no** phone or token keys.
+    - It has its own image target, `media`, in the Dockerfile. That target adds `ffmpeg` and `libchromaprint-tools`; the API image gains nothing.
+    - In the cloud it gets its own service account (P12).
+12. **Rights-declaration policy V1 (D-048 item 6).**
+    - The key is `rights.declarations`. Version 1 is published by migration `0006`, with an audit row (actor `SYSTEM`, reason citing D-048), and holds the §6 wording:
+      - `ORIGINAL_CREATION`: "I confirm that I created this content myself and own or control the rights necessary to sell and distribute it through this marketplace."
+      - `LICENSED_RESALE`: "I acquired a licence that explicitly permits resale/redistribution/transfer."
+    - §6's short form "I created this product and control the necessary rights." is not used, because the §6 ORIGINAL_CREATION block is the full declaration.
+    - The client sends `declaration_version`:
+      - a stale version answers `409 CONFLICT_STATE`;
+      - a missing policy answers `503`;
+      - `PLATFORM_CREATED` and `UNKNOWN` cannot be declared (`422`).
+    - Stored: the policy version and the SHA-256 of the exact text.
+13. **Provenance and rights reads.**
+    - `GET /provenance` returns the lineage from the product up the `parent_product_id` chain (a recursive query, cycle-safe, depth at most 32). For each product it gives:
+      - the origin type, verification status, declaration history (version and time) and evidence summary (type, status, time);
+      - `source_license_id` links once licences exist (P6).
+    - Parent products owned by others show only their public ID, origin type and verification status, **never another user's identity**.
+    - `GET /rights` returns the current summary: claims and accepted values, kept separate.
+    - In P4 no consumer endpoint sets `parent_product_id`; P5/P6 flows do. The lineage query is tested on seeded chains.
+14. **Submit, and the database guard for "UNKNOWN is never published".**
+    - `POST /submit` requires:
+      - the product is `DRAFT` and its current version is `READY`;
+      - a declaration exists (the origin is not `UNKNOWN`);
+      - no rights evidence is still processing.
+    - Evidence is **not** required for LICENSED_RESALE, because §6 says "where available".
+    - Submit sets `PENDING_MODERATION`, fills `original_file_hash`, opens a moderation case, and writes the outbox event `product.submitted` and an audit entry.
+    - Afterwards, versions and declarations answer `409 CONFLICT_STATE`. Rights evidence may still be added, because §6 lets the platform request more.
+    - **DB guard:**
+      - a trigger on `products` refuses `status = 'APPROVED'` unless the provenance has `origin_type <> 'UNKNOWN'` and `verification_status = 'ACCEPTED'`;
+      - a `CHECK` on the provenance forbids `UNKNOWN` together with `ACCEPTED`.
+15. **Authorization.**
+    - Every P4 endpoint needs a bearer token.
+    - The creating endpoints (products, uploads, versions, declaration, evidence, submit) also need `can_create` (D-031). Until the Q-040 consent policy is published, they answer `503`, per D-045.
+    - The reads (owner view, my products, rights, provenance, fingerprints) need ownership only, so a seller whose terms lapsed can still see their drafts.
+    - The owner condition is in the SQL `WHERE`, and other users' products answer `404`.
+    - Staff access goes through the admin API (P10).
+    - `/fingerprints` shows the owner, per file: the role, SHA-256, the kinds computed and the time. It does **not** show perceptual values or match signals (§41, fraud-sensitive).
+16. **Idempotency.** Every P4 `POST` requires `Idempotency-Key` (the D-041 semantics).
+17. **B8: public-ID collision retry.**
+    - `strading.db.public_ids.insert_with_public_id` runs the insert in a SAVEPOINT. On a unique violation of that table's `public_id` constraint (named `uq_<table>_public_id`), it retries once with a new ID. Every other violation propagates.
+    - It is used for every P4 public-ID insert, and retrofitted to the P3 user and session inserts. Their behaviour is unchanged apart from the retry.
+18. **Identifiers.** New prefixes: `UPL`, `VER` and `EVD`. `PRD` and `CASE` already exist. Declarations, files, fingerprints and signals are internal only.
+19. **Errors.**
+    - `UPLOAD_REJECTED` (422) carries `error.reason`, one of the item 6 codes, or `TYPE_NOT_ALLOWED` / `SIZE_EXCEEDED` at issuance.
+    - A missing policy answers `503 SERVICE_UNAVAILABLE`, and a wrong state answers `409 CONFLICT_STATE`.
+    - There are no other new codes.
+20. **Settings (new).**
+    - Storage:
+      - `STRADING_STORAGE_EMULATOR_HOST`, refused outside local/test like the Firebase emulator;
+      - the bucket names;
+      - `STRADING_STORAGE_SIGNING_KEY`, local/test only;
+      - `STRADING_UPLOAD_URL_TTL_SECONDS` (900) and `STRADING_PREVIEW_URL_TTL_SECONDS` (300).
+    - Worker: `STRADING_CLAMAV_HOST` and `STRADING_CLAMAV_PORT`, `STRADING_MEDIA_POLL_INTERVAL_SECONDS` (2), `STRADING_MEDIA_LEASE_SECONDS` (600), `STRADING_MEDIA_MAX_ATTEMPTS` (5), `STRADING_MEDIA_MAX_FILE_BYTES` (2 GiB), `STRADING_MEDIA_MAX_IMAGE_PIXELS` (100,000,000), `STRADING_NEAR_DUPLICATE_MAX_DISTANCE` (6).
+    - Storage and the signer are required in `dev`, `staging` and `prod`.
+21. **Local stack and tests.**
+    - A new compose profile `media` runs:
+      - `gcs-emulator` (also in `emulators`);
+      - `clamav` (a pinned `clamav/clamav` image, which bundles signatures; `freshclam` updates them at start when online; about 1.5–2 GB of RAM);
+      - `media-processor` (the `media` image target, login `strading_media_worker`, no auth keys mounted).
+    - The default `docker compose up` stays light and offline. Without the profile, uploads are issued but never processed, and versions stay `PROCESSING`; the README documents `--profile media`.
+    - **Tests:**
+      - real PostgreSQL, real `fake-gcs-server` and real ClamAV through testcontainers, with ClamAV's `freshclam` disabled so runs are offline and deterministic;
+      - unit tests use a fake scanner;
+      - CI's integration job pulls the ClamAV image.
+22. **Events, audit and logs.**
+    - Outbox events: `upload.received` (at claim), `upload.processed` (status and reason, for notifications in P9), `product.submitted`, `content.match_signal` (for P8).
+    - Audited: product created, declaration recorded, evidence submitted, submitted for moderation, and an upload rejected as malware or executable.
+    - The security log records `MALWARE_DETECTED`, `EXECUTABLE_CONTENT`, `POLYGLOT` and `ARCHIVE_UNSAFE` rejections, with the user's public ID, the upload ID and the reason. There is no file name to log.
+23. **Mapping to the P4 verification list.**
+    | Check | Result |
+    |---|---|
+    | EICAR test file | `MALWARE_DETECTED` (real ClamAV) |
+    | Zip bomb | `ARCHIVE_UNSAFE` |
+    | Path-traversal archive | `ARCHIVE_UNSAFE` |
+    | Polyglot | `POLYGLOT` |
+    | Oversize, declared | refused at `/v1/uploads` |
+    | Oversize, actual | `SIZE_EXCEEDED` in the worker |
+    | Wrong extension | `TYPE_MISMATCH` |
+    | Q-041 split | a test scans every P4 response for unsigned bucket URLs, bucket names and object keys |
+    | Declarations | stored with the policy version |
+    | Provenance | the lineage is complete on seeded chains |
+24. **Follow-ups (not P4).**
+    - watermarking (Q-034) and PDF/audio/course previews (Q-044);
+    - promotion to `product-files` and moderation decisions (P10);
+    - the quarantine lifecycle rule, the bucket-privacy proof, `signBlob` and Pub/Sub (P12);
+    - fraud use of match signals (P8);
+    - executable SOFTWARE formats (the rest of Q-024);
+    - the licence-type code list and semantics (Q-043, P5/P6).
+
+**Owner approval (2026-09-26): D-047 is approved, with these clarifications.**
+1. **Item 3, products before uploads:**
+   - `POST /v1/products` creates a `DRAFT` product first.
+   - `POST /v1/uploads` requires an existing `product_id` owned by the caller. **Uploads never create products implicitly.**
+   - Another user's product ID is rejected. Per §50 and D-045, it answers `404 NOT_FOUND`, exactly like a missing product.
+2. **Item 5, SOFTWARE:**
+   - SOFTWARE stays a valid `product_type`, because the master PDF defines it (§5).
+   - The current `uploads.rules` must reject executable and installer formats, including inside archives.
+   - SOFTWARE drafts may exist, but they cannot become submit-ready or publishable unless the active `uploads.rules` policy permits an allowed representation. In practice, submit needs a `READY` version, and a version becomes `READY` only from an upload the policy allows.
+   - **Q-024 stays open** for the eventual software and archive policy.
+3. **Item 12, the rights-declaration policy:**
+   - Version 1 is seeded as a versioned policy record (`rights.declarations`) with the exact master-PDF wording.
+   - **Application code reads the active policy record.** The declaration text is never hard-coded in service logic; only the migration seed holds it.
+   - A missing or invalid active policy fails closed.
+4. **Item 21, the local stack:**
+   - The media worker stays behind `docker compose --profile media`. Documented as:
+     - `docker compose up`: the API, database and emulators only;
+     - `docker compose --profile media up --build`: the complete P4 media pipeline (adds ClamAV and the media-processor).
+   - Today the storage and Firebase Auth emulators sit behind the `emulators` profile. P4 aligns `compose.yaml` and the README with the owner's description.
+   - **The P4 verification suite must run explicitly with the media profile enabled.**
+5. **Processing stays separate from publication:**
+   - P4 may process quarantine uploads and produce hashes, fingerprints and previews.
+   - **It must not make content publicly sellable.**
+   - Promotion into the authoritative, publishable `product_files` representation (the `product-files` bucket) stays in the later moderation and admin phase (P10), as documented in items 9 and 24.
+
+**Still unresolved:** D-004, Q-039, Q-040 (a runtime policy dependency), Q-042, Q-043, Q-044, and the rest of Q-024.
+
+**Implementation notes (P4 build, 2026-09-26).** None of these changes a decision; they tighten the approved items or correct a detail found while building:
+- **Stricter write paths (item 11).**
+  - The consumer API has column-level `INSERT` grants, so every status, scan result and hash takes its database default.
+  - An upload's claim is recorded as `claimed_at`. `uploads.status` is `ISSUED`, `CLEAN`, `REJECTED` or `FAILED`, and only the worker writes it.
+  - `product_files` rows (originals and previews) are inserted only by the worker, never by the API.
+  - `rights_evidence` is created by the API with metadata only; the worker fills the file columns.
+  - `product_files` and `rights_evidence` gained a `status` (`PENDING`, `CLEAN`, `REJECTED`, `FAILED`) next to `scan_status`. `scan_status` also allows `NOT_SCANNED`, for files rejected before the scan.
+  - A `CHECK` makes `CLEAN` impossible without a clean scan and a hash.
+  - `product_versions` records its `upload_id` (unique).
+- **Database guards (item 14).**
+  - Besides the publication trigger, the consumer API role may only move a product from `DRAFT` to `PENDING_MODERATION`, so it can never unfreeze, suspend or approve.
+  - It may only record a declarable origin and "evidence submitted".
+  - `rights_declarations`, `product_files`, `product_fingerprints`, `fingerprint_bands` and `content_match_signals` are write-once, blocked even for the owner.
+- **Moderation case ID length.** `moderation_cases.public_id` is 20 characters, because `CASE-` plus 12 characters is 17. A test caught this.
+- **pHash (item 7)** is the `imagehash` algorithm implemented with NumPy (a 2-D DCT-II), so the worker needs no SciPy.
+- **Archives (item 6).** Entries are not held in memory. Each one is streamed into the worker's private temporary directory under a server-generated name, bounded by its declared size and the policy total, inspected, then deleted. Nothing is ever extracted to a path taken from the archive.
+- **Idempotency (item 16).** Keys on `/products/{id}/...` are scoped to the path, so a key reused on another product's path is refused (`IDEMPOTENCY_KEY_REUSED`) instead of replaying the other product's response. This is an opt-in flag; the P2 default is unchanged.
+- **Signals (item 7).** Match signals are computed for product files. Rights evidence gets SHA-256; evidence-reuse signals come with payment evidence (P6, D-018).
+- **Readiness.** The API has a `storage` readiness check (configuration only, no network call).
+- **Local stack (item 21).**
+  - The storage emulator keeps its objects in a named volume, and its buckets are created at start.
+  - The emulator has two addresses, never mixed. The worker reaches it inside the Docker network (`STRADING_STORAGE_EMULATOR_HOST=http://gcs-emulator:4443`, the emulator's `-external-url`). The API signs client URLs for the host address (`STRADING_STORAGE_PUBLIC_ENDPOINT=http://127.0.0.1:4443`, routed by `-public-host`).
+  - The worker downloads a quarantine object through a fresh handle pinned to the generation it read, so it never follows the download link the server advertises. That link pointed at `127.0.0.1` inside the container, and following it would also allow a swapped object to be read.
+  - PostgreSQL's health check has a 300-second start period: startup grace only, not a test timeout. On small machines crash recovery can outlast the default window while ClamAV loads.
+  - ClamAV runs with `ConcurrentDatabaseReload no`, which halves its memory peak during a signature reload.
+  - `scripts/verify-p4-media.sh` runs the media-profile verification in explicit stages (start, wait for ClamAV, wait for the worker, test, diagnose on failure, clean up). The CI `media-e2e` job uses the same stages. No stage changes a test or its timeouts.
+- **`.gitignore`.** A bare `media/` rule silently excluded the whole worker package, from Git and also from ruff, which honours `.gitignore`. An explicit `!backend/src/strading/media/` exception keeps it tracked and linted.
+- **Local EICAR.**
+  - ClamAV matches the EICAR signature only at the start of a scanned file, so the fixture is an EICAR member inside an EPUB (a ZIP container), which ClamAV unpacks. An EICAR string embedded in a PDF is not reported.
+  - Where the host antivirus blocks the EICAR file (Microsoft Defender on the owner's machine), the EICAR unit and integration tests skip locally. They run in CI and in the media-profile verification, where the host never writes the file to disk.
+
+## D-048 — P4 prerequisites: upload pipeline, policies, licence types, categories and rights declarations · Owner decision (P4 prerequisites, 2026-09-26) — approves D-034, amends D-014 for P4
+The owner decided the P4 blockers:
+1. **D-034 is approved as written:**
+   - a separate media-processor worker identity;
+   - content (magic-byte) validation;
+   - SHA-256;
+   - ClamAV;
+   - pHash;
+   - a Chromaprint audio fingerprint where practical;
+   - a video/keyframe fingerprint where practical;
+   - preview generation;
+   - archive safety limits.
+2. **Upload-to-worker architecture in P4:**
+   - It uses the existing outbox (D-033, D-041). The worker locally polls and claims `upload.received` events idempotently.
+   - There is no new local Pub/Sub emulator.
+   - Production Pub/Sub or Cloud Tasks wiring is deferred to P12. D-014 otherwise stays Proposed.
+3. **Q-024 and Q-018 (upload limits):**
+   - A versioned `uploads.rules` policy controls the allowed product and file types, the size limits, whether archives are allowed, and the archive depth, entry-count and compression-ratio limits.
+   - **With no active policy, uploads fail closed.** No production defaults are invented.
+   - Tests may use an explicit test policy.
+4. **Licence types:**
+   - Versioned, platform-controlled licence-type codes are used.
+   - A free-text `licence_type` is **not** the authoritative platform value. An external licence's name or type is evidence metadata only.
+   - P4 invents no legal licence categories. Platform licence semantics are finalized in the later listing and licence phase (Q-043).
+5. **Product categories:**
+   - The V1 category vocabulary **equals** the product-type vocabulary.
+   - The separate `category` and `product_type` fields stay where the contract needs them, and both must hold the same normalized V1 value.
+   - A richer taxonomy may come later.
+6. **Rights declarations:**
+   - A versioned rights-declaration policy, version 1, is published with the authoritative wording of the master PDF (§6).
+   - Each declaration is stored server-side with its policy version.
+   - With no active policy, a submission fails closed.
+7. **Q-041 (resolved):**
+   - P4 tests that the API never returns raw bucket or object URLs.
+   - The local emulator's privacy is **not** treated as proof of production security.
+   - Real private Cloud Storage with signed access is verified in P12/staging.
+
+**Smaller scope decisions:**
+- `GET /v1/products/{id}/fingerprints` is added in P4, with owner and internal authorization.
+- `POST /v1/products/{id}/report` is assigned to **P8**.
+- Watermarking is deferred: P4 previews carry no watermark (Q-034 stays open).
+- D-047 holds the P4 engineering specifics (approved by the owner with clarifications, 2026-09-26).
+
+**Still unresolved:** D-004, Q-039, Q-040 (only as a runtime policy dependency: creating products stays off until the consent policy is published), Q-042.

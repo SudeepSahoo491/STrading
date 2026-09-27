@@ -7,7 +7,10 @@ Writes, only if each is missing (existing keys are never replaced, because repla
 phone keys would orphan every stored phone):
 
 * ``STRADING_PHONE_ENCRYPTION_KEY`` and ``STRADING_PHONE_HMAC_KEY``: 32 random bytes each;
-* ``STRADING_ACCESS_TOKEN_SIGNING_KEY``: a new EC P-256 private key (PEM, one line).
+* ``STRADING_ACCESS_TOKEN_SIGNING_KEY``: a new EC P-256 private key (PEM, one line);
+* ``STRADING_STORAGE_SIGNING_KEY``: a new RSA-2048 private key (PEM, one line) that signs
+  upload and preview URLs for the local storage emulator (P4, D-047). The cloud signs with IAM
+  signBlob instead (P12).
 
 Where the keys live:
 * **Docker Compose:** a named volume (``local-keys``), created on first start. The keys never
@@ -29,6 +32,7 @@ from pathlib import Path
 
 from strading.auth.phone import generate_key
 from strading.auth.tokens import generate_signing_key_pem
+from strading.storage.signing import generate_rsa_signing_key_pem
 
 DEFAULT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env.local"
 ALLOWED_ENVIRONMENTS = frozenset({"local", "test"})
@@ -36,7 +40,12 @@ KEYS = (
     "STRADING_PHONE_ENCRYPTION_KEY",
     "STRADING_PHONE_HMAC_KEY",
     "STRADING_ACCESS_TOKEN_SIGNING_KEY",
+    "STRADING_STORAGE_SIGNING_KEY",
 )
+_PEM_KEYS = {
+    "STRADING_ACCESS_TOKEN_SIGNING_KEY": generate_signing_key_pem,
+    "STRADING_STORAGE_SIGNING_KEY": generate_rsa_signing_key_pem,
+}
 
 
 def _existing_names(path: Path) -> set[str]:
@@ -51,9 +60,9 @@ def _existing_names(path: Path) -> set[str]:
 
 
 def _value(name: str) -> str:
-    if name == "STRADING_ACCESS_TOKEN_SIGNING_KEY":
+    if name in _PEM_KEYS:
         # One line, quoted, with literal "\n": read by uv, Compose and POSIX sh alike.
-        return '"' + generate_signing_key_pem().strip().replace("\n", "\\n") + '"'
+        return '"' + _PEM_KEYS[name]().strip().replace("\n", "\\n") + '"'
     return generate_key()
 
 

@@ -31,7 +31,23 @@ PUBLIC_ID_RANDOM_LENGTH = 12
 
 # Registered public-ID prefixes (D-023, DATABASE_MODEL §1). Add new ones here, never reuse.
 PUBLIC_ID_PREFIXES: Final[frozenset[str]] = frozenset(
-    {"USR", "ORD", "LIC", "LOT", "TKT", "ADJ", "CASE", "REF", "PRD", "LST", "EVT", "SES"}
+    {
+        "USR",
+        "ORD",
+        "LIC",
+        "LOT",
+        "TKT",
+        "ADJ",
+        "CASE",
+        "REF",
+        "PRD",
+        "LST",
+        "EVT",
+        "SES",
+        "UPL",
+        "VER",
+        "EVD",  # P4: uploads, product versions, rights evidence (D-047)
+    }
 )
 _PUBLIC_ID = re.compile(r"^([A-Z]{3,4})-([0-9A-HJKMNP-TV-Z]{12})$")
 # Crockford decoding aliases: humans may type O for 0 and I/L for 1.

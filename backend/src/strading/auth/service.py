@@ -59,7 +59,7 @@ from strading.auth.tokens import (
 )
 from strading.core.envelope import ErrorDetail
 from strading.core.errors import AppError, ErrorCode
-from strading.core.ids import new_public_id, normalize_public_id, uuid7
+from strading.core.ids import normalize_public_id, uuid7
 from strading.db.engine import Database
 from strading.db.models.identity import (
     AuthChallenge,
@@ -70,6 +70,7 @@ from strading.db.models.identity import (
     UserAuthIdentity,
     UserSession,
 )
+from strading.db.public_ids import insert_with_public_id, violated_constraint
 from strading.ops.outbox import enqueue_event
 
 FIREBASE_PHONE = "FIREBASE_PHONE"
@@ -154,14 +155,6 @@ def coarse_ip(host: str | None) -> str | None:
 
 def _installation_hash(installation_id: uuid.UUID) -> bytes:
     return hashlib.sha256(_INSTALLATION_DOMAIN + installation_id.bytes).digest()
-
-
-def _violated_constraint(exc: IntegrityError) -> str | None:
-    for candidate in (exc.orig, getattr(exc.orig, "__cause__", None)):
-        name = getattr(candidate, "constraint_name", None)
-        if isinstance(name, str):
-            return name
-    return None
 
 
 def _phone_error(location: str) -> AppError:
@@ -346,24 +339,28 @@ class AuthService:
                 if ticket is None:
                     raise AppError(ErrorCode.SIGNUP_TICKET_INVALID)
 
-                user = _UserRow(
-                    id=uuid7(),
-                    public_id=new_public_id("USR"),
-                    username=username,
-                    phone_last4=ticket.phone_last4,
-                    status="ACTIVE",
-                )
-                await session.execute(
-                    pg_insert(User).values(
-                        id=user.id,
-                        public_id=user.public_id,
+                user_id = uuid7()
+                user_public_id = await insert_with_public_id(
+                    session,
+                    "USR",
+                    lambda public_id: pg_insert(User).values(
+                        id=user_id,
+                        public_id=public_id,
                         username=username,
                         phone_encrypted=ticket.phone_encrypted,
                         phone_key_version=ticket.phone_key_version,
                         phone_lookup_hash=ticket.phone_lookup_hash,
                         phone_hmac_key_version=ticket.phone_hmac_key_version,
                         phone_last4=ticket.phone_last4,
-                    )
+                    ),
+                    constraint="uq_users_public_id",
+                )
+                user = _UserRow(
+                    id=user_id,
+                    public_id=user_public_id,
+                    username=username,
+                    phone_last4=ticket.phone_last4,
+                    status="ACTIVE",
                 )
                 await session.execute(
                     pg_insert(UserAuthIdentity).values(
@@ -397,7 +394,7 @@ class AuthService:
                 )
                 summary = await self._summary(session, user)
         except IntegrityError as exc:
-            constraint = _violated_constraint(exc)
+            constraint = violated_constraint(exc)
             if constraint == "uq_users_username":
                 raise AppError(ErrorCode.USERNAME_UNAVAILABLE) from None
             if constraint in {
@@ -779,16 +776,18 @@ class AuthService:
             )
         ).scalar_one()
         session_id = uuid7()
-        session_public_id = new_public_id("SES")
-        await session.execute(
-            pg_insert(UserSession).values(
+        session_public_id = await insert_with_public_id(
+            session,
+            "SES",
+            lambda public_id: pg_insert(UserSession).values(
                 id=session_id,
-                public_id=session_public_id,
+                public_id=public_id,
                 user_id=user.id,
                 device_id=device_id,
                 ip_coarse=client.ip_coarse,
                 integrity_verdict=verdict.label,
-            )
+            ),
+            constraint="uq_user_sessions_public_id",
         )
         tokens = await self._issue_tokens(
             session,

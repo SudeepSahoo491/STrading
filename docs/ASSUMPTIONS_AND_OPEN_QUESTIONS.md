@@ -232,8 +232,8 @@ These docs do not reach legal conclusions. They only flag that §12 and §22 req
 - the high-value adjustment threshold that needs second-admin approval
 - the commission PENDING → CONFIRMED delay ("sufficiently settled")
 - the "large-value listing" threshold that needs step-up authentication
-- per-type upload size limits and allowed file types
-- evidence screenshot size and format limits
+- ~~per-type upload size limits and allowed file types~~ now controlled by the versioned `uploads.rules` policy, which fails closed while unpublished (owner, D-048 item 3). **The values are still open:** the owner publishes them; no production defaults are invented.
+- evidence screenshot size and format limits (rights evidence: the `uploads.rules` policy, D-048; payment evidence: P6)
 - ~~access and refresh token lifetimes~~ set for consumers: access about 10 minutes (D-005), refresh 30 days from each successful rotation (D-042)
 - admin session timeout
 
@@ -283,7 +283,7 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 - Is the username chosen at sign-up? Unique? Changeable? What character rules apply?
 - Public UID: the proposed format is in D-023.
 
-**Q-040 🟡 (needed during P4: creating products is gated by `can_create`/`can_sell`) Consent documents and capability mapping (found in P3).**
+**Q-040 🟡 (a runtime policy dependency only, owner 2026-09-26: P4 is built without it, but creating products stays off until the policy is published) Consent documents and capability mapping (found in P3).**
 - §0A requires mandatory terms to be accepted before the relevant functionality, but neither the PDF nor the docs say **which documents each capability needs**, or what the documents say.
 - P3 built the gate with no hard-coded list: the versioned policy `consent.requirements` names the documents, their current versions and the documents each of `can_buy`, `can_sell` and `can_create` needs (D-045). **With no published policy, every capability is off (fail closed).**
 - **Owner or legal decision needed:** the documents (the terms, the privacy policy, the behaviour rules, seller terms, licence terms), their texts and versions, and the capability mapping. For example, does `can_buy` need the terms, the privacy policy and the behaviour rules, and does `can_sell` also need the seller terms?
@@ -293,7 +293,7 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 - **Options:** per-record envelope encryption, where the consumer API may only *encrypt* with KMS and only an audited service may decrypt; or asymmetric encryption, with a public key in the consumer API and the private key only in the audited decryption service; or another model the owner prefers.
 - The P3 storage format (key version per value) allows either. **Owner decision needed before P12.**
 
-**Q-041 🟡 (P4 verification) The local storage emulator enforces no access control (recorded as D-038 required).**
+**Q-041 ✅ RESOLVED (owner, P4 prerequisites, 2026-09-26; D-048 item 7): P4 tests that the API never returns raw bucket or object URLs; the emulator's privacy is not treated as proof of production security; real private Cloud Storage with signed access is verified in P12/staging. The local storage emulator enforces no access control (recorded as D-038 required).**
 - `fake-gcs-server` serves every object to anyone, so P4's check "direct object URLs fail (emulator)" cannot be proven locally.
 - **Proposal:** in P4, test that the API never returns raw bucket URLs, only short-lived signed URLs; prove bucket privacy (public-access prevention, direct URLs refused) on real Cloud Storage in staging (P12).
 - **Owner decision needed:** accept that the P4 verification item is split this way.
@@ -310,9 +310,11 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 - Please add the reference screenshots to the project, e.g. `docs/reference/`, before UI implementation.
 - **Owner update:** the examples will go in `docs/reference/little_ui_example/` and cover about 3 tabs. They are small hints only and must not be copied wholesale; the STrading design is intended to be substantially different (see UI_SPEC.md, "Reference UI examples").
 
-**Q-024 🟡 (P4) Software, executables and archives.**
+**Q-024 ◐ PARTLY RESOLVED (owner, P4 prerequisites, 2026-09-26; D-048 item 3) Software, executables and archives.**
 - Are SOFTWARE products allowed in V1, given §73's warnings? Which formats (APK? ZIP?) are permitted?
 - A per-type allow-list is needed.
+- **Decided:** the versioned `uploads.rules` policy controls the allowed product and file types, the size limits, whether archives are allowed, and the archive depth, entry-count and compression-ratio limits. With no active policy, uploads fail closed.
+- **Still open:** the policy values themselves, and whether executable or installer formats (APK, EXE, JAR, scripts) may ever be sold. The P4 format registry (D-047, approved) contains no executable or installer formats, so they are rejected, including inside archives, until the owner decides. SOFTWARE stays a valid product type (§5): SOFTWARE drafts may exist, but cannot become submit-ready unless the active policy allows a representation (owner clarification, 2026-09-26).
 
 **Q-023 🟢 Offline viewing.**
 - Confirm that V1 has **no** offline viewing (the §30 default).
@@ -322,6 +324,15 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 
 **Q-034 🟢 Watermarking.**
 - Visible or invisible (forensic) watermarks? For which product types? §45 says "where practical".
+- **Owner (2026-09-26, D-048):** deferred. P4 previews are generated without a watermark.
+
+**Q-043 🟡 (P5/P6) Platform licence-type codes and their meaning (found while recording D-048).**
+- D-048 decided that licence types are versioned, platform-controlled codes, and that an external licence's name is evidence only. P4 invents no legal licence categories.
+- **Owner or legal decision needed before listings and licences (P5/P6):** the code list (for example personal or commercial use), what each code permits (§6 permitted actions, resale, transfer, derivatives), and the terms version each code refers to.
+
+**Q-044 🟢 (P5/P11) How much of a product a preview may show (found while proposing D-047).**
+- D-047 (approved) provides previews in P4 only for images (a reduced copy) and videos (one poster frame).
+- **Owner decision needed:** may PDFs, eBooks, audio, courses or templates have previews (for example the first page, or a 30-second clip), and how much may they show?
 
 ---
 

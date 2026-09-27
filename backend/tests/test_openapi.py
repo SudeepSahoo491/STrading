@@ -31,7 +31,23 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/auth/step-up",
         "/v1/me",
         "/v1/consents",
+        # P4: products, uploads and rights (D-047 item 1). /report is P8 (D-048).
+        "/v1/products",
+        "/v1/uploads",
+        "/v1/me/products",
+        "/v1/rights-declarations/current",
+        "/v1/products/{product_id}",
+        "/v1/products/{product_id}/versions",
+        "/v1/products/{product_id}/rights-declaration",
+        "/v1/products/{product_id}/rights-evidence",
+        "/v1/products/{product_id}/submit",
+        "/v1/products/{product_id}/rights",
+        "/v1/products/{product_id}/provenance",
+        "/v1/products/{product_id}/fingerprints",
     }
+    assert "/v1/products/{product_id}/report" not in schema["paths"]
+    # Discovery (GET /v1/products) arrives in P5; P4 only creates.
+    assert set(schema["paths"]["/v1/products"]) == {"post"}
     assert "HTTPBearer" in schema["components"]["securitySchemes"]
     components = schema["components"]["schemas"]
     assert {"ErrorEnvelope", "ErrorBody", "ErrorDetail"} <= set(components)

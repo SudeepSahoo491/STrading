@@ -25,6 +25,7 @@ LOCAL_USERS: Final = {
     "strading_api": roles.APP,
     "strading_admin_api": roles.ADMIN,
     "strading_reporting": roles.READONLY,
+    "strading_media_worker": roles.MEDIA,  # P4 media-processor (D-034)
 }
 ALLOWED_ENVIRONMENTS: Final = frozenset({"local", "test"})
 _ROLE_NAME = re.compile(r"^strading_[a-z_]{2,40}$")

@@ -14,7 +14,8 @@ from tests.integration.db_helpers import database, execute
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
-SEED_ROWS = 3
+# Seeded by migrations: two flags and the capacity model (0004), the declaration policy (0006).
+SEED_ROWS = 4
 
 
 async def _verify(url: str) -> tuple[bool, int, int | None, str | None]:

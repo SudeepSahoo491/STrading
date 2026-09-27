@@ -36,6 +36,8 @@ _KEY_VALUE = re.compile(
     r"(?i)\b(pass(?:word|wd)?|pwd|secret|token|access[_-]?token|refresh[_-]?token|otp|"
     r"api[_-]?key|authorization|pin|cvv)(\"?\s*[=:]\s*\"?)([^\s\"&,;]+)"
 )
+# Signed storage URLs (P4): the signature and credential scope never reach a log line.
+_SIGNED_URL_PARAM = re.compile(r"(?i)\b(X-Goog-(?:Signature|Credential))=([^&\s\"]+)")
 _OTP_PHRASE = re.compile(r"(?i)\b(otp|pin|code)\b([^\d\n]{1,12}?)(\d{4,8})\b")
 _URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^:/\s@]+:)([^@\s/]+)(@)")
 _EMAIL_OR_VPA = re.compile(r"(?<![\w.+-])([A-Za-z0-9])[\w.+-]*@(?=[A-Za-z])")
@@ -57,6 +59,7 @@ def mask_text(text: str) -> str:
     text = _JWT.sub(REDACTED, text)
     text = _URL_CREDENTIALS.sub(lambda m: f"{m.group(1)}{REDACTED}{m.group(3)}", text)
     text = _KEY_VALUE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", text)
+    text = _SIGNED_URL_PARAM.sub(lambda m: f"{m.group(1)}={REDACTED}", text)
     text = _OTP_PHRASE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", text)
     text = _EMAIL_OR_VPA.sub(lambda m: f"{m.group(1)}***@", text)
     text = _PHONE_IN.sub(lambda m: mask_digits(m.group(0)), text)
