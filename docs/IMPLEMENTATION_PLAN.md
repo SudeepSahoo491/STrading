@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phases 0 to 4 are complete and merged into `develop` (at `bbfa94f`; P4 via PR #2). P5 is implemented on `feature/p5-listings-capacity` and awaits owner review (see "P5 status"). P6 needs the owner's explicit go-ahead.**
+**Current status: Phases 0 to 5 are complete and merged into `develop` (P4 via PR #2; P5 via PR #3, merge commit `a56a3b0`). P6 has not started and needs the owner's explicit go-ahead.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -313,7 +313,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - The staff approval use case refuses consumers and staff without the moderation role; no new endpoint exists for it.
 - P5 code creates no licence and no capacity lot (tests seed them through the test harness).
 
-### P5 status (2026-09-27): implemented on `feature/p5-listings-capacity`; awaiting owner review
+### P5 status (2026-09-27): COMPLETE and merged into `develop` (PR #3, commits `f9df0e7` and `f0aa3b0`, merge commit `a56a3b0`; CI green on the PR and on the merge commit)
 - **Built:**
   - migration `0007_listings_and_capacity`: the licence read model (3 tables), listings with status events and control results, the append-only capacity ledger (lots, reservations and their closures, consumptions, adjustments) with the derived `resale_capacity_lot_balances` view, two guard triggers, the control functions, column grants and the three seeded policies;
   - `strading.listings` (policies, capacity, controls, service, lifecycle, staff, views) and `strading.auth.staff`;
