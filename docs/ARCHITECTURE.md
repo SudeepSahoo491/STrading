@@ -160,15 +160,27 @@ POST /v1/products (draft) → POST /v1/uploads (signed PUT URL to quarantine)
 → POST /v1/products/{id}/versions {upload_id} (claims the upload; outbox upload.received)
 → media-processor: validate type/size → SHA-256 → ClamAV → fingerprints → preview → approved bucket
 → POST /v1/products/{id}/rights-declaration (+ /rights-evidence for LICENSED_RESALE)
-→ POST /v1/listings (price) ; POST /v1/listings/{id}/resale-preview returns max allowed price
-→ rights gate + capacity check (+ reservation, D-015) + fraud checks
-→ POST /v1/products/{id}/submit → moderation queue → approve → POST /v1/listings/{id}/publish
+→ POST /v1/products/{id}/submit → moderation queue → staff approval
+    (P5: a service-layer use case with internal staff authorization, no endpoint; P10: admin API; D-049 item 5)
+→ POST /v1/listings/resale-preview while the price is typed returns the effective maximum
+    ("You can currently list this product up to ₹X"); POST /v1/listings creates the DRAFT; the maximum is
+    = min(policy maximum ₹10,000, available capacity); minimum ₹101 (D-049 item 12)
+→ rights gate: ORIGINAL needs moderation eligibility; RESALE needs the 7-condition check on the seller's
+    licence and no second content moderation (D-049 item 6); implemented controls record real results,
+    P8 controls record PENDING_CONTROL (never "passed", D-049 item 9)
+→ POST /v1/listings/{id}/publish: one transaction re-checks the gates and reserves capacity (D-015)
+    → PENDING_CONTROLS while any P8 control is pending (not discoverable, D-051 item 3), or PUBLISHED
+      once P8 records every control as passed (record_control_result)
+→ GET /v1/listings (discovery): available listings only; price band filter; newest / price_asc /
+    price_desc; server-side (D-052)
 ```
+State machine and reservation rules: DATABASE_MODEL §5. There is no payment-destination step in P5 (D-049 item 8).
 
 ### 4.3 Purchase with manual payment (§14–§18, §56, §63)
 ```
 POST /v1/orders (Idempotency-Key)
-  txn: lock listing (partial unique index), check buyer eligibility, self-trade signals,
+  txn: lock listing (the P5 one-copy lock PUBLISHED → LOCKED, exactly one buyer wins,
+       plus the partial unique index), check buyer eligibility, self-trade signals,
        snapshot reward config + policy versions, choose & freeze one approved seller
        payment destination → manual_payment_instructions (amount + order_id), status ORDER_LOCKED
        → AWAITING_EVIDENCE, schedule lock-expiry task, outbox(order.created)
@@ -183,8 +195,9 @@ POST /v1/orders/{id}/seller-payment-evidence (UTR + screenshot/confirmation)
 Authorized reviewer approves in admin-api (step-up). Roles are FINANCE/ADMIN; whether SUPPORT_AGENT may also verify is Q-038.
 A future authorized reconciliation adapter may also produce VERIFIED →
   FINALIZATION TXN (§56): lock order, re-check states, mark VERIFIED→COMPLETED,
-  evidence record, licence (or transfer), owned_item, reward entry, capacity lot,
-  seller capacity consumption (resale), referral commission (PENDING), seller entitlement,
+  evidence record, licence (or transfer), owned_item, reward entry,
+  capacity lot (only under the eligibility contract, D-049 item 13), listing LOCKED → SOLD,
+  seller capacity consumption (reservation CONSUMED), referral commission (PENDING), seller entitlement,
   behaviour +0.1 events (per Q-007), audit, outbox(order.completed, licence.issued, ...)
 Workers: notifications (inbox + push per D-026), certificate generation
 ```
@@ -212,7 +225,7 @@ POST /v1/owned-items/{id}/sync-access → revocation propagates; app purges/lock
 ```
 
 ### 4.6 Resale (§6, §76, §77)
-The rights and resale check (§6, 7 conditions) → capacity reservation → listing. When the resale is sold, the finalization transaction **transfers** the licence: the old licence is marked TRANSFERRED, a new licence row is created and a `licence_transfer_events` row is written. It also consumes the seller's capacity, records seller proceeds, gives the buyer a reward and capacity lot, and records the referrer's commission if the buyer was referred.
+The rights and resale check (§6, 7 conditions) → capacity reservation → listing. When the resale is sold, the finalization transaction **transfers** the licence: the old licence is marked TRANSFERRED, a new licence row is created and a `licence_transfer_events` row is written. It also consumes the seller's capacity, records seller proceeds, gives the buyer a reward, creates the buyer's capacity lot **only if** the purchase meets the eligibility contract (COMPLETED + active licence + resale permission + no disqualifying restriction, D-049 item 13), and records the referrer's commission if the buyer was referred. If the buyer's order is cancelled instead, only the buyer's hold is released: the listing returns to `PUBLISHED`, the seller's reservation stays, and buyers see it again only while it is still eligible (D-049 item 2, D-052). The licence tables are built in P5 as the RESALE gate's read model; P6 writes the rows (D-049 item 7).
 
 ---
 

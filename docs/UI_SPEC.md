@@ -60,21 +60,22 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 - **Sections:** tabs or segments.
   - **Bought:** product, purchase price, date, licence, resale eligibility badge.
   - **Sold:** product, sale price, date, settlement status (VERIFIED / FROZEN / COMPLETED / REVERSED…).
-  - **Listed for Sale:** product, asking price, status (Pending moderation / Published / Order locked / Sold / Frozen), remaining listing limit if applicable.
+  - **Listed for Sale:** product, asking price, status (Draft / Awaiting checks / Published / Order locked / Sold / Cancelled / Frozen; the listing states of D-049), remaining listing limit if applicable.
 - Pooled capacity is **never** shown as a balance here (§24).
 - Message-box events: every app update, buy completed, sale completed, the seller's "+₹5 reward" after successful UTR verification (§24, Q-003).
 - **States:** EMPTY ("No purchases yet — explore BUY"), ERROR with retry.
 
-## 5. BUY (§8, §25, §26, §42, D-016)
-- **Top:** three **price-band chips**, visually separated (values from remote config, C-002). *Interpretation, pending C-002:* a band must be chosen to browse ("anyone can search only with these 3 price ranges").
-- **Search bar** "Search photos, videos, courses...": shown **only if** the owner keeps free-text search (C-006). Otherwise hidden.
-- **Filters:** category, licence type, resale permitted, and rating/newest/popular if kept under C-006.
-- **Feed:** randomized on each pull-to-refresh (§42). Infinite scroll uses the server seed.
+## 5. BUY (§8, §25, §26, §42; owner decision D-049 item 3, which supersedes D-016)
+- **Top:** three **price-band chips**, visually separated: **₹100–₹500**, **₹500–₹1,999**, **₹2,000–₹10,000** (exactly the PDF §8 bands, served by the backend; D-049 item 11). Choosing a chip sends the band to `GET /v1/listings`; the app never filters locally. The bands are discovery filters, not listing limits.
+- **Sort:** newest first by default; price low → high, or high → low; applied by the server, with or without a band (D-049 item 3, D-052).
+- **No search bar** in P5: free-text search is not part of P5 unless the owner approves it later (D-049 item 3; §42: people can't type product names or usernames).
+- **Filters:** only the price bands in P5. Category, licence type, rating, popular and resale permitted wait for an owner decision (D-052).
+- **Refresh:** pull-to-refresh re-queries the server, and the list shows current availability: a listing another buyer has locked disappears. Infinite scroll uses the server cursor.
 - **Product card:** preview (watermarked), title, product type, price, purchase reward `₹___ (6.2% + ₹5)`, licence indicator (e.g. "Transferable"), **BUY** button. **No seller username or display name** (§42).
 - **Product detail (§26):**
   - preview, title, product type, description, file info (type, size, pages/duration)
   - price, licence type, resale rights, purchase reward + the **mandatory disclaimer**
-  - creator information (limited, non-identifying; C-006)
+  - no creator information in P5 (D-052); never the seller's username or display name (§42)
   - reviews, licence details, product version info
   - buttons **BUY NOW** and **REPORT**
 - **Report sheet (§11, §33):** category (unusually high price, misleading, poor quality, stolen, copyright infringement, unauthorized resale, fake ownership, piracy, prohibited/illegal content, duplicate, fraud, other), reason text, optional attachments. Confirmation: "Report received — we'll review it." The status later appears in Message box › Reports.
@@ -120,11 +121,13 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 
    Plus the verbatim ORIGINAL declaration text (§6).
 6. **Licence / resale rights:** for LICENSED_RESALE, the original rights holder, source licence ID, licence type, resale permission, transferability, expiry and evidence upload. Plus a warning list of *not sufficient* sources (YouTube, Google Images, Telegram, personal-use licences, pirated content…) (§6).
-7. **Price:** as the user types, a debounced call to `resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76).
-8. **Manual payment destination:** choose from approved destinations (up to 5), or add one (step-up OTP). Status chips: Pending approval / Approved / Unavailable. The screen explains that the buyer sees only the destination chosen for their order.
+7. **Price:** as the user types, a debounced call to `POST /v1/listings/resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. X is the server's effective maximum: the lower of ₹10,000 and the account's available listing limit, for ORIGINAL and RESALE alike (D-049 items 1 and 12). Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76). Below ₹101: "The minimum price is ₹101" (`PRICE_BELOW_MINIMUM`).
+8. **Manual payment destination:** choose from approved destinations (up to 5), or add one (step-up OTP). Status chips: Pending approval / Approved / Unavailable. The screen explains that the buyer sees only the destination chosen for their order. **Built in P6, not P5** (D-049 item 8).
 9. **Preview listing:** as buyers will see it.
-10. **Submit for moderation:** "Submitted — you'll be notified when approved" (message box).
-11. **Publish:** after approval. It can fail with an explanation if eligibility changed (behaviour restriction, frozen product, fraud hold).
+10. **Submit for moderation:** "Submitted — you'll be notified when approved" (message box). Needed for a new ORIGINAL product. A RESALE of an already-authorized product skips this step (D-049 item 6).
+11. **Publish:** after approval. It can fail with an explanation if eligibility changed (behaviour restriction, frozen product, fraud hold). While checks that arrive in P8 are pending, the listing shows "Awaiting checks" (`PENDING_CONTROLS`) and buyers cannot see it (D-051 item 3).
+
+**Editing a resale listing:** the title, description and display fields can change without new moderation; the underlying file or content never changes through an edit (D-049 item 6).
 
 **Resale entry point:** from Home › Bought or Owned Things, "Sell this item" appears only when the backend reports `resale_eligible = true`. Otherwise the reason is shown ("Your licence does not permit resale").
 

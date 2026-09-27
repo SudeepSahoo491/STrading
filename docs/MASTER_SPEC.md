@@ -207,14 +207,14 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
 ## 9. Listings (§7, §8, §13, §28, §76)
 
 - Every listing has `listing_type` = **ORIGINAL** or **RESALE**.
-- **ORIGINAL.** The creator/rights-holder sets price, licence and product info. The PDF note says *"the price value can be set according to his previous product buys"*. ⚠ CONFLICT C-011: does capacity cap ORIGINAL listings?
+- **ORIGINAL.** The creator/rights-holder sets price, licence and product info. The PDF note says *"the price value can be set according to his previous product buys"*. ⚠ CONFLICT C-011: does capacity cap ORIGINAL listings? → **Resolved by the owner (D-049 item 1, D-051): yes, both listing types use the pooled capacity ceiling; zero eligible capacity means no sellable listing.**
 - **RESALE.** The backend verifies a valid owned licence, that resale is allowed, that the licence is not revoked, that the product is not frozen, that the account is not suspended, and that capacity rules are satisfied.
 - **Price rules (§8).** The seller chooses the price within platform rules. **Do not hard-code category caps** such as "photos < ₹500". Use:
   - a configured minimum price
   - a configured maximum listing price where applicable
   - category-specific rules if needed
   - fraud/anomaly detection, customer reports and admin review
-- **Buy-screen price filters are discovery filters, not listing limits.** §8 lists ₹100–₹500, ₹500–₹1,999 and ₹2,000–₹10,000. §25 lists ₹2,000–₹30,000 (⚠ CONFLICT C-002). The ranges must be remotely configurable (§39).
+- **Buy-screen price filters are discovery filters, not listing limits.** §8 lists ₹100–₹500, ₹500–₹1,999 and ₹2,000–₹10,000. §25 lists ₹2,000–₹30,000 (⚠ CONFLICT C-002 → **the owner kept the §8 bands exactly, top band ₹10,000; D-049 item 11**). The ranges must be remotely configurable (§39). **Hard listing limits (owner, D-049 item 12): ₹101 minimum, ₹10,000 maximum.**
 - **Sell flow (§13, §28):**
   1. choose product type/category
   2. product name
@@ -482,13 +482,13 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - Filters: category, price range, licence type, rating, newest, popular, resale permitted.
   - **The three price-range filters are separated at the top.** "Anyone can search only with these 3 price ranges."
   - Card: preview, title, creator, price, purchase reward `₹___ (6.2%+5)`, licence indicator, Buy button (e.g. "Premium Course ₹5,000, Purchase Reward ₹305 / configured reward, Licence: Transferable, [BUY]").
-  - §42 adds: **no seller username or display name on the listing page; products appear randomly after each refresh; people can't type product names or usernames.** ⚠ CONFLICT C-006 with search/creator display.
+  - §42 adds: **no seller username or display name on the listing page; products appear randomly after each refresh; people can't type product names or usernames.** ⚠ CONFLICT C-006 with search/creator display → **resolved by the owner (D-049 item 3): a listing discovery endpoint with the price bands and price sorting instead of the random order; no free-text search in P5; no seller name on cards; no creator information on the detail page in P5** (D-052).
 - **Search/discovery (§27):**
   - V1 uses PostgreSQL `tsvector` + `pg_trgm`, with indexes on category, price, status, licence and created_at.
   - Search fields: title, description, category, tags. **Never search unpublished, rejected or frozen content.**
   - Ranking order: (1) relevance, (2) product status, (3) quality/review signals, (4) freshness, (5) configurable marketplace ranking.
   - **Never manipulate ranking to promise users profit.**
-  - How this interacts with §42's random feed is C-006.
+  - How this interacts with §42's random feed was C-006; the owner kept the technology but left free-text search out of P5 (D-049 item 3, D-020).
 - **PRODUCT DETAIL:**
   - Shows preview, title, creator, type, description, file info, price, licence type, resale rights, purchase reward, creator info, reviews, licence details and version info.
   - Buttons: BUY NOW, REPORT.
@@ -703,7 +703,7 @@ The full model is in [SECURITY_MODEL.md](SECURITY_MODEL.md).
 
 - **Never keep a single mutable `users.balance`,** and never write `balance = balance + 125`. **Immutable ledgers are the source of truth.** Balances are derived, or kept as ledger-backed materialized views/caches.
 - **Reward ledger (§53):** id, user_id, source_type, source_id, entry_type, amount_minor, currency, description, status, created_at, reversal_of. **Reward unit semantics must be explicit.** Owner decision: **1 reward point = ₹1**, stored exactly in paise and shown with two decimals (DECISIONS D-040), with the conversion kept in configuration.
-- **Money (§55).** Integer minor units (paise; BIGINT, or NUMERIC where business rules need decimals). **No floating point.** Paise are never shown in the UI. Reward rounding must be explicit, e.g. round-half-up to the nearest paise/credit unit, and documented (D-007).
+- **Money (§55).** Integer minor units (paise; BIGINT, or NUMERIC where business rules need decimals). **No floating point.** Paise are never shown in the UI. Reward rounding must be explicit, e.g. round-half-up to the nearest paise/credit unit, and documented (D-007). → **The owner chose round down to the paisa for every rate calculation (D-053): ₹2,129 × 6.2% + ₹5 = ₹136.99.**
 - **Transactions (§56).** Payment finalization happens in one DB transaction (see §13.4 of this file).
 - **Idempotency (§57).** Required on at least:
   - `POST /orders`, `/orders/{id}/buyer-payment-evidence`, `/orders/{id}/seller-payment-evidence`

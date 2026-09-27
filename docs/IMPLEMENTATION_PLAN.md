@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phases 0 to 3 are complete and merged into `develop` (at `6c8ac82`). Phase 4 is implemented and verified on `feature/p4-products-uploads-provenance` and awaits owner review (see "P4 status"). P5 has not started and needs the owner's explicit go-ahead.**
+**Current status: Phases 0 to 4 are complete and merged into `develop` (at `bbfa94f`; P4 via PR #2). P5 is implemented on `feature/p5-listings-capacity` and awaits owner review (see "P5 status"). P6 needs the owner's explicit go-ahead.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -59,7 +59,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - `ops.idempotency_keys` + middleware/dependency (§57): key + request fingerprint + stored response; conflicting reuse returns 422.
 - `ops.outbox_events` + dispatcher skeleton (D-033).
 - `core.policy_versions`, `core.remote_configs`, `core.feature_flags` with audit-on-change (§39, §89, D-032). Seed flags: `FEATURE_FLAG_POOLED_RESALE_CAPACITY=false`, `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER=false`, `resale_capacity.model=ITEM_BOUND`.
-- A money library: paise integers, basis-point rates, round-half-up, formatting. Property-based tests (Hypothesis).
+- A money library: paise integers, basis-point rates, round-half-up, formatting. Property-based tests (Hypothesis). *(Rate rounding changed to round down to the paisa in P5, D-053.)*
 - A generic append-only ledger base (entry, reversal) and the derived-balance view pattern.
 - Public ID generator (D-023).
 
@@ -232,7 +232,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-### P4 status (2026-09-26): implemented on `feature/p4-products-uploads-provenance`; awaiting owner review
+### P4 status (2026-09-27): complete and merged into `develop` (PR #2, commit `14dae2b`, merge commit `bbfa94f`; CI green)
 - **Built:**
   - migration `0006_products_and_rights`: 12 tables, the `strading_media` role, guard triggers, the `ops.media_events` view and the seeded rights-declaration policy V1;
   - `strading.products` (policies, use cases, views);
@@ -253,20 +253,76 @@ Implementation starts only when the owner gives the explicit command **`START IM
 ---
 
 ## Phase 5 — Listings, pricing, discovery and resale capacity
-**Goal:** the rights gate, price rules, both capacity models and discovery.
-**Prerequisites:** P4. 🔴 **C-011** (capacity on ORIGINAL listings?), **Q-016** (single-unit vs multi-copy listings), **C-006** (discovery model), **C-012**/D-015 (reservation lifecycle), **C-001** (examples vs formula). 🟡 C-002 (price bands), Q-018 (min/max price).
+**Goal:** the rights gate, price rules, both capacity models, the one-copy listing lifecycle and discovery.
+**Prerequisites:** P4 ✅ (merged).
+- ✅ Decided by the owner on 2026-09-27 (**D-049**):
+  - C-011: ORIGINAL and RESALE listings both use the capacity ceiling;
+  - Q-016: one copy per listing, locked atomically on Buy;
+  - C-006: a listing discovery endpoint with the PDF price bands and server-side price sorting (supersedes D-016);
+  - C-012: D-015's reserve → consume → release lifecycle, plus the buyer lock;
+  - a service-layer staff approval use case, with no admin API before P10;
+  - per-listing moderation (ORIGINAL needs moderation eligibility; RESALE of an authorized product does not);
+  - the licence tables move into P5; licence instances and capacity lots are created only in P6;
+  - payment destinations stay in P6;
+  - P8 controls are recorded as `PENDING_CONTROL`, never as passed;
+  - C-002: the bands ₹100–₹500, ₹500–₹1,999, ₹2,000–₹10,000 (discovery only);
+  - Q-018: listing price ₹101 minimum, ₹10,000 maximum;
+  - the capacity-lot eligibility contract.
+  - ✅ C-001 was resolved in P2 (D-040): tests use formula values.
+- ✅ Decided by the owner with the P5 go-ahead on 2026-09-27 (**D-051**):
+  - Q-043: only `PERSONAL_NO_RESALE` and `PERSONAL_RESALE` in V1 (D-050 approved in part);
+  - Q-045: POOLED is the intended V1 model, for ORIGINAL and RESALE listings; zero capacity means no sellable listing; the §12 legal gate stays;
+  - Q-046: a pending required control is fail closed: not published, not discoverable.
+- ✅ Resolved from the PDF and the owner's rules while building P5 (**D-052**): Q-047 (the buyer hold across P5/P6) and Q-048 (discovery and edit details).
+- 🟡 Still open, not blocking: Q-049 (may accepted `LICENSED_RESALE` provenance be listed as ORIGINAL? P5 implements the stricter owner rule A); the rest of Q-018 (the large-value-listing step-up threshold: P5 applies no step-up to listings and picks no value).
+- 🟡 Runtime only: Q-040 (the consent policy, so `can_sell`), the rest of Q-024 (SOFTWARE representations).
+
 **Scope**
-- `listings`, `resale_capacity_lots`, `resale_capacity_reservations`, `resale_capacity_consumptions`, `resale_capacity_adjustments`.
-- `POST /v1/listings`, `GET /v1/listings/my`, `GET /v1/listings/{id}`, `/publish`, `/cancel`, `/resale-preview` (returns the maximum allowed price), and the `PRICE_LIMIT_EXCEEDED` error (§76).
-- The 7-condition resale permission check (§6) and the rights gate (§28).
-- ITEM_BOUND and POOLED models behind configuration, with deterministic FIFO (§12).
-- Discovery feed per D-016 (or search per §27 if the owner chooses): exclude unpublished, rejected and frozen listings; price bands from remote config.
+- Tables:
+  - `listings` (one copy each), `listing_status_events`, `listing_control_results`;
+  - `resale_capacity_lots`, `resale_capacity_reservations` (+ events), `resale_capacity_consumptions`, `resale_capacity_adjustments`;
+  - moved in from P6 (D-049 item 7): `licenses`, `license_status_events`, `licence_transfer_events`. They are the read model for the RESALE gate; **P5 writes no licence rows**.
+- Versioned policies, seeded with owner-approved values and failing closed: `listing.price_rules` V1 (₹101 minimum, ₹10,000 maximum), `discovery.price_bands` V1 (exactly the three PDF bands) and `licence.types` V1 (the two `PERSONAL_*` codes, D-051).
+- Endpoints:
+  - `POST /v1/listings`, `GET /v1/listings/my`, `GET /v1/listings/{id}`, `PATCH /v1/listings/{id}` (display metadata; the price only in `DRAFT`), `POST /v1/listings/{id}/publish`, `POST /v1/listings/{id}/cancel`, `POST /v1/listings/resale-preview` (the maximum allowed price, D-052), and the `PRICE_LIMIT_EXCEEDED` and `PRICE_BELOW_MINIMUM` errors (§76);
+  - discovery: `GET /v1/listings` with a `price_band` filter and `price_asc`/`price_desc` sorting, server-side (D-052).
+- The listing state machine of DATABASE_MODEL §5: publishing reserves capacity; the listing-side atomic hold, release and sold transitions for Buy, with race tests at the service layer (P6's order creation calls the hold, D-052).
+- The 7-condition resale permission check (§6) and the rights gate (§28), using implemented controls; P8 controls recorded as `PENDING_CONTROL` (D-049 item 9).
+- The effective maximum price = the lower of the policy maximum and the available capacity (D-049 item 12). Client-supplied maximums are ignored.
+- ITEM_BOUND and POOLED models behind configuration, with deterministic FIFO (§12). The capacity-lot eligibility rule (D-049 item 13), implemented and tested for P6 to apply.
+- A service-layer staff approval use case (product moderation and rights acceptance), with internal staff authorization and no endpoint (D-049 item 5).
+- **Not in P5:**
+  - multi-copy listings;
+  - free-text search;
+  - `POST /v1/orders` and payment instructions (P6);
+  - payment destinations (P6);
+  - licence issuance and capacity-lot creation (P6 finalization);
+  - admin moderation API and UI (P10);
+  - P8 behaviour, fraud and copyright engines.
 
 **Verification**
 - Worked examples from §12/§78 reproduced with formula-corrected values.
 - Concurrent listings cannot over-reserve capacity (race test).
+- Concurrent Buy locks on one listing: exactly one wins (race test); a cancelled order makes the listing available again; a sale makes it unavailable permanently.
 - The pooled model is inert when the flag is false. The item-bound model is enforced.
-- The client-supplied max price is ignored (a test sends a forged value).
+- The client-supplied max price is ignored (a test sends a forged value). ₹100 is rejected and ₹101 accepted; ₹10,000 is accepted and ₹10,000.01 rejected; above the available capacity is rejected with `max_allowed`.
+- Discovery returns only available listings, filters by band and sorts by price on the server, and reflects a lock or sale on the next refresh.
+- A RESALE metadata update can never change the product version, file or source licence.
+- A `PENDING_CONTROL` check is never treated as passed: the listing stays in `PENDING_CONTROLS`, is not discoverable and cannot be published by any role (D-051 item 3).
+- The capacity-lot eligibility rule accepts only COMPLETED + active licence + resale permission + no disqualifying restriction.
+- The staff approval use case refuses consumers and staff without the moderation role; no new endpoint exists for it.
+- P5 code creates no licence and no capacity lot (tests seed them through the test harness).
+
+### P5 status (2026-09-27): implemented on `feature/p5-listings-capacity`; awaiting owner review
+- **Built:**
+  - migration `0007_listings_and_capacity`: the licence read model (3 tables), listings with status events and control results, the append-only capacity ledger (lots, reservations and their closures, consumptions, adjustments) with the derived `resale_capacity_lot_balances` view, two guard triggers, the control functions, column grants and the three seeded policies;
+  - `strading.listings` (policies, capacity, controls, service, lifecycle, staff, views) and `strading.auth.staff`;
+  - the endpoints above; the P6 interfaces (hold, release, expiry, sale completion, lot issuance), the P8 interface (control results) and the P10 staff use cases (moderation decision, listing freeze), with no endpoints.
+  - Engineering details are in D-052.
+- **Verified by tests** (unit, PostgreSQL integration, concurrency and one P4 → P5 end-to-end test through the real media pipeline): every P5 verification item above, including the formula-based and the PDF-table worked examples, concurrent publications stopping exactly at capacity, exactly one of many concurrent buyers holding a listing, stale holds, cancel and expiry, the capacity-lot eligibility contract, the pooled flag gate, PENDING_CONTROL never published, and discovery excluding every unavailable listing. Full results are in the P5 report.
+- **Owner clarifications during P5:** rate results round down to the paisa (D-053); capacity deficits carry forward, admin credits are consumable, over-committed sales complete with the extra deducted automatically as a flagged deficit, and seller overpayments are deducted once per order through a P6 interface (D-054).
+- **Not in P5 (by decision):** orders and payment instructions, payment destinations, verification and finalization (P6); purchase-derived licences and capacity lots (P6); P8 behaviour, fraud and copyright engines; the admin API (P10); free-text search; multi-copy listings.
+- **Still open for the owner:** Q-049; the rest of Q-018 (the large-value-listing step-up threshold); Q-040 (runtime); the rest of Q-024; D-004, Q-039, Q-042, Q-044.
 
 ---
 
@@ -274,7 +330,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 **Goal:** the core money path, done exactly as the PDF requires.
 **Prerequisites:** P5. 🔴 **C-009**/D-006 (state machine), **Q-005** (timers/deadlines), **Q-017** (platform fee), **Q-029** (V1 verification = manual), **Q-012** (destination approval), **Q-003** (seller ₹5 trigger), **C-004**/D-030 (override permissions), **C-015**/D-036 (settlement record timing), **Q-036** (verification when the seller never submits evidence), **Q-038** (which staff roles may verify payments). 🟢 Q-001 is noted but does not block the backend.
 **Scope**
-- `payout_destinations` (up to 5 per seller, encrypted bank data), `manual_payment_instructions` (frozen snapshot per order), `orders`, `order_status_history`, `order_cancellations`, `payment_evidence_submissions`, `evidence_files`, `transaction_verification_records`, `payment_verification_events`, `payment_review_cases`, `reward_configs`, `reward_overrides`, `reward_ledger`, `seller_entitlements` (+ events), `licenses`, `licence_transfer_events`, `owned_items`.
+- `payout_destinations` (up to 5 per seller, encrypted bank data), `manual_payment_instructions` (frozen snapshot per order), `orders`, `order_status_history`, `order_cancellations`, `payment_evidence_submissions`, `evidence_files`, `transaction_verification_records`, `payment_verification_events`, `payment_review_cases`, `reward_configs`, `reward_overrides`, `reward_ledger`, `seller_entitlements` (+ events), `owned_items`. The `licenses` and `licence_transfer_events` tables are built in P5 (D-049 item 7); **P6 creates the purchase-derived licence instances and transfers** in finalization, and creates capacity lots only under the D-049 item 13 eligibility contract. P6 also wires `POST /v1/orders` to the P5 listing hold (D-052), adds payment destinations to listings (D-049 item 8), and calls `deduct_seller_overpayment` whenever verification establishes that the seller received more than the order amount (D-054).
 - `POST /v1/orders` (lock, snapshots, idempotent), `GET /v1/orders`, `GET /v1/orders/{id}`, buyer/seller evidence endpoints, `GET /verification-status`, `/verification/request`, `/cancel` (the 4-per-hour rule), `/v1/transaction-verification/{order_id}` run/get, `/v1/payment-review-cases/{id}/additional-evidence`.
 - `TransactionVerificationService` + `ManualReviewAdapter` (D-017), UTR uniqueness and evidence-reuse signals (D-018).
 - **The finalization transaction (§56).** It is called only by (a) an authorized staff approval use case, exposed in P10 and tested here via the service layer, or (b) a future authorized reconciliation adapter returning VERIFIED. There is none in V1.

@@ -25,7 +25,11 @@ Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENT
 - **Why it matters:** reward and capacity tests need exact expected values.
 - **Proposal (D-007):** treat the formula as authoritative and the mismatched examples as typos. Tests will use formula-derived values. **The owner must confirm.**
 
-### C-002 🟡 Price filter ranges and search restriction (blocks P5 discovery)
+### C-002 ◐ MOSTLY RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 items 3, 11 and 12) Price filter ranges and search restriction
+- **Owner:** the bands are exactly ₹100–₹500, ₹500–₹1,999 and ₹2,000–₹10,000 (§8). The top band is not ₹30,000. They are discovery filters, not hard listing limits. Without a price filter, results can be sorted by price, ascending or descending. The hard listing limits are ₹101 minimum and ₹10,000 maximum (Q-018).
+- **Resolved (Q-048, D-052):** the bands apply exactly as written, inclusive at both ends, so a ₹500 listing appears under both of the first two filters; prices are in paise, so ₹1,999.01–₹1,999.99 falls in no band but appears in unfiltered results.
+
+The original conflict:
 - §8: ₹100–₹500, ₹500–₹1,999, **₹2,000–₹10,000**. §25: ₹100–₹500, ₹500–₹1,999, **₹2,000–₹30,000**.
 - The bands overlap at ₹500. They leave out prices below ₹100 and above the top band.
 - §8 calls these "discovery filters, not hard maximum listing limits". §25 says "anyone can search **only** with these 3 price ranges".
@@ -57,7 +61,11 @@ Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENT
 - §32: "Every admin response is recorded. And, that record also can be changed by the admin." §67: records are append-only and corrections create new events.
 - **Proposal (D-010):** an edit creates a new revision. The original is kept, is visible to admins, and is audited. The user sees the latest version marked "edited". **The owner must confirm.**
 
-### C-006 🔴 Discovery: anonymous random feed vs search and creator display (blocks P5 discovery and P11 Buy UI)
+### C-006 ✅ RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 item 3, supersedes D-016) Discovery: anonymous random feed vs search and creator display
+- **Owner:** a listing discovery endpoint, not the random feed. The PDF price-filter bands, server-side ascending or descending price sorting, and a refresh that shows current availability. Unavailable, unpublished, frozen and rejected listings are excluded. No free-text search in P5; D-020's technology decision is kept for later.
+- The §42 owner note still applies: no seller username or display name on listing cards. **Resolved (Q-048, D-052):** the detail page shows no seller identity and no creator information in P5; the other §25 filters wait for an owner decision.
+
+The original conflict:
 - §42: "In the item listing page there will not be the seller's user name and display name. The products will come randomly automatically after each refresh. **People can't manually type product name or user name.**"
 - Against that:
   - §25 has a search bar ("Search photos, videos, courses...") and filters for rating, newest and popular.
@@ -103,13 +111,21 @@ Each item states the phase it **blocks** (see [IMPLEMENTATION_PLAN.md](IMPLEMENT
 - §32: the user gets an in-app **and push** notification. §80: support reply appears "only in the app's side corner message box".
 - **Proposal (D-026):** follow §80, the more specific and later section, so support replies go to the in-app inbox only. This is pending confirmation.
 
-### C-011 🔴 Does resale capacity cap ORIGINAL listings? (blocks P5)
+### C-011 ✅ RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 item 1) Does resale capacity cap ORIGINAL listings?
+- **Owner:** yes. ORIGINAL and RESALE listings both use the backend-authoritative capacity ceiling. The effective maximum is the lower of the configured maximum (₹10,000) and the user's available capacity (D-049 item 12). The pooled-capacity legal gate stays; ITEM_BOUND stays the safer production model.
+- **Follow-up resolved (Q-045, D-051):** POOLED is the intended model; zero eligible capacity means no sellable listing; while the configured model is ITEM_BOUND (legal gate closed), ORIGINAL listings fail closed.
+
+The original conflict:
 - §7 ORIGINAL listing: "price (**But again the price value can be set according to his previous product buys**)". This suggests capacity limits original listings too.
 - §8: "The seller can set their desired price subject to platform rules" (configured min/max, category rules).
 - §12 and §76 describe capacity only for **resale**.
 - **Question:** is an original creator's listing price capped by their purchase-derived capacity? If yes, a new creator with no purchases could never list.
 
-### C-012 🟡 When is resale capacity consumed? (blocks P5)
+### C-012 ✅ RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 item 4, D-015 kept) When is resale capacity consumed?
+- **Owner:** the seller's publication reserves the capacity; a buyer's Buy atomically locks the one-copy listing; a verified sale consumes the reservation; a cancellation makes the listing available again. Exactly one concurrent buyer wins. All history is kept.
+- **Follow-up resolved (Q-047, D-052):** a cancelled order releases only the buyer's hold; the seller's reservation stays; P5 builds the hold interface and P6 calls it.
+
+The original conflict:
 - §12: "If the user **lists/sells** one eligible product for ₹800: remaining capacity ₹2,072". §12 also says "When user makes a resale … backend consumes". §77: consume on sale.
 - **Proposal (D-015):** **reserve** capacity when the listing is published, **consume** it on a verified sale, **release** it if the listing is cancelled or expires. The sum of active listings can then never exceed capacity.
 
@@ -201,7 +217,10 @@ These docs do not reach legal conclusions. They only flag that §12 and §22 req
 - Is the trigger **2 or 3** buyer cancellations citing the destination, and within what time window?
 - Does it pause the destination automatically, or queue it for admin review?
 
-**Q-016 🔴 (P5) Listing quantity.**
+**Q-016 ✅ RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 item 2) Listing quantity.**
+- **Owner:** every listing is one copy. Buy makes it unavailable to other buyers at once; a successful transaction makes it unavailable permanently; a cancelled order releases it. A seller may create another listing for the same or another eligible product. No multi-copy listings in P5.
+
+The original question:
 - Is a listing **single-unit**? That is the order-lock model: "order disappears from ordinary available-buy state", and the listing closes after sale.
 - Or can an ORIGINAL product be sold to **many buyers**, each receiving their own licence, like a normal digital store?
 - For RESALE the licence transfers, so single-unit is implied.
@@ -227,11 +246,11 @@ These docs do not reach legal conclusions. They only flag that §12 and §22 req
 - The docs currently allow FINANCE/ADMIN/SUPER_ADMIN, and SUPPORT_AGENT only to *request additional evidence*. Should support agents also verify?
 
 **Q-018 🟡 Configuration values the PDF leaves unset.**
-- minimum and maximum listing price
+- ~~minimum and maximum listing price~~ decided by the owner (D-049 item 12): minimum **₹101**, maximum **₹10,000**, backend-enforced from versioned policy configuration. The effective maximum for a listing is the lower of the configured maximum and the user's available capacity.
 - the cancellation-limit consequence: block cancellation only, or also a behaviour penalty?
 - the high-value adjustment threshold that needs second-admin approval
 - the commission PENDING → CONFIRMED delay ("sufficiently settled")
-- the "large-value listing" threshold that needs step-up authentication
+- the "large-value listing" threshold that needs step-up authentication (relevant to P5 listings; still open, and P5 must not pick a value)
 - ~~per-type upload size limits and allowed file types~~ now controlled by the versioned `uploads.rules` policy, which fails closed while unpublished (owner, D-048 item 3). **The values are still open:** the owner publishes them; no production defaults are invented.
 - evidence screenshot size and format limits (rights evidence: the `uploads.rules` policy, D-048; payment evidence: P6)
 - ~~access and refresh token lifetimes~~ set for consumers: access about 10 minutes (D-005), refresh 30 days from each successful rotation (D-042)
@@ -326,13 +345,44 @@ The docs use placeholders. Values must be supplied through versioned policy conf
 - Visible or invisible (forensic) watermarks? For which product types? §45 says "where practical".
 - **Owner (2026-09-26, D-048):** deferred. P4 previews are generated without a watermark.
 
-**Q-043 🟡 (P5/P6) Platform licence-type codes and their meaning (found while recording D-048).**
+**Q-043 ✅ RESOLVED (owner, P5 go-ahead, 2026-09-27; D-051): V1 has only `PERSONAL_NO_RESALE` and `PERSONAL_RESALE`, STrading platform licences with no copyright or external commercial rights; no commercial-use licence in V1 — Platform licence-type codes and their meaning (found while recording D-048).**
 - D-048 decided that licence types are versioned, platform-controlled codes, and that an external licence's name is evidence only. P4 invents no legal licence categories.
 - **Owner or legal decision needed before listings and licences (P5/P6):** the code list (for example personal or commercial use), what each code permits (§6 permitted actions, resale, transfer, derivatives), and the terms version each code refers to.
+- **Proposal: D-050, PROPOSED FOR OWNER REVIEW (2026-09-27).** A versioned `licence.types` registry (fail closed) with four V1 codes: `PERSONAL_NO_RESALE`, `PERSONAL_RESALE`, `COMMERCIAL_NO_RESALE`, `COMMERCIAL_RESALE`. Every derivative right is off, and every term is perpetual until revoked. It raises one tension for the owner and counsel: what commercial use means for content that can be viewed only inside the app (§0A).
 
 **Q-044 🟢 (P5/P11) How much of a product a preview may show (found while proposing D-047).**
 - D-047 (approved) provides previews in P4 only for images (a reduced copy) and videos (one poster frame).
 - **Owner decision needed:** may PDFs, eBooks, audio, courses or templates have previews (for example the first page, or a 30-second clip), and how much may they show?
+
+**Q-045 ✅ RESOLVED (owner, P5 go-ahead, 2026-09-27; D-051 item 2): POOLED is the intended V1 model and ORIGINAL and RESALE listings both use the pooled ceiling; zero eligible capacity means no sellable listing (no free ceiling); the §12 legal gate stays, so while the configured model is ITEM_BOUND, ORIGINAL listings fail closed — The capacity ceiling for ORIGINAL listings (found while recording D-049).**
+- D-049 item 1 puts ORIGINAL listings under the capacity ceiling. Two cases have no defined answer:
+  - **ITEM_BOUND (the production default).** Capacity is bound to the lot of a purchased item and used to resell that item (§12). An ORIGINAL product was created, not purchased, so it has no lot of its own. Which capacity bounds its listing: none, the user's lots under some rule, or something else?
+  - **A user with no eligible purchases** has no capacity in either model. Read literally, they can never list an ORIGINAL product, and a new marketplace would have no first sellers. Is that intended? If not, where does their ceiling come from (for example an admin capacity grant under §35/§37, or the configured maximum alone)?
+- **Blocks:** the ORIGINAL listing gate and `resale-preview`. The implementation must not pick an answer.
+
+**Q-046 ✅ RESOLVED (owner, P5 go-ahead, 2026-09-27; D-051 item 3): a listing with a pending required control is neither published nor discoverable (fail closed) — Pending P8 controls and publication (found while recording D-049).**
+- D-049 item 9: controls owned by P8 (behaviour restrictions, fraud and risk rules, blocking copyright or fraud cases) stay `PENDING_CONTROL`, and no publication path may claim final approval while a required control is pending.
+- Until P8, every listing has pending controls. May such a listing be `PUBLISHED` and discoverable, with its pending controls recorded? Or must it wait in `PENDING_CONTROLS`, not discoverable, until P8 decides? The second answer means no listing can appear in discovery before P8, and P5 discovery could only be tested with test data.
+- **Blocks:** the listing state machine (DATABASE_MODEL §5) and what P5 discovery can return.
+
+**Q-047 ✅ RESOLVED (P5, 2026-09-27; D-052, from the owner's P5 rules C and I): P5 builds the listing-side hold as a service interface with a hold token and race tests, and P6's order creation calls it; a cancelled order releases the buyer's hold and the seller's reservation stays; the caller supplies the hold expiry (Q-005) — The Buy lock across phases, and what a cancelled order releases (found while recording D-049).**
+- **Split (recorded reading, needs confirmation):** order creation (`POST /v1/orders`) is P6 and includes the payment instruction that P5 must not build (D-049 item 8). P5 builds the listing-side atomic lock, unlock and sold transitions with race tests at the service layer, and P6's order creation calls the lock in its own transaction. Should P5 instead expose a Buy action of its own?
+- **What a cancellation releases (recorded reading, needs confirmation):** a cancelled order releases the buyer's hold (the listing returns from `LOCKED` to `PUBLISHED`) and keeps the seller's capacity reservation active, because the listing is available again. Only a seller cancellation, a staff removal or a sale ends the reservation.
+- The lock's expiry time depends on Q-005 (timers, P6).
+
+**Q-048 ✅ RESOLVED (P5, 2026-09-27; D-052): `GET /v1/listings`; newest first by default (§27 freshness); price sorting with or without a band; bands inclusive as written; prices in paise (₹1,999.01–₹1,999.99 in no band, visible unfiltered); no other §25 filter in P5; no seller identity on detail (§42); metadata edits for both listing types without re-moderation (owner rule J); price edits only in DRAFT — Discovery and listing details not covered by D-049 (found while recording it).**
+- **Discovery path:** the recorded reading is `GET /v1/listings`. PDF §59 names `GET /v1/products` for discovery, and that list endpoint would not be built. Confirm.
+- **Order:** the default order when no sort is chosen (needed for stable paging), and whether price sorting is also offered together with a price filter (D-049 speaks of sorting "without a price filter").
+- **Band edges:** confirm that a ₹500 listing appears under both of the first two filters; and whether listing prices must be whole rupees (otherwise ₹1,999.01–₹1,999.99 falls in no band).
+- **Other filters:** whether the §25 filters (category, licence type, rating, newest, popular, resale permitted) come later.
+- **Creator information** the detail page may show (§26), given the §42 note that cards show no seller username or display name.
+- **ORIGINAL metadata edits:** D-049 item 6 allows RESALE display-metadata edits without re-moderation. May an ORIGINAL listing's title or description change after moderation, and does that need re-moderation?
+- **Price edits:** may a published listing's price change (its capacity reservation would change), or does a new price need a new listing?
+
+**Q-049 🟡 (P5 follow-up; not blocking) May a rights-holder list an accepted LICENSED_RESALE product as an ORIGINAL listing? (found while implementing P5)**
+- The owner's P5 rule A (D-051 item 4) makes an ORIGINAL listing require accepted `ORIGINAL_CREATION` provenance. P5 implements exactly that.
+- PDF §7 describes an ORIGINAL listing as "Creator/rights-holder lists their own legitimately licensed product", and §28's rights gate accepts "a valid ORIGINAL or LICENSED_RESALE right" (also CLAUDE.md's rights gate). Read together, a seller whose external licence was accepted by the platform (`LICENSED_RESALE` provenance) could list that product as an ORIGINAL listing.
+- The implemented rule is the stricter one and fails closed: such products cannot be listed in P5. **Owner decision:** keep rule A as it is, or also allow accepted `LICENSED_RESALE` provenance for ORIGINAL listings (and under which licence types).
 
 ---
 

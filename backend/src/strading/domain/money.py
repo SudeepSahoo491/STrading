@@ -1,9 +1,12 @@
-"""Money, rates and reward points (D-007 as amended by D-040; PDF §9, §21, §53, §55).
+"""Money, rates and reward points (D-007 as amended by D-040 and D-053; PDF §9, §21, §53,
+§55).
 
 * Amounts are integer **paise** (₹1 = 100 paise). Floats are rejected everywhere.
 * Rates are integer **basis points** (6.2% = 620 bps).
-* Rounding is **half up** to the nearest paisa. For negative values it is symmetric (half away
-  from zero), so ``round(-x) == -round(x)`` and a recomputed reversal equals the negation.
+* A rate result **rounds down** to the paisa: any fraction of a paisa is dropped (owner
+  decision D-053, superseding D-007's half up for rates). Example: ₹2,129 × 6.2% + ₹5 =
+  ₹136.998 → **₹136.99**. For negative values it is symmetric (towards zero), so
+  ``rate(-x) == -rate(x)`` and a recomputed reversal equals the negation.
 * Every stored amount must fit PostgreSQL ``BIGINT``.
 * Reward points: **1 point = ₹1** (100 paise, D-040). Point balances are stored exactly in
   paise and shown with two decimals, e.g. 4840 paise → ``"48.40"`` points.
@@ -56,13 +59,25 @@ def round_half_up_div(numerator: int, denominator: int) -> int:
     return magnitude if numerator >= 0 else -magnitude
 
 
+def round_down_div(numerator: int, denominator: int) -> int:
+    """``numerator / denominator`` with the fraction dropped (towards zero, symmetric).
+
+    D-053: the rounding of every rate calculation."""
+    _require_int("numerator", numerator)
+    _require_int("denominator", denominator)
+    if denominator <= 0:
+        raise ValueError("denominator must be positive")
+    magnitude = abs(numerator) // denominator
+    return magnitude if numerator >= 0 else -magnitude
+
+
 def apply_rate_bps(amount_paise: int, rate_bps: int) -> int:
-    """``amount × rate`` in paise, rounded half up."""
+    """``amount × rate`` in paise, any fraction of a paisa dropped (D-053)."""
     ensure_bigint(amount_paise, name="amount_paise")
     _require_int("rate_bps", rate_bps)
     if rate_bps < 0:
         raise ValueError("rate_bps must not be negative")
-    return ensure_bigint(round_half_up_div(amount_paise * rate_bps, BPS_DENOMINATOR))
+    return ensure_bigint(round_down_div(amount_paise * rate_bps, BPS_DENOMINATOR))
 
 
 def purchase_reward_paise(
@@ -71,7 +86,7 @@ def purchase_reward_paise(
     rate_bps: int = DEFAULT_REWARD_RATE_BPS,
     fixed_paise: int = DEFAULT_FIXED_REWARD_PAISE,
 ) -> int:
-    """Purchase reward (§9): ``round_half_up(price × rate) + fixed``. The formula is
+    """Purchase reward (§9): ``round_down(price × rate) + fixed`` (D-053). The formula is
     authoritative over the PDF's mismatched examples (C-001, owner decision)."""
     ensure_bigint(price_paise, name="price_paise")
     ensure_bigint(fixed_paise, name="fixed_paise")
@@ -85,7 +100,7 @@ def purchase_reward_paise(
 def referral_commission_paise(
     gross_paise: int, *, rate_bps: int = DEFAULT_REFERRAL_RATE_BPS
 ) -> int:
-    """One-level referral commission (§21): ``round_half_up(gross × rate)``."""
+    """One-level referral commission (§21): ``round_down(gross × rate)`` (D-053)."""
     ensure_bigint(gross_paise, name="gross_paise")
     if gross_paise <= 0:
         raise ValueError("gross_paise must be positive")

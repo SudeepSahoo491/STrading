@@ -3,7 +3,7 @@
 A secure **Android digital marketplace** for legitimately licensable digital products (photos, videos, courses, eBooks/PDFs, templates, graphics, audio, 3D assets, software, other). It is a **marketplace, not an investment platform.**
 
 ## Project status
-- **Phases 0, 1, 2 and 3 are complete and merged into `develop`** (P2 with D-039, D-040 and D-041 approved; P3 with D-045 (except item 14) and D-046 approved, PR #1). `develop` is at `6c8ac82` and pushed. The P2 → P3 boundary in IMPLEMENTATION_PLAN.md still applies: later phases reuse P2 components and never edit applied migrations.
+- **Phases 0, 1, 2, 3 and 4 are complete and merged into `develop`** (P2 with D-039, D-040 and D-041 approved; P3 with D-045 (except item 14) and D-046 approved, PR #1; P4 with D-047 and D-048, PR #2). `develop` is at `bbfa94f` and pushed. The P2 → P3 boundary in IMPLEMENTATION_PLAN.md still applies: later phases reuse P2 components and never edit applied migrations.
 - **P3 prerequisites approved by the owner (2026-09-26):**
   - D-005: backend-owned sessions; Firebase proves the phone
   - D-042: 30-day rotating refresh tokens with reuse detection, 30 days measured from each successful rotation
@@ -26,7 +26,21 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
   - the declaration text is read from the policy record;
   - the media pipeline runs under `docker compose --profile media`, and P4 verification runs with it;
   - P4 processing never makes content sellable.
-- **Phase 4 is implemented on `feature/p4-products-uploads-provenance` (branched from `develop` at `6c8ac82`) and awaits owner review.** See "P4 status" in IMPLEMENTATION_PLAN.md and the D-047 implementation notes. Still open: D-004, Q-039, Q-040 (a runtime policy dependency only), Q-042, the rest of Q-024, Q-043 and Q-044.
+- **Phase 4 is merged into `develop`** (PR #2 from `feature/p4-products-uploads-provenance`, commit `14dae2b`, merge commit `bbfa94f`; CI green). See "P4 status" in IMPLEMENTATION_PLAN.md and the D-047 implementation notes. Still open: D-004, Q-039, Q-040 (a runtime policy dependency only), Q-042, the rest of Q-024, Q-043 and Q-044.
+- **P5 decisions by the owner (2026-09-27, D-049 and D-051); P5 is implemented on `feature/p5-listings-capacity` and awaits owner review (see "P5 status" in IMPLEMENTATION_PLAN.md and D-052):**
+  - POOLED is the intended V1 capacity model, for ORIGINAL and RESALE listings; zero eligible capacity means no sellable listing; the §12 legal gate stays (the flag is FALSE and ITEM_BOUND is the configured default until legal approval, so ORIGINAL listings fail closed meanwhile);
+  - only `PERSONAL_NO_RESALE` and `PERSONAL_RESALE` licence types in V1 (platform licences, no copyright or commercial rights);
+  - one copy per listing: Buy locks it atomically for exactly one buyer; a sale ends it; a cancelled order releases it;
+  - discovery is `GET /v1/listings` with exactly the PDF bands (₹100–₹500, ₹500–₹1,999, ₹2,000–₹10,000) and server-side price sorting; no random feed and no free-text search in P5 (supersedes D-016);
+  - listing price ₹101 minimum and ₹10,000 maximum; the effective maximum is the lower of that and the available capacity;
+  - staff approval is a service-layer use case in P5, with no admin or temporary endpoint;
+  - a RESALE of an authorized product needs no second moderation, and a metadata edit never swaps content;
+  - the licence tables move into P5 as a read model; P6 alone creates licences and capacity lots, under the D-049 item 13 eligibility contract;
+  - payment destinations stay in P6;
+  - P8 controls are `PENDING_CONTROL`, never "passed"; a listing with a pending control is neither published nor discoverable.
+  - Rate results round down to the paisa (D-053).
+  - Capacity may go negative after a deduction: the deficit carries forward and later purchases offset it; over-commitment and seller overpayment are deducted automatically and flagged (D-054).
+- **Still open after P5:** Q-049 (accepted `LICENSED_RESALE` provenance as an ORIGINAL listing? P5 implements the stricter rule A), the rest of Q-018 (large-value-listing step-up threshold), Q-040 (runtime), the rest of Q-024, D-004, Q-039, Q-042, Q-044.
 - **Do not start any later phase until the owner explicitly approves it.** Each phase needs its own go-ahead; no other wording counts as permission.
 - After that command, follow [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) **one phase at a time**. Stop at every phase boundary with a verification report. Never build the whole app in one go.
 
@@ -49,9 +63,9 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
 - **Manual external payment only.** No gateway, and no Cashfree/Razorpay/PhonePe/Paytm or any other provider. Buyers pay the seller's frozen per-order bank/UPI/QR instruction outside the app, then submit UTR + screenshot; sellers submit their own evidence. **Evidence is never proof.** `TransactionVerificationService` decides. With no authorized reconciliation source, orders go to **manual admin review**. `PaymentProvider`/`PayoutProvider`/`BillingRouter` are future abstractions behind `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER = FALSE`.
 - **Nothing is finalized before verification:** no licence, owned item, reward, capacity lot, commission or completed seller proceeds. Finalization is **one idempotent DB transaction** (PDF §56) with outbox side effects.
 - **Keep the five value concepts separate:** product/licence, purchase reward, referral commission, seller earnings, resale capacity. **Never** use a mutable `users.balance`; use **append-only ledgers**, with corrections as reversals or adjustments. Audit logs are append-only.
-- **Money** is BIGINT paise, rates are basis points, behaviour points are integer tenths. No floats. Round half up (D-007). Default reward is 6.2% + ₹5 (the formula wins over the PDF's examples). **1 reward point = ₹1**, stored exactly, shown with two decimals (D-040). Referral commission is 0.5%, **one level only**.
+- **Money** is BIGINT paise, rates are basis points, behaviour points are integer tenths. No floats. Rate results round **down** to the paisa, any fraction dropped (D-053, superseding D-007's half up): ₹2,129 × 6.2% + ₹5 = ₹136.99. Default reward is 6.2% + ₹5 (the formula wins over the PDF's examples). **1 reward point = ₹1**, stored exactly, shown with two decimals (D-040). Referral commission is 0.5%, **one level only**.
 - **Rights gate:** sell only with ORIGINAL or LICENSED_RESALE provenance accepted by the backend. `UNKNOWN` is never publishable. Buying never grants resale rights by itself. Licence transfers create new rows and are never rewritten.
-- **Resale capacity** is an internal ledger, never shown as a wallet/asset/balance. `ITEM_BOUND` is the default. `POOLED` sits behind `FEATURE_FLAG_POOLED_RESALE_CAPACITY` (FALSE until legal approval). Never silently choose between the models.
+- **Resale capacity** is an internal append-only ledger, never shown as a wallet/asset/balance. `POOLED` is the intended V1 model (D-051) but sits behind `FEATURE_FLAG_POOLED_RESALE_CAPACITY` (FALSE until legal approval); `ITEM_BOUND` is the configured default meanwhile. Never silently choose between the models: POOLED without the flag grants no capacity.
 - **Owned Things:** in-app viewing only, from an encrypted app-private cache, with short-lived server authorization. No download, share or export, and never raw bucket URLs.
 - **UI wording:** never "investment", "guaranteed profit", "interest", "wallet", "asset balance" or "cash earned". Never show "Payment Successful" before the backend reports COMPLETED.
 - **Behaviour:** everyone starts at 10. Seller evidence overdue at 12h freezes the entitlement and deducts −2, then −2 at 48h and −2 every further 24h. At ≤4 an admin case opens. Buyer false-UTR ×3 opens a penalty case. Referral accountability runs through admin cases. Everything is audited.

@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     upload_limit_per_user_per_hour: int = Field(default=60, ge=1, le=10_000)
     max_pending_uploads_per_user: int = Field(default=20, ge=1, le=1_000)
     product_create_limit_per_user_per_hour: int = Field(default=30, ge=1, le=10_000)
+    # P5 abuse limits (D-052), not business limits. The preview runs while the price is typed.
+    listing_create_limit_per_user_per_hour: int = Field(default=30, ge=1, le=10_000)
+    listing_preview_limit_per_user_per_hour: int = Field(default=600, ge=1, le=100_000)
     # The worker's ceiling: an uploads.rules limit above it makes the policy invalid.
     media_max_file_bytes: int = Field(default=2 * 1024**3, ge=1024, le=2 * 1024**3)
 

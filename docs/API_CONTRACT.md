@@ -38,7 +38,7 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 - **Sign-up (built in P3, D-043):** `USERNAME_UNAVAILABLE` (409), `SIGNUP_TICKET_INVALID` (401: expired, already used or unknown)
 - **Statuses (P3, D-045):** `SESSION_REVOKED` 401, `STEP_UP_REQUIRED` 403, `INTEGRITY_CHECK_FAILED` 403, `TERMS_NOT_ACCEPTED` 403, `ACCOUNT_RESTRICTED` 403. `RATE_LIMITED` (429) carries `error.retry_after_seconds` and a `Retry-After` header.
 - **Account:** `TERMS_NOT_ACCEPTED`, `ACCOUNT_RESTRICTED`, `BEHAVIOUR_RESTRICTED`
-- **Selling:** `RIGHTS_NOT_VERIFIED`, `RESALE_NOT_PERMITTED`, `PRICE_LIMIT_EXCEEDED` (§76, carries `max_allowed`), `PRICE_BELOW_MINIMUM`
+- **Selling:** `RIGHTS_NOT_VERIFIED`, `RESALE_NOT_PERMITTED`, `PRICE_LIMIT_EXCEEDED` (§76, carries `max_allowed`), `PRICE_BELOW_MINIMUM` (carries `min_allowed`; ₹101, D-049 item 12)
 - **Buying:** `LISTING_UNAVAILABLE`, `ORDER_LOCKED`, `CANCEL_LIMIT_REACHED` (§17), `SELF_TRADE_BLOCKED`
 - **Payment:** `PAYMENT_PENDING`, `VERIFICATION_PENDING`, `VERIFICATION_REJECTED`, `EVIDENCE_INVALID`
 - **Owned Things:** `LICENSE_INACTIVE`, `CONTENT_ACCESS_DENIED`
@@ -78,8 +78,8 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 | Method & path | Src | Auth | Idem | Notes |
 |---|---|---|---|---|
 | POST `/v1/uploads` | [proposed] §44 | bearer (`can_create`) | 🔁 | `{purpose, product_id, content_type, size_bytes}` → `{upload_id, signed_put_url, required_headers, expires_at}`. P4 purposes: `PRODUCT_FILE`, `RIGHTS_EVIDENCE` (payment evidence in P6). Checked against the active `uploads.rules` policy (D-048); no policy → `503`. The URL is a short-lived V4 signed PUT into quarantine, bound to the exact content type and a maximum size. No file name is collected. **The product must already exist** (`POST /v1/products` creates the draft first) **and belong to the caller**: another user's product answers `404`, and an upload never creates a product (D-047 item 3, owner clarification). |
-| GET `/v1/products` | [PDF] | bearer | | Discovery (see §4 of this doc). Published only. |
-| GET `/v1/products/{id}` | [PDF] | bearer | | Public detail (P5). Includes the §26 fields and the mandatory reward disclaimer text. No seller username (D-016 pending C-006). **In P4 (D-047 item 1): the owner's view only** (status, versions and their processing status, previews as 5-minute signed GET URLs); other callers get `404` until discovery exists. |
+| GET `/v1/products` | [PDF] | bearer | | **Not built in P5.** Discovery is the listing endpoint `GET /v1/listings` (§4, D-049 item 3); D-052. |
+| GET `/v1/products/{id}` | [PDF] | bearer | | The public detail of a product on sale is the listing detail `GET /v1/listings/{id}` (§5; §26 fields, the reward disclaimer, no seller identity, D-052). This endpoint stays the owner's product view. **In P4 (D-047 item 1): the owner's view only** (status, versions and their processing status, previews as 5-minute signed GET URLs); other callers get `404` until discovery exists. |
 | GET `/v1/me/products` | [proposed] §13 | bearer | | The caller's own products for the Sell flow, cursor-paginated (D-047 item 1). |
 | GET `/v1/rights-declarations/current` | [proposed] §6 | bearer | | The active `rights.declarations` policy: `{version, texts: {ORIGINAL_CREATION, LICENSED_RESALE}}`. No policy → `503` (D-048 item 6). |
 | POST `/v1/products` | [PDF] | bearer (`can_create`) | 🔁 | Draft `{title, description, category, product_type, tags}`. In V1 `category` must equal `product_type` (D-048 item 5). |
@@ -95,32 +95,56 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 
 ---
 
-## 4. Discovery
+## 4. Discovery (P5; D-049 item 3, D-052)
 
-`GET /v1/products` [PDF], query parameters:
-- `price_band` (an ID from public config; C-002)
-- `category`, `licence_type`, `resale_permitted`
-- `seed` (a server-issued random seed for the randomized feed, D-016)
-- `cursor`
-- `q` exists **only** if the owner enables free-text search (C-006)
+`GET /v1/listings`, the listing discovery endpoint (PDF §59 names `GET /v1/products`; that list endpoint is not built, D-052). Bearer. Query parameters, validated server-side (unknown parameters are ignored; there is no search parameter):
+- `price_band` (optional): a band ID from `price_bands` in the response: `100_500`, `500_1999` or `2000_10000`, exactly the PDF §8 bands (D-049 item 11), from the versioned `discovery.price_bands` policy. They are discovery filters, never listing-price limits. Bands apply as written, inclusive at both ends (a ₹500 listing is in both of the first two); prices are in paise, so ₹1,999.01–₹1,999.99 is in no band but listed without a filter. An unknown band answers `422`.
+- `sort` (optional): `newest` (default: newest published first, §27 freshness), `price_asc` (lower → higher) or `price_desc` (higher → lower). Price sorting works with or without a band. Anything else answers `422`.
+- `cursor` (opaque, server-issued, bound to the sort) and `limit` (1–50, default 20).
+- **No** free-text search, no random order, and no category, licence-type or rating filters in P5 (D-049 item 3; D-052).
 
-Card fields: `listing_id, product_id, preview_url (short-lived), title, product_type, price{paise,display}, purchase_reward{paise,display,label:"₹___ (6.2% + ₹5)"}, licence_indicator`. There is no seller username or display name.
+Rules:
+- Only available listings are returned: `PUBLISHED` (or `LOCKED` by a hold that has expired), on an `APPROVED` product, from an `ACTIVE` seller, and for RESALE on a licence that is still `ACTIVE`. `DRAFT`, `PENDING_CONTROLS` (D-051 item 3), `LOCKED`, `SOLD`, `CANCELLED`, `FROZEN` and `REMOVED` listings never appear.
+- Filtering and sorting happen in the database query, never on the client. A refresh reflects the current availability: a listing held by a buyer disappears at once.
+
+Response: `{items[], next_cursor, price_bands[{band_id, min, max}], price_band, sort}`. Card fields: `listing_id, product_id, product_type, title, price{amount_paise, display}, purchase_reward{amount_paise, display, label: "₹129 (6.2% + ₹5)"}, licence{code, name, resale_allowed, transferable}, preview_url` (a short-lived signed URL of the P4 preview). The purchase reward uses the approved formula (D-040); per-listing overrides arrive with P6 (C-004). There is no seller username, display name or other seller identity (§42 owner note).
 
 ---
 
-## 5. Listings and resale
+## 5. Listings and resale (P5; D-049, D-051, D-052)
 
 | Method & path | Src | Auth | Idem | Notes |
 |---|---|---|---|---|
-| POST `/v1/listings/{id}/resale-preview` | [PDF] | owner | | `{price_paise}` → `{max_allowed{paise,display}, within_limit, explanation}`. Called while the user types (§13 step 7). 🛡 The maximum is always computed server-side. |
-| POST `/v1/listings` | [PDF] | bearer (`can_sell`) | 🔁 | `{product_id, listing_type, source_license_id?, price_paise, destination_ids[]}`. Runs the full rights gate (§28), the 7-condition resale check (§6) and the capacity check. On failure returns `PRICE_LIMIT_EXCEEDED{max_allowed}` or `RESALE_NOT_PERMITTED`. |
-| GET `/v1/listings/my` | [PDF] | bearer | | Own listings with status and remaining listing limit (§24). |
-| GET `/v1/listings/{id}` | [PDF] | bearer | | Public or owner view. Owner extras only for the owner. |
-| POST `/v1/listings/{id}/publish` | [PDF] | owner | 🔁 | Needs moderation approval; reserves capacity (D-015). |
-| POST `/v1/listings/{id}/cancel` | [PDF] | owner | 🔁 | Releases the reservation. Not allowed while an order is active. |
-| GET `/v1/listings/{id}/payment-instruction` | [PDF] | **seller of the listing** | | The seller's view of the active order's frozen instruction and evidence statuses (§18). Buyers get the instruction via `GET /v1/orders/{id}`. |
-| POST `/v1/resale` | [PDF §57 idempotency list] | bearer | 🔁 | Alias of `POST /v1/listings` with `listing_type=RESALE`. Kept only if the owner wants a separate endpoint. |
-| GET/POST/DELETE `/v1/payment-destinations` | [proposed] §13 step 8, §21, §88 | bearer + **step-up** for POST/DELETE | 🔁 | Up to 5 destinations. Bank data is encrypted and masked in responses. New destinations start as `PENDING_APPROVAL` (Q-012). Changes never affect running orders. |
+| POST `/v1/listings/resale-preview` | [PDF] §13 step 7 | bearer (`can_sell`) | | `{listing_type, product_id? (ORIGINAL), source_license_id? (RESALE), price_paise?}` → `{max_allowed, min_allowed, within_limit, explanation}`. Called while the user types, before the listing exists (D-052). Runs the rights gate. 🛡 The effective maximum = the lower of the policy maximum (₹10,000) and the seller's available capacity, computed server-side; the minimum is ₹101. Worded as "You can currently list this product up to ₹X", never as a balance (§79). |
+| POST `/v1/listings` | [PDF] | bearer (`can_sell`) | 🔁 | `{listing_type: ORIGINAL \| RESALE, product_id (ORIGINAL only), source_license_id (RESALE only), licence_type_code (ORIGINAL only: PERSONAL_NO_RESALE or PERSONAL_RESALE, D-051), price_paise, display_title?, display_description?}` → `201` a `DRAFT`. ORIGINAL: the seller's own `APPROVED` product with accepted `ORIGINAL_CREATION` provenance, a `READY` version and no open moderation case (owner rule A, D-049 item 6). RESALE: the seller's own `ACTIVE` licence that allows resale and transfer, on an authorized product that is not frozen or suspended (§6), with no second moderation; one open listing per licence. Then the price limits. Errors: `PRICE_BELOW_MINIMUM{min_allowed}`, `PRICE_LIMIT_EXCEEDED{max_allowed}`, `RIGHTS_NOT_VERIFIED`, `RESALE_NOT_PERMITTED`, `CONFLICT_STATE`, `404` for someone else's product or licence. **No payment destinations in P5** (P6). 🛡 Unknown fields (a maximum price, capacity, `verified`, `approved`, `resale_allowed`, `moderation_passed`, `role`, `status`…) are refused with `422`; prices are strict integers. |
+| PATCH `/v1/listings/{id}` | [proposed] D-049 item 6, D-052 | owner (`can_sell`) | 🔁 | `display_title`, `display_description` (ORIGINAL and RESALE, in `DRAFT`, `PENDING_CONTROLS` or `PUBLISHED`, no re-moderation), and `price_paise` only in `DRAFT` (limits re-checked). It can never change the product, version, file, licence code or source licence. |
+| GET `/v1/listings/my` | [PDF] | bearer | | Own listings in every status, newest first, cursor paging. The listing limit is shown only while a listing is being created (§12), through `resale-preview`. |
+| GET `/v1/listings/{id}` | [PDF] | bearer | | The seller gets the owner view (status, control results, reservation snapshot, availability). Everyone else gets the public detail (§26: preview, title, type, description, file information, price, licence, resale rights, purchase reward with the verbatim disclaimer, version; no seller identity) only while the listing is available, otherwise `404`. |
+| POST `/v1/listings/{id}/publish` | [PDF] | owner (`can_sell`) | 🔁 | `DRAFT` → `PENDING_CONTROLS` while any P8 control is pending (always, until P8), or `PUBLISHED` when every control has passed. Re-checks the gate and the limits and **reserves the capacity** in one transaction under the seller's capacity lock (D-015, D-052). |
+| POST `/v1/listings/{id}/cancel` | [PDF] | owner (`can_sell`) | 🔁 | → `CANCELLED`; releases the reservation. Refused (`CONFLICT_STATE`) while a buyer's hold is live. |
+| *(no endpoint)* buyer hold, release, expiry, sale | D-052 | — | — | Service interfaces for P6 (`hold_listing`, `release_hold`, `expire_holds`, `complete_sale`). A lost Buy race answers `LISTING_UNAVAILABLE` (P6). |
+| *(no endpoint)* control results | D-049 item 9 | — | — | The P8 interface (`record_control_result`); the consumer API role cannot record a P8 control as anything but `PENDING_CONTROL`. |
+| *(no endpoint)* staff decisions | D-049 item 5 | — | — | Product moderation and listing freeze are **service-layer use cases** for staff with the moderation role. No P5 endpoint exposes them; P10 adds the admin API. |
+| GET `/v1/listings/{id}/payment-instruction` | [PDF] | **seller of the listing** | | **P6.** The seller's view of the active order's frozen instruction and evidence statuses (§18). Buyers get the instruction via `GET /v1/orders/{id}`. |
+| POST `/v1/resale` | [PDF §57 idempotency list] | bearer | 🔁 | Alias of `POST /v1/listings` with `listing_type=RESALE`. Not built; kept only if the owner wants a separate endpoint. |
+| GET/POST/DELETE `/v1/payment-destinations` | [proposed] §13 step 8, §21, §88 | bearer + **step-up** for POST/DELETE | 🔁 | **P6** (D-049 item 8). Up to 5 destinations. Bank data is encrypted and masked in responses. New destinations start as `PENDING_APPROVAL` (Q-012). Changes never affect running orders. |
+
+Error statuses: `PRICE_LIMIT_EXCEEDED` 422 (`max_allowed`), `PRICE_BELOW_MINIMUM` 422 (`min_allowed`), `RIGHTS_NOT_VERIFIED` 409, `RESALE_NOT_PERMITTED` 403, `LISTING_UNAVAILABLE` 409. A missing or malformed P5 policy answers `503`.
+
+### Listing states (P5; full rules in DATABASE_MODEL §5)
+
+| Status | Available to buyers | Seller capacity reservation | Reached by |
+|---|---|---|---|
+| `DRAFT` | no | none | `POST /v1/listings` |
+| `PENDING_CONTROLS` | **no** (D-051 item 3) | `ACTIVE` | publish while a required control is `PENDING_CONTROL` |
+| `PUBLISHED` | **yes**, while seller, product and licence stay eligible | `ACTIVE` | every control passed (P8); a released or expired buyer hold |
+| `LOCKED` | no (yes again once the hold expires) | `ACTIVE` | a buyer's hold (P6 order creation calls the P5 hold; exactly one buyer wins) |
+| `SOLD` | never again | `CONSUMED` | the verified sale (P6 finalization) |
+| `CANCELLED` | never again | `RELEASED` | the seller cancels (not while a hold is live) |
+| `FROZEN` | no | kept until the case is decided | a staff freeze or a failed control (P8/P10) |
+| `REMOVED` | never again | `RELEASED` | staff removal (P10) |
+
+A cancelled order releases only the buyer's hold; the seller's reservation stays (D-052).
 
 ---
 

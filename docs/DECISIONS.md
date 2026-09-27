@@ -120,7 +120,7 @@ Settlement states (§18) stay a **separate** state machine on the settlement ent
 
 All transitions are validated server-side with an explicit transition table, recorded in `order_status_history`, idempotent and audited.
 
-## D-007 — Money, rates, reward units, rounding, behaviour points · Approved by owner (P2, 2026-09-26), reward unit superseded by D-040
+## D-007 — Money, rates, reward units, rounding, behaviour points · Approved by owner (P2, 2026-09-26), reward unit superseded by D-040, rate rounding superseded by D-053
 - **Currency amounts:** `BIGINT` paise (₹1 = 100). No floating point anywhere, including the client, which receives preformatted strings plus integer minor units.
 - **Rates:** integer **basis points** (6.2% = 620 bps; 0.5% = 50 bps; 3.2% = 320 bps).
 - **Reward formula:** `reward_paise = round_half_up(price_paise × rate_bps / 10000) + fixed_reward_paise`. Integer arithmetic only: `(price_paise × rate_bps + 5000) // 10000`.
@@ -205,7 +205,7 @@ Step-up MFA is required. The result looks like a direct overwrite to the super a
 - Idempotency is guaranteed by `UNIQUE(order_id, rule_code, step_no)` on behaviour events and by state-transition guards.
 - **P4 amendment (owner, D-048 item 2):** until P12, the media-processor does not use Pub/Sub. It polls the existing outbox and claims `upload.received` events idempotently (D-047 item 10). There is no local Pub/Sub emulator. The Pub/Sub and Cloud Tasks wiring is deferred to P12. The rest of D-014 stays Proposed.
 
-## D-015 — Resale capacity model configuration and lifecycle · Adopted (PDF §12) + Proposed lifecycle (C-012)
+## D-015 — Resale capacity model configuration and lifecycle · Adopted (PDF §12); lifecycle approved by owner (D-049 item 4, 2026-09-27), with the buyer lock added
 - Config key `resale_capacity.model` = `ITEM_BOUND` (default) | `POOLED`. POOLED is only effective when `FEATURE_FLAG_POOLED_RESALE_CAPACITY = true`. Both models are implemented and tested. The active model is snapshotted onto every listing and sale.
 - **Lifecycle:**
   1. **Reserve** capacity when a resale listing is published (`resale_capacity_reservations`).
@@ -213,9 +213,11 @@ Step-up MFA is required. The result looks like a direct overwrite to the super a
   3. **Release** it on cancellation or expiry.
 
   The sum of active reservations and consumptions can therefore never exceed capacity. Concurrency is controlled with `SELECT … FOR UPDATE` on the user's capacity scope.
-- Whether capacity caps ORIGINAL listings is **not decided** (C-011).
+- ~~Whether capacity caps ORIGINAL listings is **not decided** (C-011).~~ Decided by the owner (D-049 item 1): ORIGINAL and RESALE listings both use the capacity ceiling. How it applies to an ORIGINAL product under ITEM_BOUND is still open (Q-045).
+- **Buyer lock (owner, D-049 items 2 and 4).** Every listing is one copy. A buyer's Buy atomically moves the listing from `PUBLISHED` to `LOCKED`, so it leaves discovery at once, and exactly one concurrent buyer can win. A cancelled order returns it to `PUBLISHED` when it is still eligible. A verified sale moves it to `SOLD` and consumes the reservation. Every transition is recorded append-only. The full state machine is in DATABASE_MODEL §5; the reading that a cancelled order keeps the seller's reservation active is Q-047.
 
-## D-016 — Discovery and search · Proposed — owner decision required (C-006)
+## D-016 — Discovery and search · Superseded by D-049 item 3 (owner decision, 2026-09-27)
+**Superseded.** The owner chose a listing discovery endpoint with the PDF price-filter bands and server-side ascending or descending price sorting, and rejected the random feed below. No free-text search in P5. The proposal is kept for the record:
 - The Buy tab shows a **server-randomized feed** of eligible listings inside the selected price band. A fresh seed per refresh gives a random order that is still stable when paging.
 - Available filters: category, licence type and "resale permitted".
 - **No free-text search box** and no seller username or display name on cards.
@@ -252,6 +254,7 @@ Step-up MFA is required. The result looks like a direct overwrite to the super a
 
 ## D-020 — Search technology · Adopted (PDF §2, §27)
 PostgreSQL full-text search (`tsvector`) + `pg_trgm`, with indexes on category, price, status, licence and `created_at`. Unpublished, rejected and frozen content is never searchable. A dedicated search engine comes only if scale requires it.
+- *Owner (D-049 item 3): this technology decision stands, but P5 has no free-text search. P5 discovery uses the price-filter bands and price sorting only, until the owner approves free-text search.*
 
 ## D-021 — Infrastructure as code and environments · Proposed (§84)
 - Terraform in `/infra`.
@@ -302,7 +305,7 @@ PostgreSQL full-text search (`tsvector`) + `pg_trgm`, with indexes on category, 
 - The §17 cancellation rule (> 4 cancels per hour) is **business logic in PostgreSQL**, counted from `order_cancellations`, not only a rate limit.
 
 ## D-029 — Order locking via database constraints · Proposed (§17, §56)
-- A partial unique index on `orders(listing_id) WHERE status IN ('ORDER_LOCKED','AWAITING_EVIDENCE','VERIFYING','UNDER_REVIEW','FROZEN')` guarantees at most one active order per single-unit listing. This depends on Q-016.
+- A partial unique index on `orders(listing_id) WHERE status IN ('ORDER_LOCKED','AWAITING_EVIDENCE','VERIFYING','UNDER_REVIEW','FROZEN')` guarantees at most one active order per single-unit listing. This depends on Q-016. *Q-016 is resolved (D-049 item 2): every listing is one copy, so this applies to every listing. D-029 itself stays Proposed until P6.*
 - Lock expiry is set by `lock_expires_at` plus the timer/sweeper (D-014).
 - Redis is never the sole lock authority.
 
@@ -410,7 +413,7 @@ The owner decided how §37's "direct overwrite" works:
 - **Reward unit:** **1 reward point = ₹1** (`reward_unit_value_paise = 100`), replacing D-007's ₹0.01. It is still a **non-cash platform credit**.
 - **Storage:** reward amounts are stored exactly in **paise** (BIGINT), so fractional points are never lost: ₹700 → 4840 paise → **"48.40 points"**. Display always shows two decimals (Indian digit grouping).
 - **Formula (C-001):** the formula `round_half_up(price × 6.2%) + ₹5` is authoritative; the PDF's mismatched examples are typos. Expected values: ₹2,000 → ₹129.00; ₹700 → ₹48.40; ₹5,000 → ₹315.00.
-- The rest of D-007 is approved unchanged: paise, basis points, round half up (symmetric for negatives), behaviour points in tenths, no floats.
+- The rest of D-007 is approved unchanged: paise, basis points, round half up (symmetric for negatives), behaviour points in tenths, no floats. *The half-up rounding of rate results was superseded by D-053 (round down to the paisa).*
 - Implemented in `backend/src/strading/domain/money.py` (P2).
 
 ## D-041 — Phase 2 engineering specifics · Approved by owner (P2, 2026-09-26)
@@ -1033,3 +1036,182 @@ The owner decided the P4 blockers:
 - D-047 holds the P4 engineering specifics (approved by the owner with clarifications, 2026-09-26).
 
 **Still unresolved:** D-004, Q-039, Q-040 (only as a runtime policy dependency: creating products stays off until the consent policy is published), Q-042.
+
+## D-049 — P5 prerequisites: listings, capacity, discovery, price limits, licences and controls · Owner decision (P5 prerequisites, 2026-09-27) — resolves C-006, C-011, C-012 and Q-016; resolves C-002 and Q-018 in part; supersedes D-016; amends D-015
+The owner decided the P5 blockers found in the P5 prerequisite audit:
+1. **C-011: ORIGINAL listings use the capacity ceiling.**
+   - ORIGINAL and RESALE listings both use the backend-authoritative resale-capacity ceiling. A user may choose to sell an ORIGINAL item or resell an existing eligible item.
+   - The backend alone is authoritative for the total available capacity, and the effective listing ceiling is enforced server-side.
+   - Capacity is never presented as a cash or wallet balance.
+   - The `FEATURE_FLAG_POOLED_RESALE_CAPACITY` legal gate is preserved. ITEM_BOUND stays the safer production model unless the pooled model is explicitly enabled through that gate.
+   - How the ceiling applies to an ORIGINAL product under ITEM_BOUND, and to a user with no eligible purchases, is still open (**Q-045**).
+2. **Q-016: one copy per listing.**
+   - Every listing represents one sale (one copy). Multi-copy listings are **not** built in P5.
+   - Once a buyer presses Buy and the order is created, the listing becomes unavailable to other buyers immediately.
+   - A successful transaction makes the listing unavailable permanently.
+   - A cancelled order releases the listing, so it can become available again.
+   - A seller can create another listing for the same or another eligible product.
+3. **C-006: discovery.**
+   - P5 uses a **listing discovery endpoint**. The earlier random-feed proposal (D-016) is **not** used.
+   - Without a price filter, results support price sorting: ascending (lower → higher) and descending (higher → lower).
+   - The API is backend-authoritative and excludes unavailable, unpublished, frozen and rejected listings.
+   - The PDF price-filter bands are used exactly: **₹100–₹500, ₹500–₹1,999, ₹2,000–₹10,000**. They are discovery filters, not hard listing-price limits.
+   - The API contract supports selecting a price filter and refreshing the results.
+   - No additional search technology and no free-text search in P5. D-020 (PostgreSQL search technology) is preserved, but free-text search is not part of P5 unless the owner approves it later.
+   - **Departure from the PDF, recorded:** the §42 owner note says products "come randomly automatically after each refresh". This decision replaces that random order with price bands and price sorting. The rest of the §42 note stands: no seller username or display name on listing cards, and no typing of product names or usernames. SECURITY_MODEL §12 and §13 (threat 11) record the effect on the anti-collusion measures.
+4. **C-012: the reservation lifecycle (D-015 kept).**
+   - The seller's publication reserves the required resale capacity.
+   - A buyer's Buy atomically locks the one-copy listing, so it disappears from discovery immediately.
+   - A successful verified sale consumes the relevant reservation and capacity.
+   - A cancellation releases the listing and makes it available again, according to the PDF cancellation rules.
+   - Concurrent Buy attempts allow exactly **one** active buyer per listing. Race protection is not weakened.
+   - Every reservation, consumption and release stays auditable. No history is deleted.
+5. **Staff approval before P10.**
+   - P5 adds **no** staff-facing or admin approval API, and no temporary customer-facing or fake admin endpoint.
+   - P5 implements and tests a **service-layer staff approval use case** that is sufficient for P5 tests and requires the correct staff authorization internally.
+   - P10 exposes the complete Admin API and UI workflow.
+6. **Per-listing moderation.**
+   - A new ORIGINAL listing requires moderation eligibility before it is publishable.
+   - A RESALE listing of an already-authorized product does **not** need a second content-moderation pass merely because the owner or listing changed.
+   - RESALE display metadata (title, description, display fields) may be changed without re-moderating the already-authorized underlying product.
+   - A seller must **never** be able to replace the underlying product file or content through a metadata update. Any underlying-content change is a product, version or rights operation and must pass the applicable provenance, rights and security gates.
+   - Moderation eligibility is checked before the listing is created and published. The exact state machine is recorded in API_CONTRACT §3 and DATABASE_MODEL §5.
+7. **Licences and the capacity-lot model.**
+   - The licence data model moves into **P5**, so the RESALE rights gate reads authoritative licence data. P5 owns the licence tables and the read model the resale authorization check needs.
+   - **P6** owns purchase finalization and the creation of purchase-derived licence instances. **P5 must not fabricate purchased licences.**
+   - Capacity lots are created **only** from an eligible completed purchase, in the P6 finalization transaction (item 13).
+   - A purchase that gives no applicable resale right creates no resale capacity merely because payment completed.
+   - An eligible purchase's capacity = the authoritative purchase amount + the authoritative reward result of the approved reward system (D-007, D-040).
+   - Capacity accounting stays append-only, with deterministic FIFO consumption.
+8. **Payment destinations stay entirely in P6.** P5 implements no payout-destination management, no payment integration and no payment-provider code. The listing contract gains a destination field only if it genuinely needs an extension point; otherwise the dependency is deferred to P6 entirely.
+9. **Behaviour, fraud and copyright controls.**
+   - P5 uses every control implemented so far.
+   - Controls whose engines are assigned to P8 are represented explicitly as **`PENDING_CONTROL`**, a non-approved state.
+   - P5 must **never** read "P8 is not implemented yet" as "control passed", and no P5 publication path may claim final approval while a required control is `PENDING_CONTROL`. No fake P8 results.
+   - P8 replaces the pending controls with authoritative behaviour, fraud and copyright decisions.
+   - Whether a listing whose only missing controls are `PENDING_CONTROL` may appear in discovery is still open (**Q-046**).
+10. **Q-043: licence-type codes.** No legal meaning is hard-coded. A versioned, platform-controlled licence-type registry is proposed in **D-050**, marked PROPOSED FOR OWNER REVIEW. The code is an identifier; the permissions (resale, transfer, permitted actions, expiry and so on) are explicit policy data. The P5 schema and API support the controlled code, with no free-text authority.
+11. **C-002: discovery bands.** Exactly ₹100–₹500, ₹500–₹1,999, ₹2,000–₹10,000. The top band is **not** extended to ₹30,000, and the bands are **not** hard listing-price rules.
+12. **Q-018: hard listing-price limits.**
+    - Minimum listing price **₹101**; maximum listing price **₹10,000**. Both are backend-enforced.
+    - The effective maximum for a listing = the lower of the configured global or category maximum and the user's authoritative available resale capacity where capacity applies.
+    - Client-supplied maximum-price calculations are ignored.
+    - The values live in versioned policy configuration (§89).
+13. **Capacity-lot eligibility contract (P5/P6).** A purchase produces a capacity lot only when **all** hold:
+    - the purchase is `COMPLETED`;
+    - an active platform licence was issued for it;
+    - the licence carries an applicable resale permission;
+    - no disqualifying product, licence or account restriction applies.
+
+    This is an explicit, tested contract: P5 implements and tests the rule, and P6 applies it in finalization. The PDF rule stands: a purchase alone never creates resale rights (§0A, §6).
+
+**Additional behaviour (owner):**
+- Buy makes the listing unavailable atomically; a second concurrent buyer never obtains the same listing.
+- If the buyer's order is cancelled under the approved cancellation rules, the listing becomes available again.
+- A discovery refresh reflects the current availability.
+- Price filters and price sorting are server-side query semantics, never client-side filtering of an untrusted dataset.
+- Cards and detail responses never expose unpublished, frozen or rejected listings.
+
+**Recorded readings for owner confirmation** (each is also listed in its open question):
+- **Order cancellation vs capacity.** Item 4's "cancellation releases" is read as releasing the buyer's hold: the listing returns from `LOCKED` to `PUBLISHED` and the seller's capacity reservation stays active, because the listing is available again. Only a seller cancellation, a staff removal or a sale ends the reservation (**Q-047**).
+- **Where Buy lives.** Order creation is P6 (`POST /v1/orders`), and it includes the payment instruction P5 must not build (item 8). P5 therefore builds the listing-side atomic lock, unlock and sold transitions with their race tests at the service layer, and P6's order creation calls the lock in its own transaction (**Q-047**).
+- **Discovery path.** The listing discovery endpoint is `GET /v1/listings`. PDF §59 names `GET /v1/products` for discovery; that list endpoint is not built. `GET /v1/products/{id}` stays the product-detail family (**Q-048**).
+- **Price limits** are inclusive: ₹101 ≤ price ≤ ₹10,000.
+- **Band edges** are applied exactly as written, as inclusive ranges, so a ₹500 listing appears under both of the first two filters (**Q-048**).
+- **Tests.** P5 application code creates no licences and no capacity lots. Integration tests insert licence and lot rows directly through the test harness, as the P4 tests publish test policies, to exercise the RESALE gate and the capacity checks.
+- **Staff roles for the service-layer approval** are those in the "Product/listing moderation" row of the SECURITY_MODEL matrix (MODERATOR, ADMIN, SUPER_ADMIN). That matrix stays a proposal until P10 (D-031).
+
+**Still open for P5:** Q-043 (the D-050 proposal), Q-045, Q-046, Q-047, Q-048, the rest of Q-018 (including the large-value-listing step-up threshold), Q-040 (runtime), and the rest of Q-024.
+
+## D-050 — Licence-type code registry and proposed V1 codes · Approved by owner in part (D-051, 2026-09-27): the registry and the two `PERSONAL_*` codes only (Q-043)
+**Owner (D-051):** V1 has only `PERSONAL_NO_RESALE` and `PERSONAL_RESALE`. The two `COMMERCIAL_*` codes below are **not** adopted. The proposal is kept for the record.
+
+**Nothing here is a final legal meaning.** The owner (and counsel where needed) must approve the codes and their meaning before they are published.
+
+**Proposed mechanism:**
+- A versioned policy `licence.types`, in the same pattern as `uploads.rules` and `rights.declarations` (D-048). For each code it holds: a display name, `permitted_actions`, `resale_allowed`, `transfer_allowed`, `derivative_creation_allowed`, `derivative_resale_allowed`, the term, the platform terms version it refers to, and whether the code may be offered on new listings.
+- The code is only an identifier. The permission values are policy data.
+- Listings and licences store the code **and** the policy version. A licence copies the permission values at issuance, so a later policy change never rewrites an existing licence (§6: licences are never rewritten).
+- With no active policy, an ORIGINAL listing cannot be created, because no code can be offered (fail closed). A code the resale gate cannot resolve never counts as permitting resale.
+- Free text is never authoritative. An external licence's name stays evidence only (D-048 item 4).
+- An ORIGINAL listing offers one active code, chosen by the seller from the registry. A RESALE listing inherits the code of the licence being resold; a reseller can never upgrade it.
+
+**Proposed V1 codes (engineering semantics only):**
+
+| Code | Proposed meaning | `permitted_actions` | Resale | Transfer | Derivative creation | Derivative resale | Term |
+|---|---|---|---|---|---|---|---|
+| `PERSONAL_NO_RESALE` | Personal, non-commercial use in the app. Cannot be resold. | `VIEW_IN_APP`, `PERSONAL_USE` | no | no | no | no | perpetual until revoked |
+| `PERSONAL_RESALE` | As above, and may be resold through the marketplace. The licence moves to the buyer and the seller's licence ends (§6 transfer chain). | `VIEW_IN_APP`, `PERSONAL_USE` | yes | yes | no | no | perpetual until revoked |
+| `COMMERCIAL_NO_RESALE` | Personal and commercial use. Cannot be resold. | `VIEW_IN_APP`, `PERSONAL_USE`, `COMMERCIAL_USE` | no | no | no | no | perpetual until revoked |
+| `COMMERCIAL_RESALE` | Personal and commercial use, and may be resold through the marketplace as a transfer. | `VIEW_IN_APP`, `PERSONAL_USE`, `COMMERCIAL_USE` | yes | yes | no | no | perpetual until revoked |
+
+**Notes for the owner's review:**
+- Only the two `*_RESALE` codes could ever satisfy the capacity-lot eligibility contract (D-049 item 13).
+- Every derivative flag is `no`. §6 requires explicit derivative rights, and none are proposed until their legal meaning is defined.
+- No fixed-term codes are proposed for V1.
+- **Tension to resolve:** under §0A, Owned Things are viewed in the app only, with no download, share or export. What `COMMERCIAL_USE` can mean for content the buyer cannot take out of the app is exactly what the owner and counsel must define, or the two `COMMERCIAL_*` codes can be dropped from V1.
+- The product card's "Licence: Transferable" indicator (§25) would be derived from `transfer_allowed`.
+
+## D-051 — P5 go-ahead: pooled capacity, licence types and fail-closed controls · Owner decision (P5 implementation instruction, 2026-09-27) — resolves Q-043, Q-045, Q-046; amends D-049 items 1 and 9; approves D-050 in part
+The owner started P5 and decided the questions left open by D-049:
+1. **Q-043 / D-050 — licence types.** V1 has exactly two platform licence types: `PERSONAL_NO_RESALE` and `PERSONAL_RESALE`. There is no commercial-use licence in V1. They are STrading platform licences: they grant no copyright ownership and no external commercial rights. The versioned `licence.types` registry of D-050 is adopted for these two codes (seeded by migration 0007).
+2. **Q-045 — the intended model is POOLED.**
+   - POOLED capacity is the intended V1 business model, and ORIGINAL and RESALE listings both use the pooled ceiling.
+   - The §12 legal gate stays: `FEATURE_FLAG_POOLED_RESALE_CAPACITY` is FALSE in production until legal counsel approves. Legal approval has **not** happened.
+   - The P2 configuration rules stay: POOLED can only be configured while the flag is on. The model is never silently substituted: POOLED without the flag grants no capacity, and ITEM_BOUND applies only when it is the configured model.
+   - Zero eligible capacity means a user cannot create a sellable listing. There is no free ceiling. Consequence, recorded: while the configured model is ITEM_BOUND, an ORIGINAL product (which has no purchased-item lot) has no capacity, so ORIGINAL listings fail closed until the pooled model is lawfully enabled.
+   - This amends D-049 item 1 ("ITEM_BOUND stays the safer production model"): ITEM_BOUND stays the *configured default* while the legal gate is closed; it is not the intended model.
+3. **Q-046 — pending controls fail closed.** A listing with a required control in `PENDING_CONTROL` is **not** published and **not** discoverable. P5 never treats "P8 is not implemented" as a pass and never fabricates a P8 result. Consequence, recorded: in real use no listing reaches discovery before P8 supplies authoritative results.
+4. **The ORIGINAL rights gate (owner rule A).** An ORIGINAL listing needs the seller's authoritative, accepted `ORIGINAL_CREATION` provenance, an eligible product and version, the moderation path and sufficient capacity. Q-049 records how this compares with PDF §7 and §28.
+5. **Confirmed from D-049:** one copy per listing; RESALE of an authorized product needs no second moderation; metadata edits never swap content; payment destinations stay in P6; P8 controls are never fabricated; ₹101 minimum and ₹10,000 maximum; the three PDF discovery bands with price sorting; no random feed; no free-text search in P5; capacity lots only from eligible completed purchases (P6).
+6. **Q-047 and Q-048** are resolved from the PDF and these decisions in D-052.
+
+## D-052 — Phase 5 engineering specifics · Implementation decision (P5, 2026-09-27) — resolves Q-047, Q-048; implements D-049 and D-051
+The engineering choices made to implement D-049 and D-051. None changes a business rule; the owner reviews them with the P5 PR.
+
+**Resolutions (Q-047, Q-048).**
+- **The buyer hold (Q-047).** P5 builds the listing-side hold as a service interface (`listings.lifecycle.hold_listing`) with race tests; P6's `POST /v1/orders` calls it inside its own transaction. There is no P5 buy endpoint, because order creation includes the payment instruction P5 must not build (D-049 item 8). The hold takes a caller-supplied expiry (order timers are Q-005, P6) and returns a server-generated **hold token**; releasing the hold and completing the sale need the token, so a stale caller can never undo a newer hold. An expired hold is available again: discovery and a new hold treat it as available, and `expire_holds` tidies the state for a future sweeper (D-014).
+- **What a cancelled order releases (Q-047).** The buyer's hold only: the listing returns to `PUBLISHED`, and the seller's capacity reservation stays active, because the listing is available again. A seller cancellation or a staff removal releases the reservation; a sale consumes it. A released listing is shown and buyable only while its seller, product and licence are still eligible (checked live by discovery and by the hold), so no separate "ineligible" state is needed.
+- **Discovery (Q-048).** `GET /v1/listings`, the owner's "listing discovery endpoint" (PDF §59 names `GET /v1/products`; that list endpoint is not built). Default order: newest published first (§27's "freshness"; P5 has no relevance or review signals). `price_asc` and `price_desc` work with or without a band. Bands apply exactly as written, inclusive at both ends, so a ₹500 listing appears under both of the first two filters; prices are in paise, so ₹1,999.01–₹1,999.99 falls in no band but appears unfiltered. No other §25 filter in P5 (category, licence type, rating, newest, popular and resale-permitted wait for an owner decision). Unknown query parameters are ignored; there is no search parameter. Paging uses an opaque server cursor bound to the sort.
+- **Detail page (Q-048).** `GET /v1/listings/{id}` shows the §26 fields (preview, title, type, description, file information, price, licence, resale rights, purchase reward with the verbatim disclaimer, version) and **no seller identity** (§42). The creator-information section stays empty in P5.
+- **Metadata and price edits (Q-048).** `PATCH /v1/listings/{id}` edits the display title and description of ORIGINAL and RESALE listings (owner rule J) in `DRAFT`, `PENDING_CONTROLS` and `PUBLISHED`, without re-moderation. The price changes only in `DRAFT`, because the reservation is sized to it (also enforced by the database trigger). No edit can change the product, version, file, licence code or source licence (no column grant).
+- **The listing-limit preview.** `POST /v1/listings/resale-preview` (the owner's path; the listing does not exist yet while the price is typed, §13 step 7) returns `max_allowed`, `min_allowed`, `within_limit` and an explanation worded as a listing limit, never a balance (§79).
+
+**Schema (migration 0007).**
+- Licence tables (`licenses`, `license_status_events`, `licence_transfer_events`) with the registry code, its policy version and the permission snapshot; read-only in P5.
+- `listings` with the `hold_*` columns (buyer, token, reference, expiry, time) and `sale_order_id`; a `CHECK` that the hold columns are set exactly while `LOCKED` and never to the seller; one non-terminal listing per licence (partial unique index).
+- Append-only `listing_status_events` and `listing_control_results`.
+- Capacity: immutable lots (`UNIQUE(source_order_id)`, `UNIQUE(source_license_id)`, total = principal + reward); reservations (one per listing) whose end is a separate unique **closure** row (`CONSUMED` or `RELEASED`), so the whole ledger is append-only; consumptions (`UNIQUE(sale_order_id, lot_id)`); adjustments (P10). `ledger.resale_capacity_lot_balances` derives the remaining capacity.
+- Foreign keys to `core.orders` are added in P6 (the columns exist now).
+
+**Guards.** A trigger keeps new listings `DRAFT`, limits the consumer API role to the P5 transitions, keeps terminal states closed, allows `SOLD` only from `LOCKED`, fixes the price after `DRAFT`, and requires `core.listing_controls_passed` for `PUBLISHED` (every P8 control passed and no latest `FAILED`), for every role including the owner. A second trigger stops the consumer API role from recording a P8 control as anything but `PENDING_CONTROL`. Column grants: the API role writes only the P5 listing columns, reservations and closures; the admin role writes decisions, sale completion, lots, consumptions and adjustments; nobody writes licences in P5.
+
+**Concurrency.** Capacity reads and writes for one user run under a transaction-scoped advisory lock on that user (`pg_advisory_xact_lock(hashtextextended('capacity:<user>', 0))`, the runtime-configuration pattern) instead of D-015's `SELECT … FOR UPDATE`: there is no mutable capacity row to lock, and the advisory lock also serializes the first reservation of a user with no lots. Lock order: listing row, then capacity scope. The hold locks the listing row and re-checks availability, so exactly one concurrent buyer wins.
+
+**Capacity model reading.** `effective_capacity_model` returns POOLED only with the flag on, ITEM_BOUND when configured, and nothing otherwise. Under ITEM_BOUND a RESALE listing is bounded by the lot of the licence it resells (also capped by the user's overall availability, so capacity reserved under another model is never counted twice); an ORIGINAL listing has no capacity. FIFO consumption takes lots oldest first (`created_at`, then id).
+
+**Interfaces for later phases (no endpoints).** P6: `hold_listing`, `release_hold`, `expire_holds`, `complete_sale` (consumes FIFO, marks `SOLD`) and `issue_lot_for_completed_purchase` (reads the licence facts from the database and applies the D-049 item 13 contract; returns nothing for an ineligible purchase). P8: `record_control_result` (publishes when every control has passed, freezes when one fails); the outbox event `listing.publication_requested` lists the pending controls. P10: `decide_product_moderation` and `freeze_listing` (a staff principal with MODERATOR, ADMIN or SUPER_ADMIN, per the proposed SECURITY_MODEL matrix).
+
+**Errors.** `PRICE_LIMIT_EXCEEDED` (422, `max_allowed`), `PRICE_BELOW_MINIMUM` (422, `min_allowed`), `RIGHTS_NOT_VERIFIED` (409), `RESALE_NOT_PERMITTED` (403), `LISTING_UNAVAILABLE` (409, for P6). A missing or malformed P5 policy answers `503` (fail closed).
+
+**Abuse limits** (engineering defaults, not business limits): 30 listing creations and 600 listing-limit previews per user per hour.
+
+**Tests.** P5 code creates no licence and no lot. Integration tests seed licences and approved products through the test harness (as the table owner) and issue lots through the real P6 interface on the admin role; P8 results are recorded only through the P8 interface on the admin role.
+
+## D-053 — Rate results round down to the paisa · Owner decision (P5, 2026-09-27) — supersedes D-007's half-up rounding for rate calculations
+- **Every rate calculation drops any fraction of a paisa (rounds down):** the purchase reward (6.2% + ₹5), the referral commission (0.5%) and any other basis-point rate. The owner's example: ₹2,129 × 6.2% + ₹5 = ₹136.998 → **₹136.99**, not ₹137.00.
+- Formula: `reward_paise = round_down(price_paise × rate_bps / 10000) + fixed_reward_paise`, in integer arithmetic `(price_paise × rate_bps) // 10000` for non-negative amounts. When a rate is applied to a negative amount (a reversal), the fraction of a paisa is dropped symmetrically, so a recomputed reversal equals the exact negation. This concerns fractions of a paisa only; balances themselves may be negative and are never clamped (D-054).
+- Whole-paisa results are unchanged: ₹2,000 → ₹129.00, ₹700 → ₹48.40, ₹5,000 → ₹315.00 (D-040's expected values stand). The referral commission on ₹2,000 stays ₹10.00; on ₹2,129 it is ₹10.64 (1,064.5 paise → 1,064).
+- Implemented in `backend/src/strading/domain/money.py` (`round_down_div`, `apply_rate_bps`), a documented change to a P2 component. `round_half_up_div` stays available but no rate uses it.
+- Everything else in D-007 and D-040 stands: paise, basis points, 1 point = ₹1, behaviour points in tenths, no floats. The P6 reward configuration records the rounding rule as `DOWN_PAISE`.
+
+## D-054 — Capacity deficits carry forward; over-commitment and seller overpayment are deducted automatically · Owner decision (P5, 2026-09-27) — clarifies D-039 for capacity; builds on D-015
+The owner explained how a user's value balance (the resale capacity, "total value for selling items", §35/§37) behaves:
+1. **Deficits carry forward.** An admin may deduct value from the seller's side or any side (for example after a person sent too much money and asked support for help). The derived total may reach zero or go **negative**. It is never clamped or reset in the ledger; later eligible purchases first offset the deficit, because every figure is a sum of append-only entries. Only the usable listing ceiling is floored at zero, so a user with zero or negative capacity cannot list.
+2. **Admin credits are usable.** A positive adjustment not tied to a purchase lot (for example §35 "raise the value") counts towards the ceiling and is consumable: a pooled sale takes the lots first (FIFO), then the credit (a consumption row without a lot).
+3. **Over-commitment is identified and deducted automatically.** Publication already reserves capacity, so two listings can never be published beyond the available capacity (race-tested). If capacity falls after publication (a correction) and the listings sell, the sale still completes: the part the lots and credit cannot cover is recorded as a consumption without a lot, which becomes a deficit on the seller that later purchases offset. The system flags it (audit `capacity.deficit_recorded`, outbox `capacity.deficit_recorded`) for staff review. `capacity.position` reports the total, the reserved amount and the over-committed amount for monitoring.
+4. **Seller overpayment is deducted.** Whenever extra payment reaches the seller's side, that extra amount is deducted from the seller's capacity by an automatic SYSTEM adjustment (`deduct_seller_overpayment`), recorded once per order (a unique source index), and flagged when it leaves a deficit. **P6 verification decides that an overpayment happened and its amount** and calls this interface; P5 has no caller.
+
+**Schema (migration 0007, amended before merge):** `resale_capacity_consumptions.lot_id` may be NULL (drawn from the pool credit or recorded as a deficit); `resale_capacity_adjustments` gains `actor_type` (`ADMIN` or `SYSTEM`; `admin_id` only for ADMIN), `source_type` (`SELLER_OVERPAYMENT`) and `source_ref` (the order), with a unique index on the source.
+
+**Rounding is separate.** D-053's "symmetric, towards zero" note only concerns the fraction of a paisa when a rate is applied to a negative amount (so a reversal equals the exact negation). It never clamps a balance to zero.

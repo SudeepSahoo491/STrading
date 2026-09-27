@@ -4,8 +4,9 @@
   the consent policy is published they answer ``503`` (Q-040, D-045). They also need an
   ``Idempotency-Key`` (D-041); keys on ``/products/{id}/...`` are scoped to the path.
 * Reads need ownership only: another user's product answers ``404`` like a missing one.
-* ``GET /v1/products/{id}`` is the owner's view in P4. Public product detail arrives with
-  discovery (P5); ``POST /v1/products/{id}/report`` belongs to P8 (D-048).
+* ``GET /v1/products/{id}`` is the owner's view. The public detail of a product on sale is the
+  listing detail ``GET /v1/listings/{id}`` (P5, D-052); ``POST /v1/products/{id}/report`` belongs
+  to P8 (D-048).
 """
 
 from __future__ import annotations

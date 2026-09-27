@@ -31,6 +31,13 @@ class ErrorDetail(StrictModel):
     type: str
 
 
+class MoneyOut(StrictModel):
+    """The API money shape (§55): integer paise plus a preformatted display string."""
+
+    amount_paise: int
+    display: str
+
+
 class ErrorBody(StrictModel):
     code: str
     message: str
@@ -39,6 +46,9 @@ class ErrorBody(StrictModel):
     retry_after_seconds: int | None = None
     # Set on UPLOAD_REJECTED: a fixed public reason code (D-047 item 19).
     reason: str | None = None
+    # Set on PRICE_LIMIT_EXCEEDED / PRICE_BELOW_MINIMUM: the server-computed limit (§76).
+    max_allowed: MoneyOut | None = None
+    min_allowed: MoneyOut | None = None
 
 
 class ErrorEnvelope(StrictModel):
@@ -70,6 +80,8 @@ def error_response(
     headers: dict[str, str] | None = None,
     retry_after_seconds: int | None = None,
     reason: str | None = None,
+    max_allowed: MoneyOut | None = None,
+    min_allowed: MoneyOut | None = None,
 ) -> JSONResponse:
     body = ErrorEnvelope(
         error=ErrorBody(
@@ -78,6 +90,8 @@ def error_response(
             details=details,
             retry_after_seconds=retry_after_seconds,
             reason=reason,
+            max_allowed=max_allowed,
+            min_allowed=min_allowed,
         ),
         request_id=current_request_id(),
     )
