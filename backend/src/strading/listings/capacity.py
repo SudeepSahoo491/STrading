@@ -22,6 +22,13 @@ capacity scope.
 **Append-only.** Lots never change; a reservation ends with a separate closure row, unique
 per reservation; consumptions and adjustments are inserted, never updated. Remaining capacity
 is derived by ``ledger.resale_capacity_lot_balances``.
+
+**Admin adjustments (owner, D-054).** An adjustment tied to a lot changes that lot. One not
+tied to a lot changes the user's *pool credit*, which may be negative: a deduction can leave
+the user's total at zero or below, the deficit is **never clamped** in the ledger, and later
+eligible purchases offset it simply because every figure is a sum. Only the usable listing
+ceiling is floored at zero. A positive pool credit is consumable: a pooled sale takes the
+lots first (FIFO), then the credit (a consumption row without a lot).
 """
 
 from __future__ import annotations
@@ -37,14 +44,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import Actor, record_audit
-from strading.core.ids import uuid7
+from strading.core.ids import new_public_id, uuid7
 from strading.db.models.capacity import (
+    CapacityAdjustment,
     CapacityConsumption,
     CapacityLot,
     CapacityReservation,
     CapacityReservationClosure,
 )
 from strading.db.public_ids import insert_with_public_id
+from strading.ops.outbox import enqueue_event
 from strading.runtime_config import (
     CAPACITY_MODEL_KEY,
     POOLED_CAPACITY_FLAG,
@@ -89,15 +98,29 @@ async def lock_capacity_scope(session: AsyncSession, user_id: uuid.UUID) -> None
 # ---- FIFO allocation (pure) ----------------------------------------------------------------
 @dataclass(frozen=True, slots=True)
 class Allocation:
-    lot_id: uuid.UUID
+    lot_id: uuid.UUID | None  # None: the user's pool credit (D-054)
     amount_paise: int
 
 
-def allocate_fifo(amount_paise: int, lots: Sequence[tuple[uuid.UUID, int]]) -> list[Allocation]:
+def allocate_fifo(
+    amount_paise: int, lots: Sequence[tuple[uuid.UUID | None, int]]
+) -> list[Allocation]:
     """Take ``amount_paise`` from ``lots`` in the given order (oldest first, §12).
 
-    ``lots`` are ``(lot_id, remaining_paise)``, already in deterministic FIFO order. Lots with
-    nothing remaining are skipped. Raises ``CapacityError`` if the lots cannot cover it."""
+    ``lots`` are ``(lot_id, remaining_paise)``, already in deterministic FIFO order; a last
+    entry with ``lot_id=None`` is the pool credit. Entries with nothing remaining (or a
+    deficit) are skipped. Raises ``CapacityError`` if they cannot cover it."""
+    allocations, shortfall = allocate_with_shortfall(amount_paise, lots)
+    if shortfall:
+        raise CapacityError("Not enough capacity to cover the sale.")
+    return allocations
+
+
+def allocate_with_shortfall(
+    amount_paise: int, lots: Sequence[tuple[uuid.UUID | None, int]]
+) -> tuple[list[Allocation], int]:
+    """Like ``allocate_fifo``, but returns what the sources could not cover instead of
+    raising. Used when a sale must complete although the seller is over-committed (D-054)."""
     if amount_paise <= 0:
         raise CapacityError("The amount must be positive.")
     allocations: list[Allocation] = []
@@ -110,18 +133,29 @@ def allocate_fifo(amount_paise: int, lots: Sequence[tuple[uuid.UUID, int]]) -> l
         take = min(remaining, outstanding)
         allocations.append(Allocation(lot_id, take))
         outstanding -= take
-    if outstanding:
-        raise CapacityError("Not enough capacity to cover the sale.")
-    return allocations
+    return allocations, outstanding
 
 
 # ---- availability ----------------------------------------------------------------------------
+# The pool credit: admin adjustments not tied to a lot, minus what sales took from it. It may
+# be negative (a deficit carried forward, D-054). Both queries spell it out in full.
+_CREDIT = text(
+    """
+    SELECT
+      COALESCE((SELECT SUM(amount_paise) FROM ledger.resale_capacity_adjustments
+                WHERE user_id = :u AND lot_id IS NULL), 0)
+      - COALESCE((SELECT SUM(consumed_amount_paise) FROM ledger.resale_capacity_consumptions
+                  WHERE user_id = :u AND lot_id IS NULL), 0) AS credit
+    """
+)
 _POOLED_AVAILABLE = text(
     """
     SELECT
       COALESCE((SELECT SUM(remaining_paise) FROM ledger.resale_capacity_lot_balances
                 WHERE user_id = :u), 0)
       + COALESCE((SELECT SUM(amount_paise) FROM ledger.resale_capacity_adjustments
+                  WHERE user_id = :u AND lot_id IS NULL), 0)
+      - COALESCE((SELECT SUM(consumed_amount_paise) FROM ledger.resale_capacity_consumptions
                   WHERE user_id = :u AND lot_id IS NULL), 0)
       - COALESCE((SELECT SUM(r.reserved_paise) FROM ledger.resale_capacity_reservations r
                   WHERE r.user_id = :u AND NOT EXISTS (
@@ -149,9 +183,15 @@ _FIFO_LOTS = text(
 )
 
 
-async def pooled_available(session: AsyncSession, user_id: uuid.UUID) -> int:
+async def pooled_total(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """The user's derived total, which may be negative after an admin deduction (D-054)."""
     value: int = (await session.execute(_POOLED_AVAILABLE, {"u": user_id})).scalar_one()
-    return max(int(value), 0)
+    return int(value)
+
+
+async def pooled_available(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """What may still be reserved: the total, floored at zero (a deficit is not a ceiling)."""
+    return max(await pooled_total(session, user_id), 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,9 +284,16 @@ async def consume(
 ) -> list[Allocation]:
     """Consume the listing's reservation for a verified sale (called by P6 finalization).
 
-    POOLED takes the reserved amount from the seller's lots, oldest first (§12); ITEM_BOUND
-    takes it from the lot of the licence being resold. The caller holds the listing row lock;
-    this takes the capacity-scope lock itself."""
+    POOLED takes the reserved amount from the seller's lots, oldest first (§12), then from a
+    positive pool credit; ITEM_BOUND takes it from the lot of the licence being resold. The
+    caller holds the listing row lock; this takes the capacity-scope lock itself.
+
+    **Over-commitment (owner, D-054).** If capacity fell after the listing was published (an
+    admin deduction, a correction), the sources may not cover the sale. The sale still
+    completes: the uncovered part is recorded as a consumption without a lot, which makes the
+    seller's pool credit negative, so the extra value is deducted automatically and later
+    eligible purchases offset it. The deficit is audited and announced on the outbox
+    (``capacity.deficit_recorded``) for staff review."""
     row = (await session.execute(_ACTIVE_RESERVATION, {"listing": listing_id})).one_or_none()
     if row is None:
         raise CapacityError("The listing has no active capacity reservation.")
@@ -262,12 +309,18 @@ async def consume(
                 {"lot": row.lot_id},
             )
         ).scalar_one()
-        allocations = allocate_fifo(amount, [(row.lot_id, int(remaining))])
+        sources: list[tuple[uuid.UUID | None, int]] = [(row.lot_id, int(remaining))]
     else:
         lots = (await session.execute(_FIFO_LOTS, {"u": row.user_id})).all()
-        allocations = allocate_fifo(
-            amount, [(lot.lot_id, int(lot.remaining_paise)) for lot in lots]
-        )
+        credit = int((await session.execute(_CREDIT, {"u": row.user_id})).scalar_one())
+        sources = [(lot.lot_id, int(lot.remaining_paise)) for lot in lots]
+        sources.append((None, credit))  # lots first (FIFO), then the pool credit (D-054)
+    allocations, shortfall = allocate_with_shortfall(amount, sources)
+    if shortfall:
+        # Over-committed: the extra value becomes a deficit on the pool credit (D-054).
+        credit_part = sum(a.amount_paise for a in allocations if a.lot_id is None)
+        allocations = [a for a in allocations if a.lot_id is not None]
+        allocations.append(Allocation(None, credit_part + shortfall))
     for allocation in allocations:
         await session.execute(
             pg_insert(CapacityConsumption).values(
@@ -289,7 +342,130 @@ async def consume(
             sale_order_id=sale_order_id,
         )
     )
+    if shortfall:
+        await _flag_deficit(
+            session,
+            user_id=row.user_id,
+            amount_paise=shortfall,
+            cause="SALE_OVER_COMMITTED",
+            reference=str(sale_order_id),
+        )
     return allocations
+
+
+async def _flag_deficit(
+    session: AsyncSession, *, user_id: uuid.UUID, amount_paise: int, cause: str, reference: str
+) -> None:
+    """Audit and announce a deficit so staff see it (identified automatically, D-054)."""
+    public_id: str = (
+        await session.execute(
+            text("SELECT public_id FROM core.users WHERE id = :u"), {"u": user_id}
+        )
+    ).scalar_one()
+    await enqueue_event(
+        session,
+        aggregate_type="capacity",
+        aggregate_id=public_id,
+        event_type="capacity.deficit_recorded",
+        payload={"user_id": public_id, "amount_paise": amount_paise, "cause": cause},
+    )
+    await record_audit(
+        session,
+        actor=Actor.system("capacity"),
+        action="capacity.deficit_recorded",
+        resource_type="capacity",
+        resource_id=public_id,
+        after={"amount_paise": amount_paise, "cause": cause, "reference": reference},
+    )
+
+
+# ---- monitoring and automatic deductions (D-054) ---------------------------------------------
+@dataclass(frozen=True, slots=True)
+class CapacityPosition:
+    """A user's capacity at a glance, for staff and for automatic checks (never shown as a
+    balance to the user, §79). ``total_paise`` may be negative; ``over_committed_paise`` is how
+    much of the active reservations is no longer backed by capacity."""
+
+    total_paise: int
+    reserved_paise: int
+    over_committed_paise: int
+
+
+_RESERVED = text(
+    """
+    SELECT COALESCE(SUM(r.reserved_paise), 0) FROM ledger.resale_capacity_reservations r
+    WHERE r.user_id = :u AND NOT EXISTS (
+        SELECT 1 FROM ledger.resale_capacity_reservation_closures c WHERE c.reservation_id = r.id)
+    """
+)
+
+
+async def position(session: AsyncSession, user_id: uuid.UUID) -> CapacityPosition:
+    total = await pooled_total(session, user_id)
+    reserved = int((await session.execute(_RESERVED, {"u": user_id})).scalar_one())
+    return CapacityPosition(total, reserved, max(0, min(reserved, -total)))
+
+
+AdjustmentSource = Literal["SELLER_OVERPAYMENT"]
+
+
+async def deduct_seller_overpayment(
+    session: AsyncSession,
+    *,
+    seller_user_id: uuid.UUID,
+    order_id: uuid.UUID,
+    overpaid_paise: int,
+    reason: str,
+) -> str | None:
+    """Deduct from the seller's capacity the extra money they received for an order (owner,
+    D-054). **The P6 verification decides that an overpayment happened and its amount**; P5
+    has no caller. Recorded once per order (a unique source index): a repeated call changes
+    nothing and returns ``None``. The deduction may leave a deficit, which carries forward."""
+    if overpaid_paise <= 0:
+        raise CapacityError("An overpayment must be positive.")
+    await lock_capacity_scope(session, seller_user_id)
+    public_id = new_public_id("ADJ")
+    inserted = (
+        await session.execute(
+            pg_insert(CapacityAdjustment)
+            .values(
+                id=uuid7(),
+                public_id=public_id,
+                user_id=seller_user_id,
+                amount_paise=-overpaid_paise,
+                adjustment_kind="DELTA",
+                reason=reason.strip() or "Seller overpayment",
+                actor_type="SYSTEM",
+                source_type="SELLER_OVERPAYMENT",
+                source_ref=order_id,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["source_type", "source_ref"],
+                index_where=text("source_type IS NOT NULL"),
+            )
+            .returning(CapacityAdjustment.public_id)
+        )
+    ).scalar_one_or_none()
+    if inserted is None:
+        return None
+    await record_audit(
+        session,
+        actor=Actor.system("capacity"),
+        action="capacity.overpayment_deducted",
+        resource_type="capacity_adjustment",
+        resource_id=inserted,
+        after={"amount_paise": -overpaid_paise, "order_id": str(order_id)},
+    )
+    after = await position(session, seller_user_id)
+    if after.total_paise < 0:
+        await _flag_deficit(
+            session,
+            user_id=seller_user_id,
+            amount_paise=-after.total_paise,
+            cause="SELLER_OVERPAYMENT",
+            reference=str(order_id),
+        )
+    return inserted
 
 
 # ---- lot issuance (the P6 finalization interface) -----------------------------------------

@@ -39,6 +39,7 @@ A secure **Android digital marketplace** for legitimately licensable digital pro
   - payment destinations stay in P6;
   - P8 controls are `PENDING_CONTROL`, never "passed"; a listing with a pending control is neither published nor discoverable.
   - Rate results round down to the paisa (D-053).
+  - Capacity may go negative after a deduction: the deficit carries forward and later purchases offset it; over-commitment and seller overpayment are deducted automatically and flagged (D-054).
 - **Still open after P5:** Q-049 (accepted `LICENSED_RESALE` provenance as an ORIGINAL listing? P5 implements the stricter rule A), the rest of Q-018 (large-value-listing step-up threshold), Q-040 (runtime), the rest of Q-024, D-004, Q-039, Q-042, Q-044.
 - **Do not start any later phase until the owner explicitly approves it.** Each phase needs its own go-ahead; no other wording counts as permission.
 - After that command, follow [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) **one phase at a time**. Stop at every phase boundary with a verification report. Never build the whole app in one go.

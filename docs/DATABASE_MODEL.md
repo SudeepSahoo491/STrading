@@ -247,12 +247,12 @@ id, user_id, listing_id (unique), lot_id (ITEM_BOUND only), capacity_model, rese
 - ITEM_BOUND reserves against the lot of the licence being resold; an ORIGINAL listing has no capacity under ITEM_BOUND (D-051 item 2). POOLED (the intended model, behind the legal flag) reserves against the user's pooled scope and allocates FIFO lots on consumption.
 
 ### `ledger.resale_capacity_consumptions` (PDF)
-id, user_id, sale_order_id, listing_id, lot_id, consumed_amount_paise, created_at. `UNIQUE(sale_order_id, lot_id)`.
+id, user_id, sale_order_id, listing_id, lot_id, reservation_id, consumed_amount_paise, created_at. `UNIQUE(sale_order_id, lot_id)`. `lot_id` NULL means the amount came from the user's pool credit, or was not covered at all and became a deficit (D-054).
 
 ### `ledger.resale_capacity_adjustments` (PDF)
-id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`; D-039, which superseded D-009 with the same two kinds), created_at.
+id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`; D-039, which superseded D-009 with the same two kinds), actor_type (`ADMIN`, or `SYSTEM` for automatic deductions; `admin_id` only for ADMIN), source_type (`SELLER_OVERPAYMENT`) + source_ref (the order), created_at. Unique on (source_type, source_ref): an automatic deduction happens once per source (D-054). Append-only.
 
-**Derived available capacity:**
+**Derived available capacity** (the total may be negative after a deduction and is never clamped in the ledger; only the listing ceiling is floored at zero, D-054; the pool credit = adjustments without a lot − consumptions without a lot):
 - ITEM_BOUND: per licence = the lot for that licence, minus reservations and consumptions, plus adjustments.
 - POOLED: the sum over ACTIVE lots.
 

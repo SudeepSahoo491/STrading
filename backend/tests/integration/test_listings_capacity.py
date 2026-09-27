@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from strading.core.errors import AppError
+from strading.core.ids import new_public_id
 from strading.domain.money import purchase_reward_paise
 from strading.listings import capacity, lifecycle
 from tests.integration.conftest import DbUrls
@@ -404,6 +405,201 @@ async def test_release_and_expiry_restore_availability_and_a_sale_ends_it(db_url
             db_urls.migrator, "SELECT kind FROM ledger.resale_capacity_reservation_closures"
         )
         assert closure == [("CONSUMED",)]
+
+
+# ---- admin adjustments: deficits carry forward, credits are consumable (owner, D-054) -------
+async def adjust(db_urls: DbUrls, user: uuid.UUID, amount_paise: int) -> None:
+    """A staff adjustment not tied to a lot (the P10 admin API will write these)."""
+    await execute(
+        db_urls.admin,
+        "INSERT INTO ledger.resale_capacity_adjustments (id, public_id, user_id, amount_paise, "
+        "adjustment_kind, reason, admin_id) VALUES (gen_random_uuid(), :pid, :u, :amount, "
+        "'DELTA', 'support case: payment sent twice', 'ADM-TEST')",
+        {"pid": new_public_id("ADJ"), "u": user, "amount": amount_paise},
+    )
+
+
+async def test_an_admin_deduction_leaves_a_deficit_that_later_purchases_offset(
+    db_urls: DbUrls,
+) -> None:
+    await enable_pooled(db_urls)
+    async with p5_env(db_urls) as env:
+        alice = await env.api.member(PHONES[30], "alice")
+        bob = await env.api.member(PHONES[31], "bob")
+        alice_id, bob_id = (
+            await user_id(db_urls, alice.public_id),
+            await user_id(db_urls, bob.public_id),
+        )
+        await lot(env, alice_id, bob_id, 100_000, 0)
+        await adjust(db_urls, alice_id, -150_000)  # the admin deducts more than she has
+        async with env.db.transaction() as session:
+            assert await capacity.pooled_total(session, alice_id) == -50_000  # never clamped
+            assert await capacity.pooled_available(session, alice_id) == 0
+        product = await seed_product(db_urls, alice_id)
+        refused = await env.api.original(alice, product, 10_100)
+        assert refused.json()["error"]["max_allowed"]["amount_paise"] == 0
+
+        # A later eligible purchase first offsets the deficit (₹800 - ₹500 = ₹300 usable).
+        await lot(env, alice_id, bob_id, 80_000, 0)
+        async with env.db.transaction() as session:
+            assert await capacity.pooled_total(session, alice_id) == 30_000
+        listing = await published_listing(env, alice, alice_id, 30_000)
+        allocations = await sell(env, listing, bob_id)
+        assert [a.amount_paise for a in allocations] == [30_000]  # FIFO: the oldest lot
+        async with env.db.transaction() as session:
+            assert await capacity.pooled_total(session, alice_id) == 0
+        adjustments = await execute(
+            db_urls.migrator, "SELECT amount_paise FROM ledger.resale_capacity_adjustments"
+        )
+        assert adjustments == [(-150_000,)]  # the correction stays in the ledger
+
+
+async def test_an_admin_credit_is_consumable_after_the_lots(db_urls: DbUrls) -> None:
+    await enable_pooled(db_urls)
+    async with p5_env(db_urls) as env:
+        alice = await env.api.member(PHONES[32], "alice")
+        bob = await env.api.member(PHONES[33], "bob")
+        alice_id, bob_id = (
+            await user_id(db_urls, alice.public_id),
+            await user_id(db_urls, bob.public_id),
+        )
+        await lot(env, alice_id, bob_id, 20_000, 0)
+        await adjust(db_urls, alice_id, 30_000)  # e.g. §35: support raises the value
+        listing = await published_listing(env, alice, alice_id, 40_000)
+        allocations = await sell(env, listing, bob_id)
+        assert [(a.lot_id is None, a.amount_paise) for a in allocations] == [
+            (False, 20_000),
+            (True, 20_000),
+        ]
+        async with env.db.transaction() as session:
+            assert await capacity.pooled_total(session, alice_id) == 10_000
+        rows = await execute(
+            db_urls.migrator,
+            "SELECT lot_id IS NULL, consumed_amount_paise FROM ledger.resale_capacity_consumptions "
+            "ORDER BY lot_id IS NULL, id",
+        )
+        assert rows == [(False, 20_000), (True, 20_000)]
+
+
+async def test_over_committed_listings_still_sell_and_the_extra_is_deducted(
+    db_urls: DbUrls,
+) -> None:
+    # Owner (D-054): two ₹500 listings against capacity that fell to ₹500 must still sell; the
+    # extra ₹500 the seller gets is identified and deducted automatically as a deficit.
+    await enable_pooled(db_urls)
+    async with p5_env(db_urls) as env:
+        alice = await env.api.member(PHONES[34], "alice")
+        bob = await env.api.member(PHONES[35], "bob")
+        alice_id, bob_id = (
+            await user_id(db_urls, alice.public_id),
+            await user_id(db_urls, bob.public_id),
+        )
+        await lot(env, alice_id, bob_id, 100_000, 0)
+        first = await published_listing(env, alice, alice_id, 50_000)
+        second = await published_listing(env, alice, alice_id, 50_000)
+        # After both were published, a correction takes ₹500 from the lot itself.
+        lot_id = (await execute(db_urls.migrator, "SELECT id FROM ledger.resale_capacity_lots"))[0][
+            0
+        ]
+        await execute(
+            db_urls.admin,
+            "INSERT INTO ledger.resale_capacity_adjustments (id, public_id, user_id, lot_id, "
+            "amount_paise, adjustment_kind, reason, admin_id) VALUES (gen_random_uuid(), :pid, "
+            ":u, :lot, -50000, 'DELTA', 'correction', 'ADM-TEST')",
+            {"pid": new_public_id("ADJ"), "u": alice_id, "lot": lot_id},
+        )
+        async with env.db.transaction() as session:
+            before = await capacity.position(session, alice_id)
+        assert (before.total_paise, before.reserved_paise, before.over_committed_paise) == (
+            -50_000,
+            100_000,
+            50_000,
+        )
+
+        assert [a.amount_paise for a in await sell(env, first, bob_id)] == [50_000]
+        second_sale = await sell(env, second, bob_id)  # completes; never fails
+        assert [(a.lot_id is None, a.amount_paise) for a in second_sale] == [(True, 50_000)]
+        async with env.db.transaction() as session:
+            assert await capacity.pooled_total(session, alice_id) == -50_000  # deducted
+        events = await execute(
+            db_urls.migrator,
+            "SELECT payload->>'amount_paise', payload->>'cause' FROM ops.outbox_events "
+            "WHERE event_type = 'capacity.deficit_recorded'",
+        )
+        assert events == [("50000", "SALE_OVER_COMMITTED")]
+        audit = await execute(
+            db_urls.migrator,
+            "SELECT actor_type FROM audit.audit_logs WHERE action = 'capacity.deficit_recorded'",
+        )
+        assert audit == [("SYSTEM",)]
+        # The next eligible purchase offsets the deficit first.
+        await lot(env, alice_id, bob_id, 80_000, 0)
+        async with env.db.transaction() as session:
+            assert await capacity.pooled_total(session, alice_id) == 30_000
+
+
+async def test_a_seller_overpayment_is_deducted_once_per_order(db_urls: DbUrls) -> None:
+    async with p5_env(db_urls) as env:
+        alice = await env.api.member(PHONES[36], "alice")
+        bob = await env.api.member(PHONES[37], "bob")
+        alice_id, bob_id = (
+            await user_id(db_urls, alice.public_id),
+            await user_id(db_urls, bob.public_id),
+        )
+        await lot(env, alice_id, bob_id, 100_000, 0)
+        first_order, second_order = uuid.uuid4(), uuid.uuid4()
+        async with database(db_urls.admin) as admin:
+            async with admin.transaction() as session:
+                adjustment = await capacity.deduct_seller_overpayment(
+                    session,
+                    seller_user_id=alice_id,
+                    order_id=first_order,
+                    overpaid_paise=30_000,
+                    reason="buyer paid ₹300 too much",
+                )
+            assert adjustment is not None
+            assert adjustment.startswith("ADJ-")
+            async with admin.transaction() as session:  # the same order never deducts twice
+                again = await capacity.deduct_seller_overpayment(
+                    session,
+                    seller_user_id=alice_id,
+                    order_id=first_order,
+                    overpaid_paise=30_000,
+                    reason="retry",
+                )
+            assert again is None
+            async with admin.transaction() as session:
+                assert await capacity.pooled_total(session, alice_id) == 70_000
+                await capacity.deduct_seller_overpayment(
+                    session,
+                    seller_user_id=alice_id,
+                    order_id=second_order,
+                    overpaid_paise=90_000,
+                    reason="paid twice",
+                )
+            async with admin.transaction() as session:
+                assert await capacity.pooled_total(session, alice_id) == -20_000  # carried forward
+        rows = await execute(
+            db_urls.migrator,
+            "SELECT actor_type, admin_id, source_type, amount_paise "
+            "FROM ledger.resale_capacity_adjustments ORDER BY created_at",
+        )
+        assert rows == [
+            ("SYSTEM", None, "SELLER_OVERPAYMENT", -30_000),
+            ("SYSTEM", None, "SELLER_OVERPAYMENT", -90_000),
+        ]
+        flagged = await execute(
+            db_urls.migrator,
+            "SELECT payload->>'amount_paise', payload->>'cause' FROM ops.outbox_events "
+            "WHERE event_type = 'capacity.deficit_recorded'",
+        )
+        assert flagged == [("20000", "SELLER_OVERPAYMENT")]
+        # The consumer API role can never write capacity adjustments.
+        await expect_sqlstate(
+            db_urls.app,
+            "INSERT INTO ledger.resale_capacity_adjustments (id) VALUES (gen_random_uuid())",
+            PERMISSION_DENIED,
+        )
 
 
 # ---- the capacity-lot eligibility contract (D-049 item 13) ---------------------------------

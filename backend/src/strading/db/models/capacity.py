@@ -8,7 +8,9 @@ table is append-only (GRANTs + ``append_only_guard`` triggers, migration 0007):
 * a **reservation** holds capacity for a published listing; its end is a separate
   **closure** row (``CONSUMED`` or ``RELEASED``), unique per reservation;
 * a **consumption** records which lot paid for a sale, allocated FIFO (§12);
-* an **adjustment** is a staff correction (P10), positive or negative.
+* an **adjustment** is a staff correction (P10), positive or negative. A deduction may leave
+  the user's total at zero or **below**: the deficit is never clamped and is offset by later
+  eligible purchases (owner, D-054). A credit not tied to a lot is consumable like a lot.
 
 Remaining capacity is derived (``ledger.resale_capacity_lot_balances``), never stored or
 rewritten (§54: "Never silently rewrite remaining capacity").
@@ -30,6 +32,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -137,7 +140,8 @@ class CapacityConsumption(Base):
     listing_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.listings.id")
     )
-    lot_id: Mapped[uuid.UUID] = mapped_column(
+    # NULL: drawn from the user's admin credit that is not tied to a lot (D-054).
+    lot_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("ledger.resale_capacity_lots.id")
     )
     reservation_id: Mapped[uuid.UUID] = mapped_column(
@@ -152,13 +156,32 @@ class CapacityConsumption(Base):
 
 
 class CapacityAdjustment(Base):
-    """A staff correction (§35, §37; D-039). Written by the admin API (P10)."""
+    """A staff correction (§35, §37; D-039; written by the admin API, P10) or an automatic
+    system deduction with its source (D-054), recorded once per source."""
 
     __tablename__ = "resale_capacity_adjustments"
     __table_args__ = (
         CheckConstraint("amount_paise <> 0", name="amount_not_zero"),
         CheckConstraint("adjustment_kind IN ('DELTA', 'SET_TO_TARGET')", name="kind"),
         CheckConstraint("char_length(btrim(reason)) BETWEEN 1 AND 2000", name="reason_present"),
+        CheckConstraint("actor_type IN ('ADMIN', 'SYSTEM')", name="actor_type"),
+        CheckConstraint(
+            "(actor_type = 'ADMIN') = (admin_id IS NOT NULL)", name="admin_iff_admin_actor"
+        ),
+        CheckConstraint(
+            "actor_type <> 'SYSTEM' OR (source_type IS NOT NULL AND source_ref IS NOT NULL)",
+            name="system_has_source",
+        ),
+        CheckConstraint(
+            "source_type IS NULL OR source_type IN ('SELLER_OVERPAYMENT')", name="source_type"
+        ),
+        Index(
+            "uq_resale_capacity_adjustments_source",
+            "source_type",
+            "source_ref",
+            unique=True,
+            postgresql_where=text("source_type IS NOT NULL"),
+        ),
         Index("ix_resale_capacity_adjustments_user_id", "user_id"),
         {"schema": "ledger"},
     )
@@ -173,7 +196,10 @@ class CapacityAdjustment(Base):
     amount_paise: Mapped[int] = mapped_column(BigInteger)
     adjustment_kind: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str] = mapped_column(Text)
-    admin_id: Mapped[str] = mapped_column(String(32))
+    actor_type: Mapped[str] = mapped_column(String(16), server_default="ADMIN")
+    admin_id: Mapped[str | None] = mapped_column(String(32))
+    source_type: Mapped[str | None] = mapped_column(String(32))
+    source_ref: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     approval_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     old_derived_paise: Mapped[int | None] = mapped_column(BigInteger)
     new_derived_paise: Mapped[int | None] = mapped_column(BigInteger)

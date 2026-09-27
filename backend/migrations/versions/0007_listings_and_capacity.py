@@ -70,6 +70,8 @@ CONTROL_RESULTS = ("PASSED", "FAILED", "PENDING_CONTROL")
 # strading.listings.controls.P8_CONTROLS; a later phase replaces the SQL function below.
 P8_CONTROLS = ("BEHAVIOUR_RESTRICTIONS", "FRAUD_RISK", "BLOCKING_CASES")
 CAPACITY_MODELS = ("ITEM_BOUND", "POOLED")
+# Automatic capacity deductions (D-054). Kept in sync with strading.listings.capacity.
+ADJUSTMENT_SOURCES = ("SELLER_OVERPAYMENT",)
 
 TABLES = (
     "core.licenses",
@@ -587,7 +589,8 @@ def _create_capacity() -> None:
         _uuid("user_id"),
         _uuid("sale_order_id"),  # FK to core.orders added in P6
         _uuid("listing_id"),
-        _uuid("lot_id"),
+        # NULL: drawn from the user's admin credit not tied to a lot (D-054).
+        _uuid("lot_id", nullable=True),
         _uuid("reservation_id"),
         sa.Column("consumed_amount_paise", sa.BigInteger(), nullable=False),
         _now("created_at"),
@@ -624,7 +627,14 @@ def _create_capacity() -> None:
         sa.Column("amount_paise", sa.BigInteger(), nullable=False),
         sa.Column("adjustment_kind", sa.String(length=16), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),
-        sa.Column("admin_id", sa.String(length=32), nullable=False),
+        # ADMIN: a staff correction (P10). SYSTEM: an automatic deduction (D-054), e.g. a
+        # seller overpayment found by P6, recorded once per source.
+        sa.Column(
+            "actor_type", sa.String(length=16), server_default=sa.text("'ADMIN'"), nullable=False
+        ),
+        sa.Column("admin_id", sa.String(length=32), nullable=True),
+        sa.Column("source_type", sa.String(length=32), nullable=True),
+        _uuid("source_ref", nullable=True),
         _uuid("approval_id", nullable=True),
         sa.Column("old_derived_paise", sa.BigInteger(), nullable=True),
         sa.Column("new_derived_paise", sa.BigInteger(), nullable=True),
@@ -644,7 +654,36 @@ def _create_capacity() -> None:
             "reason_present",
             "char_length(btrim(reason)) BETWEEN 1 AND 2000",
         ),
+        _ck(
+            "resale_capacity_adjustments",
+            "actor_type",
+            _in("actor_type", ("ADMIN", "SYSTEM")),
+        ),
+        _ck(
+            "resale_capacity_adjustments",
+            "admin_iff_admin_actor",
+            "(actor_type = 'ADMIN') = (admin_id IS NOT NULL)",
+        ),
+        _ck(
+            "resale_capacity_adjustments",
+            "system_has_source",
+            "actor_type <> 'SYSTEM' OR (source_type IS NOT NULL AND source_ref IS NOT NULL)",
+        ),
+        _ck(
+            "resale_capacity_adjustments",
+            "source_type",
+            f"source_type IS NULL OR {_in('source_type', ADJUSTMENT_SOURCES)}",
+        ),
         schema="ledger",
+    )
+    # An automatic deduction happens once per source (for example once per overpaid order).
+    op.create_index(
+        "uq_resale_capacity_adjustments_source",
+        "resale_capacity_adjustments",
+        ["source_type", "source_ref"],
+        unique=True,
+        schema="ledger",
+        postgresql_where=sa.text("source_type IS NOT NULL"),
     )
     op.create_index(
         "ix_resale_capacity_adjustments_user_id",

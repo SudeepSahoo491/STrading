@@ -45,6 +45,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
     - **Metadata edits** can never swap the product version, file, licence or source licence.
     - **Staff approval** in P5 is a service-layer use case with internal staff authorization and no endpoint. No temporary or fake admin route is ever exposed.
     - **Licences and lots:** P5 code never creates a licence or a capacity lot.
+    - **Deficits (D-054):** capacity deductions are append-only and never clamped; an over-committed sale or a seller overpayment is deducted automatically, recorded once per source, and flagged for staff (audit and outbox). Only staff and system paths write adjustments; the consumer API role cannot.
 
 ---
 

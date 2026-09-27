@@ -21,7 +21,12 @@ from strading.auth.staff import MODERATION_ROLES, StaffPrincipal, require_staff_
 from strading.core.errors import AppError, ErrorCode
 from strading.domain.money import purchase_reward_paise
 from strading.listings import controls
-from strading.listings.capacity import CapacityError, allocate_fifo, lot_eligibility
+from strading.listings.capacity import (
+    CapacityError,
+    allocate_fifo,
+    allocate_with_shortfall,
+    lot_eligibility,
+)
 from strading.listings.policies import (
     parse_licence_types,
     parse_price_bands,
@@ -157,6 +162,21 @@ def test_fifo_is_deterministic_skips_empty_lots_and_never_overdraws() -> None:
         allocate_fifo(60_001, lots)
     with pytest.raises(CapacityError):
         allocate_fifo(0, lots)
+
+
+def test_the_pool_credit_is_taken_after_the_lots_and_a_deficit_never_pays() -> None:
+    # D-054: lots first (FIFO), then a positive pool credit; a deficit is skipped, not "paid".
+    allocations = allocate_fifo(40_000, [(A, 20_000), (None, 30_000)])
+    assert [(a.lot_id, a.amount_paise) for a in allocations] == [(A, 20_000), (None, 20_000)]
+    with pytest.raises(CapacityError):
+        allocate_fifo(25_000, [(A, 20_000), (None, -5_000)])
+
+
+def test_a_shortfall_is_reported_instead_of_raised() -> None:
+    # D-054: an over-committed sale still completes; the uncovered part becomes a deficit.
+    allocations, shortfall = allocate_with_shortfall(80_000, [(A, 50_000), (None, 0)])
+    assert [(a.lot_id, a.amount_paise) for a in allocations] == [(A, 50_000)]
+    assert shortfall == 30_000
 
 
 # ---- the capacity-lot eligibility contract (D-049 item 13) ---------------------------------
