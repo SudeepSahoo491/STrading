@@ -11,6 +11,8 @@ phone keys would orphan every stored phone):
 * ``STRADING_STORAGE_SIGNING_KEY``: a new RSA-2048 private key (PEM, one line) that signs
   upload and preview URLs for the local storage emulator (P4, D-047). The cloud signs with IAM
   signBlob instead (P12).
+* ``STRADING_PAYMENT_DATA_ENCRYPTION_KEY`` and ``STRADING_PAYMENT_DATA_HMAC_KEY``: 32 random
+  bytes each, protecting sellers' payment details (P6, D-062). Never replaced once written.
 
 Where the keys live:
 * **Docker Compose:** a named volume (``local-keys``), created on first start. The keys never
@@ -41,6 +43,9 @@ KEYS = (
     "STRADING_PHONE_HMAC_KEY",
     "STRADING_ACCESS_TOKEN_SIGNING_KEY",
     "STRADING_STORAGE_SIGNING_KEY",
+    # P6: sellers' bank account numbers and UPI IDs (encryption) and duplicate detection (HMAC).
+    "STRADING_PAYMENT_DATA_ENCRYPTION_KEY",
+    "STRADING_PAYMENT_DATA_HMAC_KEY",
 )
 _PEM_KEYS = {
     "STRADING_ACCESS_TOKEN_SIGNING_KEY": generate_signing_key_pem,

@@ -74,8 +74,10 @@ class License(Base):
     grantee_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.users.id")
     )
-    # The purchase order (the foreign key to core.orders is added in P6).
-    original_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), unique=True)
+    # The purchase order (foreign key added by migration 0008, P6).
+    original_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id", use_alter=True), unique=True
+    )
     licence_type_code: Mapped[str] = mapped_column(String(32))
     licence_type_policy_version: Mapped[int] = mapped_column(Integer)
     permitted_actions: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
@@ -141,7 +143,9 @@ class LicenceTransferEvent(Base):
     new_holder_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.users.id")
     )
-    order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id")
+    )
     transaction_ref: Mapped[str | None] = mapped_column(String(64))
     product_version_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.product_versions.id")

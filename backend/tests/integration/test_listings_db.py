@@ -130,10 +130,15 @@ async def test_only_p6_and_staff_write_licences_lots_and_adjustments(db_urls: Db
         await expect_sqlstate(
             db_urls.app, f"INSERT INTO {table} (id) VALUES (gen_random_uuid())", PERMISSION_DENIED
         )
+    # P6 (migration 0008) gave the admin role the licence writer grant for the §56
+    # finalization transaction (D-049 item 7): the insert now reaches the table's constraints.
     await expect_sqlstate(
         db_urls.admin,
         "INSERT INTO core.licenses (id) VALUES (gen_random_uuid())",
-        PERMISSION_DENIED,
+        "23502",  # not_null_violation: permitted, but a bare row is refused
+    )
+    await expect_sqlstate(
+        db_urls.admin, "UPDATE core.licenses SET grantee_user_id = NULL", PERMISSION_DENIED
     )
     for table in ("core.listings", "ledger.resale_capacity_reservations"):
         await expect_sqlstate(db_urls.readonly, f"DELETE FROM {table}", PERMISSION_DENIED)

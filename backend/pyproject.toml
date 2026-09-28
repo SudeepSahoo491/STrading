@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 media = [
+    "defusedxml>=0.7.1",
     "numpy>=2.3",
     "pillow>=11.3",
 ]
@@ -85,7 +86,7 @@ plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*", "docker.*", "google.cloud.*"]
+module = ["testcontainers.*", "docker.*", "google.cloud.*", "defusedxml.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

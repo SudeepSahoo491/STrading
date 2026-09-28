@@ -169,8 +169,10 @@ def detect_format(path: Path) -> str | None:  # noqa: PLR0911, PLR0912 - one bra
         if brand in _VIDEO_BRANDS:
             return "video/mp4"
         return None
-    if head.startswith(b"\x1a\x45\xdf\xa3"):
-        return "video/webm" if b"webm" in head else None
+    if head.startswith(b"\x1a\x45\xdf\xa3"):  # EBML: the DocType names the flavour
+        if b"webm" in head:
+            return "video/webm"
+        return "video/x-matroska" if b"matroska" in head else None
     if head.startswith(b"fLaC"):
         return "audio/flac"
     if head.startswith(b"OggS"):
@@ -183,7 +185,24 @@ def detect_format(path: Path) -> str | None:  # noqa: PLR0911, PLR0912 - one bra
         return "model/gltf-binary"
     if (head.startswith(b"ID3") or head[:1] == b"\xff") and _is_mp3(path, read_head(path)):
         return "audio/mpeg"
+    if _is_svg(read_head(path)):
+        return "image/svg+xml"
     return None
+
+
+_XML_PROLOGUE = re.compile(r"\A(?:\s+|<\?xml[^>]*\?>|<!--.*?-->|<!DOCTYPE[^>]*>)*", re.DOTALL)
+
+
+def _is_svg(head: bytes) -> bool:
+    """XML whose first element is ``<svg`` (after a declaration, comments or a DOCTYPE, which
+    validation then refuses). Text that is not UTF-8 is not an SVG here."""
+    try:
+        text = head.removeprefix(b"\xef\xbb\xbf").decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    match = _XML_PROLOGUE.match(text)
+    rest = text[match.end() if match else 0 :]
+    return rest.startswith("<svg") and rest[4:5] in (" ", ">", "\n", "\r", "\t", "/")
 
 
 # ----------------------------------------------------------------------- validation
@@ -328,8 +347,23 @@ def _image(path: Path, mime: str, max_pixels: int) -> None:
         _riff_size(path, "WebP")
 
 
+def _svg(path: Path) -> None:
+    from strading.media.svg import validate_svg  # noqa: PLC0415 - worker-only dependency
+
+    head = read_head(path, 1024)
+    if b"%PDF-" in head:
+        raise Rejection("POLYGLOT", "PDF header inside an SVG")
+    tail, total = _read_tail(path)
+    if _trailing_zip(tail, total):
+        raise Rejection("POLYGLOT", "ZIP archive appended to the SVG")
+    validate_svg(path)
+
+
 def validate_structure(path: Path, mime: str, *, max_pixels: int) -> None:
     """Raise ``Rejection`` unless the file is exactly one well-formed ``mime``."""
+    if mime == "image/svg+xml":  # markup by nature: its own strict validator (D-067)
+        _svg(path)
+        return
     zip_based = mime in ("application/zip", "application/epub+zip")
     if not zip_based:
         _no_foreign_markers(path, mime)
@@ -345,5 +379,5 @@ def validate_structure(path: Path, mime: str, *, max_pixels: int) -> None:
         _zip_end(path)
     elif mime == "model/gltf-binary":
         _gltf(path)
-    # WebM, FLAC, Ogg and MP3 have no end marker: the foreign-marker checks above apply and
+    # WebM, MKV, FLAC, Ogg and MP3 have no end marker: the foreign-marker checks above apply and
     # the decoders (fingerprints) must accept the file.

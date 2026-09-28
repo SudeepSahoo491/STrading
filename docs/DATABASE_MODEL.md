@@ -48,7 +48,7 @@ id, user_id, device_fingerprint_hash (SHA-256 of the app installation ID), platf
 id, public_id (`SES-…`), user_id, device_id, created_at, last_seen_at, step_up_at, revoked_at, revoke_reason (`LOGOUT`, `USER_REVOKED`, `REFRESH_REUSE`, `ACCOUNT_DELETED`, `SUSPICIOUS`), ip_coarse (/24 or /48), integrity_verdict.
 - One row per signed-in device session (the refresh-token family). Index `(user_id, revoked_at)`.
 - `revoked_at` and `revoke_reason` are set together (CHECK).
-- `device_public_key` is added only if D-004 is approved (D-042). It would be an additive migration.
+- No `device_public_key`: device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). Adding it later would be an additive migration.
 
 ### `core.refresh_tokens` (built in P3, D-042)
 id, session_id, token_hash (SHA-256, UNIQUE), issued_at, expires_at, rotated_at.
@@ -119,9 +119,9 @@ id, public_id (`VER-…`), product_id, version_no, upload_id (unique), status (`
 - Columns:
   - id, public_id (`UPL-…`), user_id;
   - purpose (`PRODUCT_FILE`, `RIGHTS_EVIDENCE`; `PAYMENT_EVIDENCE`, `ADDITIONAL_EVIDENCE` from P6), product_id;
-  - declared_content_type, declared_size_bytes, object_key (server-generated);
+  - declared_content_type, declared_extension (D-067: the extension of the client's file name, checked against the declared and the detected type; NULL only before 0008), declared_size_bytes, object_key (server-generated);
   - uploads_policy_version, status (`ISSUED`, `CLEAN`, `REJECTED`, `FAILED`; written only by the worker), rejection_reason, expires_at, claimed_at (the claim), processed_at, created_at.
-- An upload is bound to one user, product and purpose, and claimed at most once. No client file name is stored.
+- An upload is bound to one user, product and purpose, and claimed at most once. No client file name is stored, only its extension.
 
 ### `core.product_fingerprints` (PDF)
 - Columns: id, product_file_id, kind (`SHA256`, `PHASH`, `AUDIO_CHROMAPRINT`, `VIDEO_FRAME_PHASH`), value, frame_index, created_at.
@@ -207,7 +207,7 @@ id, public_id (`VER-…`), product_id, version_no, upload_id (unique), status (`
 | `PENDING_CONTROLS` | `PUBLISHED` | P8 records every pending control as `PASSED` | Never before P8 decides. |
 | `PENDING_CONTROLS` | `FROZEN` | a control fails | P8/P10 then decide. |
 | `PUBLISHED` (or `LOCKED` with an expired hold) | `LOCKED` | buyer hold (P6 order creation calls `hold_listing`) | The listing row is locked and availability re-checked (seller, product and licence still eligible, buyer is not the seller): exactly one concurrent buyer succeeds; the others get `LISTING_UNAVAILABLE`. A new hold token is issued. Leaves discovery at once. |
-| `LOCKED` | `PUBLISHED` | the order is cancelled or expires (P6; timers Q-005), with the current hold token; or `expire_holds` | The seller's reservation stays `ACTIVE` (D-052). Buyers see the listing again only while it is still eligible (checked live). A stale token changes nothing. |
+| `LOCKED` | `PUBLISHED` | the order is cancelled or expires (P6; the 29-minute lock, D-056), with the current hold token; or `expire_holds` | The seller's reservation stays `ACTIVE` (D-052). Buyers see the listing again only while it is still eligible (checked live). A stale token changes nothing. |
 | `LOCKED` | `SOLD` | verified sale, in the P6 finalization transaction (§56) | Reservation → `CONSUMED`, with consumption rows. Terminal: never available again. |
 | `DRAFT`, `PENDING_CONTROLS`, `PUBLISHED` (or `LOCKED` with an expired hold) | `CANCELLED` | seller cancel | Reservation → `RELEASED`. Refused while a hold is live. Terminal. |
 | any non-terminal | `FROZEN` | staff freeze or control result (P8/P10) | The reservation is kept until the case is decided. |
@@ -221,15 +221,18 @@ id, public_id (`VER-…`), product_id, version_no, upload_id (unique), status (`
 
 ## 6. Rewards and resale capacity (ledgers)
 
-### `core.reward_configs` (PDF)
-id, version, default_rate_bps (620), fixed_reward_paise (500), seller_evidence_reward_paise (500, pending Q-003), reward_unit_value_paise (100: 1 point = ₹1, D-040), rounding_rule (`DOWN_PAISE`: any fraction of a paisa dropped, D-053), effective_from, created_by_admin_id, reason. Versioned; never mutated.
+### `core.reward_configs` (PDF) → the versioned `rewards.config` policy (P6, D-063)
+Built as a versioned runtime policy (D-032) rather than a table: `default_rate_bps` 620, `fixed_reward_paise` 500, `seller_evidence_reward_paise` 500 (D-062 item 1), rounding `DOWN_PAISE` (D-053); 1 point = ₹1 (D-040). Each order stores the snapshot it was created under (`reward_config_snapshot`, `reward_policy_version`, `purchase_reward_paise`, `seller_bonus_paise`).
 
-### `core.reward_overrides` (proposed; §10 storage list)
-id, default_rate_bps, override_rate_bps, fixed_component_paise, reason, admin_id, starts_at, expires_at, target_product_id, target_listing_id, target_order_id, approval_id, created_at. Append-only; a revocation is a new row.
+### `core.reward_overrides` (proposed; §10 storage list; built in P6, read-only until P10)
+id, default_rate_bps, override_rate_bps, fixed_component_paise, reason, admin_id, starts_at, expires_at, target_product_id **xor** target_listing_id, approval_id, revokes_id, created_at. Append-only; a revocation is a new row pointing at the one it revokes. P6 only reads the latest active override at order creation; nothing can create one before the admin API (C-004, D-062 item 6).
+- **Owner (D-064 item 3):** SUPER_ADMIN, or an ADMIN holding the capability SUPER_ADMIN delegated, creates overrides; a report never creates one by itself; an override affects future orders only. **Scope (D-065 item 2): exactly one product or one listing** (the existing `CHECK`); never a user, a seller, all products or an order. **P10 adds** (new migration): a case reference, an explicit previous-rate column, and the delegated-permission record (grantor, grantee, granted_at, revoked_at; append-only).
 
-### `ledger.reward_ledger` (PDF §53)
-id, public_id, user_id, source_type (`ORDER_PURCHASE`, `SELLER_EVIDENCE`, `ADJUSTMENT`, `REVERSAL`), source_id, entry_type (`PURCHASE_REWARD`, `SELLER_EVIDENCE_REWARD`, `ADJUSTMENT`, `REVERSAL`), amount_paise BIGINT (exact reward value in paise; 1 point = 100 paise, D-040; sign indicates credit/debit), currency ('INR-REWARD' unit label), description, status (`PENDING`, `CONFIRMED`, `REVERSED`), reward_policy_version, reward_config_snapshot JSONB, created_at, reversal_of (FK self).
-- **Constraint:** `UNIQUE(source_type, source_id, entry_type)` for non-adjustment entries, so the same order can never produce a duplicate reward.
+### `ledger.reward_ledger` (PDF §53; built in P6)
+id, public_id (`RWD-…`), user_id, source_type (`ORDER_PURCHASE`, `SELLER_EVIDENCE`, `ADJUSTMENT`, `REVERSAL`), source_order_id, entry_type (`PURCHASE_REWARD`, `SELLER_EVIDENCE_REWARD`, `ADJUSTMENT`, `REVERSAL`), amount_paise BIGINT (non-zero; 1 point = 100 paise, D-040; the sign is credit or debit), status (`CONFIRMED`, `PENDING`), reward_policy_version, rate_bps, fixed_paise, base_amount_paise, rounding, reason, reversal_of (FK self, unique), created_at. Append-only.
+- **Constraint:** a partial unique index on (source_order_id, entry_type) for non-reversal order entries, so the same order can never produce a duplicate reward.
+- **`ledger.reward_balances`** (view): the derived per-user total. There is no stored balance.
+- **No checkout use (D-065 item 1, correcting D-064 item 5):** rewards are never spent at checkout and there is no usage entry type. A purchase reward feeds the buyer's resale capacity through the purchase lot; the seller's ₹5 feeds the seller's capacity through a capacity credit. Rewards stay non-cash, non-withdrawable and non-transferable.
 - **Write rule (D-037):** purchase-reward and seller-evidence-reward entries are inserted **only** inside the finalization transaction T5, never at order creation or evidence submission. `PENDING` exists only for post-verification holds, such as §43 "delay reward confirmation" during a fraud review. It never means "awaiting payment verification". The "reward pending" text the UI shows before verification is computed from the order's reward snapshot, not from a ledger row.
 - Index `(user_id, created_at)`.
 
@@ -250,11 +253,14 @@ id, user_id, listing_id (unique), lot_id (ITEM_BOUND only), capacity_model, rese
 id, user_id, sale_order_id, listing_id, lot_id, reservation_id, consumed_amount_paise, created_at. `UNIQUE(sale_order_id, lot_id)`. `lot_id` NULL means the amount came from the user's pool credit, or was not covered at all and became a deficit (D-054).
 
 ### `ledger.resale_capacity_adjustments` (PDF)
-id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`; D-039, which superseded D-009 with the same two kinds), actor_type (`ADMIN`, or `SYSTEM` for automatic deductions; `admin_id` only for ADMIN), source_type (`SELLER_OVERPAYMENT`) + source_ref (the order), created_at. Unique on (source_type, source_ref): an automatic deduction happens once per source (D-054). Append-only.
+id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`; D-039, which superseded D-009 with the same two kinds), actor_type (`ADMIN`, or `SYSTEM` for automatic deductions; `admin_id` only for ADMIN), source_type + source_ref, created_at. Unique on (source_type, source_ref): a SYSTEM entry happens once per source. Append-only.
+- SYSTEM sources: `SELLER_OVERPAYMENT` (a deduction, D-054; no automatic caller since D-066, kept for a staff-initiated correction); **capacity credits** `SELLER_SALE_REWARD` (the seller's ₹5 of a `COMPLETED` order; source_ref = the order; P6) and `REFERRAL_COMMISSION` (a `CONFIRMED` commission; P7), each positive, without a lot; and their reversals `SELLER_SALE_REWARD_REVERSAL` / `REFERRAL_COMMISSION_REVERSAL`, negative (D-065). Migration 0008 extends the source `CHECK`, adds a sign `CHECK`, and a trigger (`ledger.guard_capacity_credit`) that lets a reversal exist only after its credit, for the same user, negating it exactly.
+
+**Resale-listing capacity (owner, D-065 item 1).** Capacity = the purchase value + its purchase reward (the lot) + confirmed referral commission + the ₹5 successful-sale reward (capacity credits); e.g. ₹2,000 + ₹129 + ₹20 + ₹5 = ₹2,154. It is an internal listing limit, never cash, a payment balance or a settlement balance, and no checkout reads it.
 
 **Derived available capacity** (the total may be negative after a deduction and is never clamped in the ledger; only the listing ceiling is floored at zero, D-054; the pool credit = adjustments without a lot − consumptions without a lot):
 - ITEM_BOUND: per licence = the lot for that licence, minus reservations and consumptions, plus adjustments.
-- POOLED: the sum over ACTIVE lots.
+- POOLED: the sum over lots, plus the pool credit (capacity credits, positive admin credits, minus deductions and reversals), minus active reservations. Capacity credits count only under POOLED (the legal gate is unchanged); under ITEM_BOUND they are recorded but raise no licence's ceiling.
 
 The derivation is implemented as views and validated by the reconciliation job.
 
@@ -270,83 +276,131 @@ The derivation is implemented as views and validated by the reconciliation job.
 
 ---
 
-## 7. Payment destinations, orders and evidence
+## 7. Payment destinations, orders and evidence (built in P6, migration 0008, D-063)
 
 ### `core.payout_destinations` (PDF; "payment destinations" in the manual model)
-id, seller_user_id, type (`BANK`, `UPI`, `QR`), beneficiary_name, account_number_encrypted, account_last4, ifsc, upi_vpa_encrypted, upi_vpa_masked, qr_file_id, status (`PENDING_APPROVAL`, `APPROVED`, `SUSPENDED`, `UNAVAILABLE`, `REMOVED`), approved_by_admin_id, approved_at, unavailable_reports_count, created_at, updated_at.
-- **Constraint:** at most 5 non-removed destinations per seller (§21), enforced with a trigger or a service check under lock.
+id, public_id (`DST-…`), seller_user_id, type (`BANK`, `UPI`, `QR`), beneficiary_name, account_number_encrypted, account_last4, ifsc, upi_vpa_encrypted, upi_vpa_masked, qr_upload_id, data_key_version, destination_hash (HMAC) + hmac_key_version, status (`ACTIVE`, `UNAVAILABLE`, `REMOVED`), status_changed_at, health_count_since, created_at, updated_at.
+- **No approval step** (D-062 item 2): a saved destination is `ACTIVE` at once. The health rule makes it `UNAVAILABLE` (3 distinct buyers within 1 hour, D-062 item 3); a step-up reactivation returns it to `ACTIVE` and restarts the count (`health_count_since`).
+- **At most 5 non-removed destinations per seller** (§21, §88): `core.guard_payout_destination` enforces it under a per-seller advisory lock, and keeps the details immutable (a change is a new destination).
+- A partial unique index on (seller_user_id, destination_hash) stops the same destination being saved twice.
 - A change requires step-up (§48) and is audited (§67). Changes never affect existing instruction snapshots.
+- **Deletion (owner, D-064 item 2e):** a destination may be removed only when no open order's frozen instruction depends on it; an instruction snapshot is never deleted or changed. Enforced (D-065): the service refuses it (`DESTINATION_IN_USE`) under a row lock that order creation shares, and `core.guard_payout_destination` refuses the update for every role.
+
+### `core.listing_payment_destinations` (proposed, D-062 item 2)
+listing_id, destination_id, position (1–5), created_at. The destinations a listing offers, in order of preference; `UNIQUE(listing_id, position)`. Written by `PUT /v1/listings/{id}/payment-destinations`.
+
+### `core.destination_health_events` (proposed, D-062 item 3)
+id, destination_id, event (`NOT_WORKING_REPORTED`, `PAUSED`, `REACTIVATED`), order_id, reporter_user_id, actor, created_at. Append-only.
 
 ### `core.orders` (PDF)
 | Column | Notes |
 |---|---|
 | id, public_id (`ORD-…`) | |
-| buyer_user_id, seller_user_id, listing_id, product_id, product_version_id | |
-| amount_paise, currency | server-computed from the listing |
-| payment_mode | `MANUAL_EXTERNAL` (current); future provider modes never mixed (§87) |
-| status | canonical states (D-006) |
-| buyer_evidence_status, seller_evidence_status | sub-statuses |
-| reward_config_snapshot JSONB, reward_policy_version | §14 |
-| policy_version, licence_terms_version | §89 |
-| instruction_id | FK `manual_payment_instructions` (exactly one active) |
-| locked_at, lock_expires_at | §56 |
-| seller_evidence_clock_started_at | Q-005 |
-| verified_at, completed_at, cancelled_at, expired_at | |
-| created_at, updated_at | |
+| buyer_user_id, seller_user_id, listing_id, product_id, product_version_id, listing_type, source_license_id | source licence for a RESALE |
+| amount_paise, currency (`INR`) | server-computed from the listing |
+| payment_mode, payment_route | `MANUAL_EXTERNAL`; the route (`BANK`, `UPI`, `QR`) the buyer chose at BUY (D-062 item 2) |
+| status, frozen_from_status | the D-055 states: `AWAITING_BUYER_EVIDENCE`, `AWAITING_SELLER_EVIDENCE`, `VERIFYING`, `UNDER_REVIEW`, `COMPLETED`, `REJECTED`, `EXPIRED`, `CANCELLED`, `FROZEN` (`VERIFIED` appears only in the status history, inside the finalization transaction). `frozen_from_status` is set exactly while `FROZEN` |
+| buyer_evidence_status, seller_evidence_status | informational, for display; the order state carries the buyer-then-seller sequence (D-055) |
+| hold_token | the P5 listing-hold token (D-052) |
+| licence_type_code, licence_type_policy_version | frozen at BUY |
+| reward_config_snapshot JSONB, reward_policy_version, purchase_reward_paise, seller_bonus_paise | §14, D-062 item 1 |
+| order_policy_version, fee_policy_version, consent_policy_version | §89; `consent_policy_version` (D-067, Q-040) is the terms version the buyer's `can_buy` used. The order's later steps are judged by it, never by a later version |
+| locked_at, lock_expires_at | §56; creation + the policy lock duration (29 minutes, D-056) |
+| buyer_evidence_accepted_at, seller_evidence_clock_started_at, seller_evidence_accepted_at | the seller's clock starts when the buyer's evidence is accepted (D-056) |
+| verified_at, completed_at, cancelled_at, expired_at, rejected_at, created_at, updated_at | |
 
-- **Single active order per single-unit listing:** a partial `UNIQUE(listing_id) WHERE status IN ('ORDER_LOCKED','AWAITING_EVIDENCE','VERIFYING','UNDER_REVIEW','FROZEN')` (D-029).
-- `CHECK(buyer_user_id <> seller_user_id)` (§41 baseline).
-- Indexes: `(buyer_user_id, created_at)`, `(seller_user_id, created_at)`, `(status, lock_expires_at)`.
+- The instruction is the separate one-per-order `core.manual_payment_instructions` row; there is no `instruction_id` column.
+- **Single active order per single-unit listing:** a partial unique index on `listing_id` over the open states (D-029, D-055).
+- `CHECK(buyer_user_id <> seller_user_id)` (§41 baseline), `amount_paise > 0`, `lock_expires_at > locked_at`.
+- `core.guard_order` allows only the D-055 transitions, keeps terminal states closed, and fixes the money, snapshot and party columns; `COMPLETED` needs the verified payment row.
+- Indexes: `(buyer_user_id, created_at)`, `(seller_user_id, created_at)`, `(status, lock_expires_at)`, `(status, seller_evidence_clock_started_at)`.
 
 ### `core.order_items` (PDF)
-V1 has one item per order (each listing is one product), so this table may be folded into `orders`. It is kept for forward compatibility: id, order_id, product_id, listing_id, amount_paise.
+Not built: V1 has one item per order (each listing is one product), so it is folded into `orders`.
 
 ### `core.order_status_history` (proposed; auditable transitions §56)
 id, order_id, from_status, to_status, actor_type (`SYSTEM`, `USER`, `ADMIN`), actor_id, reason, request_id, created_at. Append-only.
 
 ### `core.order_cancellations` (proposed; §17 "max 4 cancellations per hour")
-id, order_id, user_id, reason_code, reason_text, destination_unavailable BOOL (§21), created_at. Index `(user_id, created_at)`.
+id, order_id (unique), buyer_user_id, actor_type (`BUYER`, `STAFF`), staff_id (exactly for `STAFF`), reason_code (`DESTINATION_NOT_WORKING`, `CHANGED_MIND`, `OTHER`, `SELLER_EVIDENCE_MISSING`, `STAFF_DECISION`), reason_text, destination_id, created_at. Index `(buyer_user_id, created_at)`. Only `BUYER` rows count toward the §17 limit; a staff cancellation never counts against or penalizes the buyer (D-059).
 
 ### `core.manual_payment_instructions` (PDF §88)
-id, order_id **UNIQUE**, destination_id, seller_id, type (`BANK`, `UPI`, `QR`), beneficiary_name, account_number_encrypted, account_last4, ifsc, upi_vpa_encrypted, qr_file_id, amount_paise, order_public_id, status (`ACTIVE`, `EXPIRED`, `SUPERSEDED_BY_ADMIN`), created_at, expires_at, audit_ref.
-- **Immutable snapshot.** No UPDATE of payment fields. An admin-approved replacement (exceptional) creates a new row and supersedes the old one with an audit entry.
+id, order_id **UNIQUE**, destination_id, seller_user_id, route, beneficiary_name, account_number_encrypted, account_last4, ifsc, upi_vpa_encrypted, upi_vpa_masked, qr_upload_id, data_key_version, amount_paise, order_public_id, expires_at, created_at.
+- **Immutable snapshot**, append-only. The ciphertext is copied from the destination; the vault's per-field associated data keeps it decryptable only as the same field (D-063).
 
-### `core.evidence_files` (proposed; generic private evidence file registry)
-id, uploader_user_id, bucket, object_key, sha256, phash, mime_detected, size_bytes, scan_status, created_at.
+### `core.evidence_files` (proposed; private evidence file registry)
+id, upload_id (unique), purpose (`PAYMENT_EVIDENCE`, `ADDITIONAL_EVIDENCE`, `PAYMENT_QR`), order_id, uploader_user_id, bucket, object_key, mime_type_detected, size_bytes, sha256, phash, status (`CLEAN`, `REJECTED`, `FAILED`), scan_status, rejection_reason, scan_detail, created_at. Written by the media-processor role only. `CLEAN` requires a clean scan and a SHA-256. Indexes on sha256, phash and order_id.
+
+### `core.evidence_ocr_results` (proposed, D-060)
+id, evidence_file_id (unique), engine, engine_version, status (`READ`, `PARTIAL`, `UNREADABLE`, `FAILED`), utr_value + utr_confidence, amount_paise + amount_confidence, route_value + route_confidence, provider, txn_datetime_text (stored, never compared, D-058), payee_text + payee_confidence, mean_confidence, fields_detected, created_at. Staff-only.
+
+### `core.evidence_integrity_results` (proposed, D-060)
+id, evidence_file_id (unique), analysis_version, status (`CLEAN`, `SUSPICIOUS`, `INCONCLUSIVE`, `FAILED`), risk_score (0–100), signals JSONB, created_at. Staff-only; a signal, never proof.
 
 ### `core.payment_evidence_submissions` (PDF §17; also known as `payment_attempts`)
-attempt_id, order_id, submitted_by_user_id, role_at_submission (`BUYER`, `SELLER`), payment_route (`BANK`, `UPI`, `QR`), amount_claimed_paise, utr_reference (raw), utr_normalized, evidence_file_id, version_no, supersedes_id, status (`SUBMITTED`, `ACCEPTED_AS_EVIDENCE`, `REJECTED`, `SUPERSEDED`), failure_code, failure_reason, created_at, verified_at.
-- Append-only. A replacement is a new version (§16.9).
-- `UNIQUE(order_id, role_at_submission, version_no)`.
-- Index `(utr_normalized)` for reuse detection (D-018).
+id, public_id (`EVS-…`), order_id, submitted_by_user_id, role (`BUYER`, `SELLER`), version_no, supersedes_id, payment_route, amount_claimed_paise, utr_reference (raw), utr_normalized, upload_id (unique), status (`SUBMITTED`, `ACCEPTED`, `REJECTED`, `SUPERSEDED`), rejection_reason, decided_at, created_at.
+- A replacement is a new version (§16.9); `core.guard_evidence_submission` keeps the typed fields immutable.
+- `UNIQUE(order_id, role, version_no)`.
+- Index `(utr_normalized)` and a trigram index for reuse and near-duplicate detection (D-018).
+
+### `core.seller_payment_statements` (proposed, D-059 item e)
+id, order_id, seller_user_id, statement (`PAYMENT_NOT_RECEIVED`), note, created_at. A review signal only; it never satisfies the seller-evidence requirement.
 
 ### `core.payments` (PDF; the authoritative verified-payment record)
-id, public_id (`PAY-…`), order_id **UNIQUE**, amount_paise, utr_normalized, verification_record_id, verified_by (`ADAPTER`, `ADMIN`), verified_by_admin_id, verified_at.
-- Partial `UNIQUE(utr_normalized)` over all rows, since a payment row exists only for completed orders (D-018).
-- Created **only** inside the finalization transaction.
+id, public_id (`PAY-…`), order_id **UNIQUE**, amount_paise, amount_received_paise, utr_normalized **UNIQUE**, verification_record_id, verified_by (`SYSTEM_MATCH`, `STAFF`), verified_by_staff_id, verified_at.
+- `CHECK(amount_received_paise >= amount_paise)`: an underpayment is never verified. `SYSTEM_MATCH` requires the exact amount; an overpayment needs staff, and the excess is recorded, never deducted automatically (D-066).
+- A UTR backs at most one payment (D-018). Created **only** inside the finalization transaction.
 
 ### `core.transaction_verification_records` (PDF)
-id, order_id, adapter (`MANUAL_REVIEW`, future adapters), result (`PENDING`, `VERIFIED`, `REJECTED`, `NEEDS_EVIDENCE`, `ERROR`), details_ref (internal only), risk_score, created_at.
+id, order_id, adapter (`EVIDENCE_MATCH`, `MANUAL_REVIEW`), result (`MATCHED`, `MISMATCHED`, `INCONCLUSIVE`, `UNDER_REVIEW`, `REJECTED`, `VERIFIED`), matcher_version, checks JSONB (each control and its outcome), review_reasons, amount_received_paise, decided_by_staff_id, created_at. Append-only; internal only.
 
 ### `core.payment_verification_events` (PDF)
-id, order_id, event_type (`EVIDENCE_SUBMITTED`, `VERIFICATION_REQUESTED`, `VERIFICATION_FAILED`, `MANUAL_OVERRIDE`, `ADDITIONAL_EVIDENCE_REQUESTED`, …), actor, payload_ref, created_at. Append-only.
+id, order_id, event_type, actor, detail, created_at. Append-only.
 
 ### `core.payment_review_cases` (PDF)
-id, public_id (`CASE-…`), order_id, status (`OPEN`, `AWAITING_EVIDENCE`, `IN_REVIEW`, `RESOLVED_VERIFIED`, `RESOLVED_REJECTED`), assigned_admin_id, priority (from risk), opened_at, closed_at, decision_reason, support_ticket_id (the evidence-request conversation).
+id, public_id (`CASE-…`, 20 characters), order_id, status (`OPEN`, `AWAITING_EVIDENCE`, `RESOLVED_VERIFIED`, `RESOLVED_REJECTED`, `CLOSED_CANCELLED`), priority, reasons, requested_party, request_note, assigned_staff_id, opened_at, closed_at, decision_reason. At most one open case per order (partial unique index).
+- **Escalation (owner, D-064 item 4):** a new case appears in the SUPER_ADMIN queue; `assigned_staff_id` records an assignment to FINANCE or an authorized ADMIN, who may then decide; SUPER_ADMIN always may. The assignment events and the check are built in P10 (D-064 item 9b).
+
+### `core.review_case_evidence` (proposed, §15)
+id, case_id, order_id, submitted_by_user_id, upload_id (unique), utr_reference, note, created_at. Additional evidence a staff request asked for.
 
 ### `ops.payment_webhook_events` (PDF; **future only**, unused while `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER=false`)
-id, provider, event_id UNIQUE, signature_valid, received_at, payload_hash, processed_at.
+Not built. id, provider, event_id UNIQUE, signature_valid, received_at, payload_hash, processed_at.
+
+### Behaviour and signals used by P6 (D-062 items 5 and 6)
+- **`ledger.behaviour_events`**: id, user_id, order_id, rule_code, step_no, points_before_tenths, points_change_tenths, points_after_tenths, floor_applied, actor_type, actor_id, case_ref, created_at. `UNIQUE(order_id, rule_code, step_no)`; append-only. The score is derived (10 plus the events); the floor is 4.
+- **`core.admin_intervention_cases`**: id, public_id (`CASE-…`), user_id, trigger_event_id, points_at_trigger_tenths, status (`OPEN`, `DECIDED`), decision, reason, decided_by, decided_at, created_at. At most one open case per user.
+- **`core.fraud_signals`**: id, order_id, user_id, related_user_id, signal_code, severity (`LOW`, `MEDIUM`, `HIGH`), blocking, score (0–100), detail, created_at. `UNIQUE(order_id, signal_code)`. Staff-only; never shown to users (§41).
+
+### Policies added by P6
+`orders.manual_payment`, `orders.seller_evidence_timeouts`, `orders.cancellation`, `payments.destination_health`, `behaviour.rules`, `rewards.config`, `marketplace.fee`, `verification.matching`, `fraud.signals` (values in D-063). The `uploads.rules` policy gains the `payment_evidence`, `payment_qr` and `additional_evidence` groups (not seeded; fail closed).
+
+### Owner V1 policy values recorded in D-064 (not PDF numbers)
+| Policy | Value | Status |
+|---|---|---|
+| `orders.cancellation` | 4 per hour; exceeding only blocks; no behaviour penalty | seeded in P6 |
+| `uploads.rules` → `payment_evidence` | JPEG/PNG/WebP ≤ 8 MiB | seeded in `uploads.rules` v1 (D-065) |
+| `uploads.rules` → `payment_qr` | JPEG/PNG/WebP ≤ 4 MiB | seeded |
+| `uploads.rules` → `additional_evidence` | JPEG/PNG/WebP ≤ 8 MiB; PDF ≤ 15 MiB; MP4 (H.264/AAC, probed) ≤ 50 MiB | seeded |
+| `listing.step_up` | ₹5,000 (500,000 paise) | seeded and enforced (D-065) |
+| `uploads.rules` (whole policy) | the strict V1 allowlist (D-067): JPG/JPEG, PNG, WebP, SVG, PDF, MP4, MKV, MP3; no archives; SOFTWARE, 3D_ASSET and OTHER allow nothing | seeded; the validator refuses anything wider |
+| `usernames.reserved` | prefix terms and token terms (D-067 item 3) | seeded and enforced at sign-up |
+| adjustment second approval | ₹10,000 (1,000,000 paise), a different approver | P10 |
+| commission confirmation delay | 7 days after `COMPLETED` | P7 |
+| admin session idle timeout | 15 minutes | P10 |
 
 ---
 
 ## 8. Seller settlements
 
-### `ledger.settlements` (PDF; seller entitlement §18, §88)
-id, public_id, order_id UNIQUE, seller_user_id, gross_entitlement_paise, platform_fee_paise (Q-017), system_payment_charge_paise, net_entitlement_paise, status (`PENDING_BUYER_EVIDENCE`, `PENDING_SELLER_EVIDENCE`, `VERIFYING`, `VERIFIED`, `REJECTED`, `UNDER_REVIEW`, `FROZEN`, `COMPLETED`, `REVERSED`), proof_refs, fee_policy_version, created_at.
-- **Lifecycle (D-036, pending owner confirmation of C-015):**
-  - A provisional record is created with the order (T3) in `PENDING_BUYER_EVIDENCE`. This is needed because §0A and §17 freeze the "seller entitlement/settlement" at 12 h, before any verification, and §18 lists pre-verification states.
-  - The record carries no finalized proceeds until T5 moves it to `VERIFIED`/`COMPLETED`, so §56 is still satisfied ("do not mark seller proceeds as completed" for unverified orders).
-- `status` is a projection. Every transition goes into `ledger.settlement_events` (proposed): id, settlement_id, from_status, to_status, reason, actor, case_id, created_at.
+### `ledger.settlements` (PDF; seller entitlement §18, §88; built in P6)
+id, public_id (`STL-…`), order_id UNIQUE, seller_user_id, currency, gross_entitlement_paise (the order amount), platform_fee_paise (0 in V1, D-057), system_payment_charge_paise (0 in V1, D-057), net_entitlement_paise (`CHECK` = gross − fee − charge), status (`PENDING_BUYER_EVIDENCE`, `PENDING_SELLER_EVIDENCE`, `VERIFYING`, `VERIFIED`, `REJECTED`, `UNDER_REVIEW`, `FROZEN`, `COMPLETED`, `REVERSED`), fee_policy_version, created_at, updated_at.
+- **Lifecycle (D-061, which approves D-036 as tightened; C-015 resolved):**
+  - A provisional record is created with the order in `PENDING_BUYER_EVIDENCE`, because §0A and §17 freeze the seller's settlement at 12 h, before any verification.
+  - It carries no finalized proceeds until the finalization transaction moves it `VERIFIED` → `COMPLETED` (§56).
+  - A frozen settlement stays frozen: late evidence and an order unfreeze do not unfreeze it (D-056, D-061).
+- `ledger.guard_settlement` allows only these transitions and keeps the amounts fixed.
+- `status` is a projection. Every transition goes into **`ledger.settlement_events`**: id, settlement_id, from_status, to_status, reason, actor, case_id, created_at (append-only).
 - "Chargeback" wording is reserved for real disputes (§88).
 
 ---
@@ -383,6 +437,8 @@ id, owned_item_id, device_id, content_version_hash, key_id (wrapped-key referenc
 ### `ledger.referral_commissions` (PDF §21)
 commission_id (id), referrer_user_id, referred_user_id, source_order_id, gross_transaction_value_paise, commission_rate_bps, commission_amount_paise, status (`PENDING`, `CONFIRMED`, `REVERSED`, `CANCELLED`), commission_policy_version, created_at, reversal_id.
 - `UNIQUE(source_order_id)`: one commission per eligible order, and never Level B.
+- **Eligible value (§20; owner, D-064 item 5):** the completed purchase value **excluding** any reward-credit portion (and the other §20 exclusions). `gross_transaction_value_paise` records the eligible value.
+- **Confirmation (owner, D-064 item 6):** `PENDING` → `CONFIRMED` 7 days after the order is `COMPLETED` and not reversed, from the versioned commission policy; `commission_policy_version` records the governing version. Built in P7.
 - Status progression goes into `ledger.commission_status_events` (proposed). A reversal creates a new negative entry referencing the original (§21: "never mutate old commission records").
 
 ---
@@ -453,6 +509,7 @@ Never exposed through consumer APIs (§41).
 
 - **`core.admin_users` (PDF):** id, public_id, username UNIQUE, email_verified (Google subject), phone_encrypted/lookup_hash, password_hash (Argon2id), status (`INVITED`, `PENDING_APPROVAL`, `ACTIVE`, `SUSPENDED`), is_super_admin BOOL, created_at. A partial `UNIQUE(is_super_admin) WHERE is_super_admin` ensures exactly one super admin (D-011).
 - **`core.admin_roles` (PDF):** admin_user_id, role (`SUPPORT_AGENT`, `MODERATOR`, `FINANCE`, `ADMIN`, `SUPER_ADMIN`), granted_by, granted_at.
+- **Delegated staff capabilities (owner, D-064 items 3 and 4; P10):** SUPER_ADMIN grants selected ADMIN accounts specific capabilities (the reward-rate override; payment-review decisions arrive by case assignment). Recorded append-only with grantor, grantee, capability, granted_at and revoked_at, and audited.
 - **(proposed)** `core.admin_invitations`, `core.admin_mfa_factors` (TOTP secret encrypted / passkey credential), `core.admin_sessions`, `core.system_bootstrap` (single row: bootstrapped_at).
 - **`core.admin_actions` (PDF):** id, admin_user_id, action, target refs, request_id, created_at. It is a fast operational index; the authoritative trail is `audit_logs`.
 - **`core.feature_flags` (PDF):** key, version, value, changed_by, reason, legal_approval_ref (for pooled capacity), created_at. PK (key, version); append-only history with a `feature_flags_current` view. Changes are audited (built in P2, D-041).

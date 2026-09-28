@@ -98,6 +98,17 @@ class Settings(BaseSettings):
     # P5 abuse limits (D-052), not business limits. The preview runs while the price is typed.
     listing_create_limit_per_user_per_hour: int = Field(default=30, ge=1, le=10_000)
     listing_preview_limit_per_user_per_hour: int = Field(default=600, ge=1, le=100_000)
+    # ---- orders, payment destinations and evidence (P6: D-055 to D-062) ----
+    # Base64 of 32 random bytes each: AES-256-GCM for bank account numbers and UPI IDs,
+    # HMAC-SHA256 for duplicate-destination detection. KMS/Secret Manager in P12.
+    payment_data_encryption_key: SecretStr | None = None
+    payment_data_hmac_key: SecretStr | None = None
+    # Engineering abuse limits (not business limits).
+    order_create_limit_per_user_per_hour: int = Field(default=30, ge=1, le=10_000)
+    evidence_limit_per_user_per_hour: int = Field(default=60, ge=1, le=10_000)
+    destination_change_limit_per_user_per_hour: int = Field(default=20, ge=1, le=1_000)
+    # Short-lived signed URL for the buyer to view a seller's QR code image.
+    qr_url_ttl_seconds: int = Field(default=300, ge=60, le=1800)
     # The worker's ceiling: an uploads.rules limit above it makes the policy invalid.
     media_max_file_bytes: int = Field(default=2 * 1024**3, ge=1024, le=2 * 1024**3)
 

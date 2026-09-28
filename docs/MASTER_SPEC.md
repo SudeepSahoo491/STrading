@@ -144,7 +144,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - unique, case-insensitive
   - 3–30 characters: ASCII letters, digits and underscore, starting with a letter
   - users cannot change it; an authorized admin or the Super Admin may rename it only through an audited administrative action
-- **Sessions (D-005, D-042):** the backend owns sessions; access tokens are short-lived; refresh tokens rotate, have reuse detection and last 30 days. Device binding is pending D-004.
+- **Sessions (D-005, D-042):** the backend owns sessions; access tokens are short-lived; refresh tokens rotate, have reuse detection and last 30 days. Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening).
 
 ---
 
@@ -247,14 +247,14 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - Worked example: ₹2,000 → ₹124 + ₹5 = **₹129**.
   - ⚠ CONFLICT C-001: other examples in the PDF use ₹125, ₹47 and ₹305, which do not match the formula.
 - **Seller evidence reward:** the seller receives a **fixed ₹5 reward** each time they submit their UTR + screenshot after a buyer's payment (§9). The Home message box shows "+5 reward" *after the seller's UTR verification succeeds* (§24). See ❓ Q-003 on timing (submission vs verification).
-- **Reward properties:** non-cash by default, non-withdrawable, non-transferable, platform-controlled, recorded in a **reward ledger**.
+- **Reward properties:** non-cash by default, non-withdrawable, non-transferable, platform-controlled, recorded in a **reward ledger**. *Owner (D-065 item 1, correcting D-064 item 5): rewards are never spent at checkout; the purchase reward, confirmed referral commission and the ₹5 successful-sale reward count toward the user's resale-listing capacity, shown only on the Sell/listing-price screen.*
 - **Language.** The reward is never called an investment, guaranteed profit, interest or cash appreciation. UI wording is "Purchase Reward". Never write "Investment Return" or "₹2,129 cash balance".
 - **Reward calculation is always server-side.** The client only displays what the API returns.
 - **The product card shows the reward as `₹___ (6.2% + 5)`** (§25). The developer can change this from the backend.
 - **Admin override (§10).**
   - The default maximum is 6.2% + ₹5. Admins can lower the rate (e.g. 3.2%).
   - "Admin (developer) should be allowed to exceed or decrease the global maximum value set through ordinary configuration." ⚠ CONFLICT C-004 vs "can lower".
-  - Store: default rate, override rate, fixed component, reason, admin ID, start time, expiry time, target product/listing, target order if applicable.
+  - Store: default rate, override rate, fixed component, reason, admin ID, start time, expiry time, target product/listing, target order if applicable. *Owner (D-065 item 2): one product or one listing only; no order or user-wide target in V1.*
   - Every override is auditable.
 
 ---
@@ -281,6 +281,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
 
 - The owner explicitly does **not** want a visible "asset balance". The backend keeps an internal **resale-capacity ledger**. The user sees capacity only while creating a sale listing, e.g. *"You can currently list this product up to ₹2,125."* or *"Maximum listing price available for this account: ₹2,129"*, with the rule explained.
 - **Never display** "Wallet ₹…", "Asset ₹…", "Asset balance ₹…" or "Investment ₹…". Capacity is a marketplace pricing entitlement, not a bank balance.
+- *Owner (D-065 item 1):* capacity = purchase value + purchase reward + **confirmed** referral commission + the ₹5 successful-sale reward, e.g. ₹2,000 + ₹129 + ₹20 + ₹5 = ₹2,154; shown only on the Sell/listing-price screen; never used at checkout.
 - **Pooled capacity (owner-requested).**
   - Each eligible completed purchase creates a **capacity lot** (principal + reward).
   - Lots pool across products.
@@ -308,7 +309,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - **Bank:** beneficiary name, bank account number, IFSC (plus the per-order payment amount and order ID)
   - **UPI:** UPI ID/VPA, optional UPI QR code (plus the per-order amount and order ID)
 - Up to **5 destinations** per seller. **Only one approved destination/instruction is active for a given order.**
-- If a destination is reported unavailable (the backend learns this when **2–3 buyers** give it as their cancellation reason; ❓ Q-013), the backend may stop new orders using it and route future orders to another verified destination according to policy.
+- If a destination is reported unavailable (the backend learns this when **2–3 buyers** give it as their cancellation reason; owner: 3 distinct buyers within 1 hour, D-062 item 3), the backend may stop new orders using it and route future orders to another verified destination according to policy.
 - Sensitive bank data is encrypted and access-controlled. Unrelated seller payout destinations or unrelated orders are never exposed.
 - **Instruction record fields (§88):** destination_id, seller_id, type (BANK/UPI/QR), beneficiary_name, account_number_encrypted, IFSC, UPI VPA, QR object reference, amount, order_id, status, created_at, expires_at, audit references.
 
@@ -342,7 +343,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - the buyer or seller typed a UTR
   - either party uploaded a screenshot
   - the client returned a success flag
-- **Without an authoritative automated source:** PENDING → UNDER_REVIEW → admin/support verification → VERIFIED or REJECTED. The admin may request stronger evidence through in-app messages/support: a detailed video of the transaction history, a screenshot, the UTR, the amount, the order ID or other lawful evidence.
+- **Without an authoritative automated source:** PENDING → UNDER_REVIEW → admin/support verification → VERIFIED or REJECTED. *Owner: automatic evidence matching first (D-060). A mismatch is held, with no automatic review, until a party asks for help or staff open it on request (D-068). Review cases start in the SUPER_ADMIN queue and may be assigned to FINANCE or an authorized ADMIN (D-064 item 4).* The admin may request stronger evidence through in-app messages/support: a detailed video of the transaction history, a screenshot, the UTR, the amount, the order ID or other lawful evidence.
 - **`TransactionVerificationService` interface:**
   - `submit_buyer_evidence(order_id, utr, screenshot)`
   - `submit_seller_evidence(order_id, utr, screenshot)`
@@ -425,7 +426,7 @@ All authoritative changes are **transactional and idempotent**.
   | 48 h | **−2** more |
   | every further 24 h unresolved | **−2** more |
 
-  ❓ Q-005: when does the 12 h clock start?
+  ✅ Q-005 resolved (owner, D-056): the 12 h clock starts when the buyer's evidence is accepted; the order lock (and buyer evidence deadline) is 29 minutes, the owner's value.
 - **Each deduction stores:** behaviour_event_id, user_id, order_id, rule_code, points_before, points_change, points_after, timestamp, evidence/case reference, system/admin actor.
 - **Intervention threshold.** At **4 points or below**, create an `ADMIN_INTERVENTION` case. The admin may warn, freeze specific transactions, freeze account activity, block the account, or permanently restrict/freeze it where policy permits. The decision and reason are audited.
 - **Buyer false-UTR rule.**

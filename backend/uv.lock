@@ -2186,6 +2186,7 @@ dependencies = [
 
 [package.optional-dependencies]
 media = [
+    { name = "defusedxml" },
     { name = "numpy" },
     { name = "pillow" },
 ]
@@ -2211,6 +2212,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
     { name = "asyncpg", specifier = ">=0.29" },
     { name = "cryptography", specifier = ">=44" },
+    { name = "defusedxml", marker = "extra == 'media'", specifier = ">=0.7.1" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "google-cloud-storage", specifier = ">=3.4" },
     { name = "numpy", marker = "extra == 'media'", specifier = ">=2.3" },

@@ -73,6 +73,8 @@ class UploadIn(StrictModel):
     purpose: Literal["PRODUCT_FILE", "RIGHTS_EVIDENCE"]
     product_id: PublicId
     content_type: str = Field(pattern=CONTENT_TYPE)
+    # D-067: the client's file name; only its extension is kept, and it must match.
+    file_name: str = Field(min_length=3, max_length=255)
     size_bytes: int = Field(ge=1, le=1 << 40)
 
 

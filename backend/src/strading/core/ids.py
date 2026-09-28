@@ -47,6 +47,11 @@ PUBLIC_ID_PREFIXES: Final[frozenset[str]] = frozenset(
         "UPL",
         "VER",
         "EVD",  # P4: uploads, product versions, rights evidence (D-047)
+        "DST",  # P6: payment destinations (D-062)
+        "PAY",  # P6: verified payments (§56)
+        "EVS",  # P6: payment evidence submissions (§16, §17)
+        "STL",  # P6: seller settlements (§18, D-061)
+        "RWD",  # P6: reward ledger entries (§53)
     }
 )
 _PUBLIC_ID = re.compile(r"^([A-Z]{3,4})-([0-9A-HJKMNP-TV-Z]{12})$")

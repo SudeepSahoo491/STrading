@@ -126,12 +126,17 @@ async def audio_fingerprint(path: Path, tools: ToolRunner) -> Fingerprint:
     )
 
 
-_DEMUXERS = {"video/mp4": "mov", "video/quicktime": "mov", "video/webm": "matroska"}
+DEMUXERS = {
+    "video/mp4": "mov",
+    "video/quicktime": "mov",
+    "video/webm": "matroska",
+    "video/x-matroska": "matroska",
+}
 
 
 async def video_frames(path: Path, mime: str, tools: ToolRunner, workdir: Path) -> list[Path]:
     """Extract up to ``VIDEO_FRAMES`` evenly spaced frames as PNG files."""
-    demuxer = _DEMUXERS[mime]
+    demuxer = DEMUXERS[mime]
     probe = await tools.run(
         "ffprobe",
         "-v", "error", "-protocol_whitelist", "file", "-f", demuxer,

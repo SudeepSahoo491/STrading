@@ -12,6 +12,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Final, Literal
 
+from pydantic import Field
+
 from strading.core.envelope import MoneyOut, StrictModel
 
 # PDF §26, verbatim: mandatory on the product detail page.
@@ -100,6 +102,8 @@ class PublicListingOut(StrictModel):
     file_info: FileInfoOut
     version_no: int
     published_at: datetime | None
+    # P6: the payment routes a buyer can choose (§0A); never the destination details (§14).
+    payment_routes: list[Literal["BANK", "UPI", "QR"]] = Field(default_factory=list)
 
 
 class ListingCardOut(StrictModel):

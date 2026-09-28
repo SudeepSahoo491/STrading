@@ -51,13 +51,34 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/listings/{listing_id}",
         "/v1/listings/{listing_id}/publish",
         "/v1/listings/{listing_id}/cancel",
+        # P6: orders, evidence, verification status and payment destinations (D-063).
+        "/v1/listings/{listing_id}/payment-destinations",
+        "/v1/orders",
+        "/v1/orders/{order_id}",
+        "/v1/orders/{order_id}/evidence-uploads",
+        "/v1/orders/{order_id}/buyer-payment-evidence",
+        "/v1/orders/{order_id}/seller-payment-evidence",
+        "/v1/orders/{order_id}/payment-not-received",
+        "/v1/orders/{order_id}/verification-status",
+        "/v1/orders/{order_id}/verification/request",
+        "/v1/orders/{order_id}/cancel",
+        "/v1/transaction-verification/{order_id}",
+        "/v1/payment-review-cases/{case_id}/evidence-uploads",
+        "/v1/payment-review-cases/{case_id}/additional-evidence",
+        "/v1/payment-destinations",
+        "/v1/payment-destinations/qr-uploads",
+        "/v1/payment-destinations/{destination_id}",
+        "/v1/payment-destinations/{destination_id}/reactivate",
     }
     assert "/v1/products/{product_id}/report" not in schema["paths"]
+    # Verification runs automatically; no consumer or staff endpoint can trigger it (D-063).
+    assert "/v1/transaction-verification/{order_id}/run" not in schema["paths"]
+    assert set(schema["paths"]["/v1/transaction-verification/{order_id}"]) == {"get"}
     # Discovery is the listing endpoint (D-049 item 3); GET /v1/products is not built.
     assert set(schema["paths"]["/v1/products"]) == {"post"}
     assert set(schema["paths"]["/v1/listings"]) == {"get", "post"}
     assert set(schema["paths"]["/v1/listings/{listing_id}"]) == {"get", "patch"}
-    # No buyer hold, sale, control or staff endpoint in P5 (service-layer interfaces only).
+    # No buyer hold, sale, control or staff endpoint (service-layer interfaces only until P10).
     assert not [path for path in schema["paths"] if "admin" in path or "hold" in path]
     # The price errors carry the server-computed limit (§76).
     error_body = schema["components"]["schemas"]["ErrorBody"]["properties"]

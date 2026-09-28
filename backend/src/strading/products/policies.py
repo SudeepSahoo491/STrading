@@ -37,8 +37,15 @@ from pydantic import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from strading.core.errors import AppError, ErrorCode
 from strading.db.models.products import PRODUCT_TYPES
-from strading.media.registry import FORMATS, GENERIC_ARCHIVE
+from strading.media.registry import (
+    FORMATS,
+    GENERIC_ARCHIVE,
+    V1_FORMATS,
+    extension_matches,
+    file_extension,
+)
 from strading.runtime_config import get_current_policy, get_policy_version
 
 logger = logging.getLogger(__name__)
@@ -62,12 +69,47 @@ ProductType = Literal[
     "SOFTWARE",
     "OTHER",
 ]
-Purpose = Literal["PRODUCT_FILE", "RIGHTS_EVIDENCE"]
+Purpose = Literal[
+    "PRODUCT_FILE", "RIGHTS_EVIDENCE", "PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE", "PAYMENT_QR"
+]
 DeclarableOrigin = Literal["ORIGINAL_CREATION", "LICENSED_RESALE"]
 FormatId = Annotated[str, StringConstraints(max_length=100)]
 Limit = Annotated[int, Field(ge=1)]
 # Must equal the database vocabulary (a unit test checks it).
 PRODUCT_TYPE_VALUES: Final = PRODUCT_TYPES
+
+
+PREVIEW_RULES_KEY: Final = "previews.rules"
+ShareBps = Annotated[int, Field(strict=True, ge=1, le=10_000)]
+
+
+class PreviewRules(BaseModel):
+    """Upper bounds for public previews (D-065, Q-044; engineering defaults). A preview is never
+    the original file. P4 generates stills only (a downscaled image, one video poster frame),
+    which is within every bound; a future page, clip or teaser generator must read these and
+    take the smaller of the absolute and the proportional limit."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    image_max_long_edge_px: int = Field(strict=True, ge=64, le=2048)
+    document_max_pages: int = Field(strict=True, ge=1, le=20)
+    document_max_page_share_bps: ShareBps
+    video_max_seconds: int = Field(strict=True, ge=1, le=120)
+    video_max_duration_share_bps: ShareBps
+    audio_max_seconds: int = Field(strict=True, ge=1, le=120)
+    audio_max_duration_share_bps: ShareBps
+    watermark_required: bool
+
+    def document_pages(self, total_pages: int) -> int:
+        """First N pages: the smaller of the absolute and the proportional limit (at least 0)."""
+        share = total_pages * self.document_max_page_share_bps // 10_000
+        return min(self.document_max_pages, share)
+
+    def clip_seconds(self, duration_seconds: int, *, audio: bool) -> int:
+        """Clip length: the smaller of the absolute and the proportional limit, rounded down."""
+        limit = self.audio_max_seconds if audio else self.video_max_seconds
+        share = self.audio_max_duration_share_bps if audio else self.video_max_duration_share_bps
+        return min(limit, duration_seconds * share // 10_000)
 
 
 class ArchiveRules(BaseModel):
@@ -81,25 +123,80 @@ class ArchiveRules(BaseModel):
     allowed_inner_formats: list[FormatId] = Field(default_factory=list)
 
 
+CodecName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{2,32}$")]
+
+
+class CodecRule(BaseModel):
+    """The stream codecs a video container may carry (D-065): probed from the file, never
+    trusted from the container or the extension. At least one video stream is required; audio
+    streams are optional, and every one must use an allowed codec."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    video: list[CodecName] = Field(min_length=1)
+    audio: list[CodecName] = Field(default_factory=list)
+
+
 class UploadRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     product_files: dict[ProductType, dict[FormatId, Limit]]
     rights_evidence: dict[FormatId, Limit] = Field(default_factory=dict)
+    # P6 (D-060, D-062): payment screenshots and QR images must be images; stronger evidence
+    # (§15, e.g. a transaction video) may be any registry format that is not an archive.
+    # Absent groups allow nothing, so payment uploads fail closed until the owner publishes.
+    payment_evidence: dict[FormatId, Limit] = Field(default_factory=dict)
+    payment_qr: dict[FormatId, Limit] = Field(default_factory=dict)
+    additional_evidence: dict[FormatId, Limit] = Field(default_factory=dict)
     archives: ArchiveRules | None = None
+    # D-065: every allowed video format needs a codec rule, or the policy is invalid (closed).
+    codecs: dict[FormatId, CodecRule] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _v1_allowlist(self) -> UploadRules:
+        """D-067 (owner): only the V1 formats and no archives, whatever the registry knows, so
+        no later policy version can widen V1 upload support without a code change."""
+        groups = [
+            *self.product_files.values(),
+            self.rights_evidence,
+            self.payment_evidence,
+            self.payment_qr,
+            self.additional_evidence,
+        ]
+        if not {fmt for group in groups for fmt in group} <= V1_FORMATS:
+            raise ValueError("V1 allows only JPEG, PNG, WebP, SVG, PDF, MP4, MKV and MP3.")
+        if self.archives is not None:
+            raise ValueError("V1 allows no archives.")
+        return self
 
     @model_validator(mode="after")
     def _consistent(self, info: ValidationInfo) -> UploadRules:
         ceiling = int((info.context or {}).get("max_file_bytes", 0))
         if ceiling <= 0:
             raise ValueError("The worker's file-size ceiling is required.")
-        groups = [*self.product_files.values(), self.rights_evidence]
+        groups = [
+            *self.product_files.values(),
+            self.rights_evidence,
+            self.payment_evidence,
+            self.payment_qr,
+            self.additional_evidence,
+        ]
         allowed = {fmt for group in groups for fmt in group}
         inner = set(self.archives.allowed_inner_formats) if self.archives else set()
         if not (allowed | inner) <= set(FORMATS):
             raise ValueError("Only formats from the registry may be allowed.")
         if any(limit > ceiling for group in groups for limit in group.values()):
             raise ValueError("A size limit is above the worker's ceiling.")
+        images = {*self.payment_evidence, *self.payment_qr}
+        if any(FORMATS[fmt].kind != "image" for fmt in images):
+            raise ValueError("Payment evidence and QR codes must be images.")
+        if any(FORMATS[fmt].zip_container for fmt in self.additional_evidence):
+            raise ValueError("Additional payment evidence cannot be an archive.")
+        videos = {fmt for fmt in allowed | inner if FORMATS[fmt].kind == "video"}
+        if not videos <= set(self.codecs):
+            raise ValueError("Every allowed video format needs a codec rule.")
+        if not set(self.codecs) <= set(FORMATS):
+            raise ValueError("Codec rules may name only registry formats.")
         if any(FORMATS[fmt].zip_container for fmt in allowed) and self.archives is None:
             raise ValueError("Archive limits are required when a ZIP-based format is allowed.")
         for product_type, formats in self.product_files.items():
@@ -115,6 +212,12 @@ class UploadRules(BaseModel):
         """The allowed formats and their size limits for one purpose and product type."""
         if purpose == "RIGHTS_EVIDENCE":
             return self.rights_evidence
+        if purpose == "PAYMENT_EVIDENCE":
+            return self.payment_evidence
+        if purpose == "PAYMENT_QR":
+            return self.payment_qr
+        if purpose == "ADDITIONAL_EVIDENCE":
+            return self.additional_evidence
         if purpose == "PRODUCT_FILE":
             for key, formats in self.product_files.items():
                 if key == product_type:
@@ -139,6 +242,22 @@ def parse_upload_rules(
 class VersionedRules:
     version: int
     rules: UploadRules
+
+
+def check_upload_request(
+    allowed: Mapping[str, int], *, content_type: str, file_name: str, size_bytes: int
+) -> str:
+    """The upload-grant checks (D-067): the declared type is allowed here, the file name's
+    extension belongs to that type, and the size is within the limit. Returns the extension to
+    record; the media pipeline checks it again against the detected type."""
+    if content_type not in allowed:
+        raise AppError(ErrorCode.UPLOAD_REJECTED, reason="TYPE_NOT_ALLOWED")
+    extension = file_extension(file_name)
+    if not extension_matches(content_type, extension) or extension is None:
+        raise AppError(ErrorCode.UPLOAD_REJECTED, reason="EXTENSION_MISMATCH")
+    if size_bytes > allowed[content_type]:
+        raise AppError(ErrorCode.UPLOAD_REJECTED, reason="SIZE_EXCEEDED")
+    return extension
 
 
 async def current_upload_rules(

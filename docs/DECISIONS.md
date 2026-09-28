@@ -46,7 +46,7 @@ Change a decision by adding a new entry that supersedes the old one. Do not dele
 
 **Reason.** These are mature tools with good support for concurrency tests and strict typing on financial code.
 
-## D-004 — Security posture vs the "E2EE / custom API gateway" directive · Proposed
+## D-004 — Security posture vs the "E2EE / custom API gateway" directive · Resolved (D-065 item 5, 2026-09-28): adopted except the device-bound refresh tokens and proof-of-possession, which are **not required in V1** (optional future hardening)
 **Context.** §0 asks for maximal security and suggests a "middle-tier backend, custom API gateway or E2EE system if needed". §45 and §46 acknowledge that the APK will be inspected.
 **Decision.**
 - The **backend is the middle tier and the only authority.** The client holds no secrets and no privileged logic.
@@ -90,7 +90,8 @@ Change a decision by adding a new entry that supersedes the old one. Do not dele
 
 **Not approved by this entry:** binding refresh tokens to `device_public_key`, and the proof-of-possession signature. Both belong to D-004, which stays **Proposed** and is tracked separately (D-042).
 
-## D-006 — Canonical order state machine · Proposed — owner decision required (C-009)
+## D-006 — Canonical order state machine · Superseded by D-055 (owner decision, 2026-09-27)
+**Superseded.** The owner approved D-055: separate buyer and seller evidence states in that order, `ORDER_LOCKED` as a UI label only, and no `REVERSED` order state in P6. The proposal is kept for the record:
 **States:**
 ```
 ORDER_LOCKED          order created, listing locked, instruction snapshot frozen
@@ -225,14 +226,15 @@ Step-up MFA is required. The result looks like a direct overwrite to the super a
 - PostgreSQL FTS + `pg_trgm` (§27) is still used for **admin/moderator search** and for the duplicate-title risk signal.
 - If the owner prefers the §25/§27 search bar, the feature can be switched on through a feature flag without a schema change.
 
-## D-017 — V1 transaction verification = manual review adapter · Proposed (Q-029)
+## D-017 — V1 transaction verification = manual review adapter · Approved by owner with one check removed (D-058, 2026-09-27)
+*D-058 records the owner's approval and the V1 business fact (no authoritative reconciliation source). The "evidence timestamp before order creation" check below is removed.*
 - `TransactionVerificationService` has one active adapter, `ManualReviewAdapter`. It never returns "verified" on its own. Every order with both evidence packages goes to `UNDER_REVIEW` in the admin queue.
 - **Automated pre-checks create risk signals** that sort and prioritise the queue. They never approve anything:
   - amount claimed ≠ order amount
   - UTR format invalid
   - UTR already used on another order
   - an evidence file hash reused
-  - an evidence timestamp before order creation
+  - ~~an evidence timestamp before order creation~~ (removed by the owner, D-058: not a PDF requirement)
   - buyer–seller relationship signals (D-018, §41)
 - Future adapters (`BankReconciliationAdapter` etc.) go behind the same interface and are enabled per config only when an authorized source exists (§16).
 
@@ -305,11 +307,11 @@ PostgreSQL full-text search (`tsvector`) + `pg_trgm`, with indexes on category, 
 - The §17 cancellation rule (> 4 cancels per hour) is **business logic in PostgreSQL**, counted from `order_cancellations`, not only a rate limit.
 
 ## D-029 — Order locking via database constraints · Proposed (§17, §56)
-- A partial unique index on `orders(listing_id) WHERE status IN ('ORDER_LOCKED','AWAITING_EVIDENCE','VERIFYING','UNDER_REVIEW','FROZEN')` guarantees at most one active order per single-unit listing. This depends on Q-016. *Q-016 is resolved (D-049 item 2): every listing is one copy, so this applies to every listing. D-029 itself stays Proposed until P6.*
+- A partial unique index on `orders(listing_id) WHERE status IN ('AWAITING_BUYER_EVIDENCE','AWAITING_SELLER_EVIDENCE','VERIFYING','UNDER_REVIEW','FROZEN')` (the open D-055 states) guarantees at most one active order per single-unit listing. This depends on Q-016. *Q-016 is resolved (D-049 item 2): every listing is one copy, so this applies to every listing. D-029 itself stays Proposed until P6.*
 - Lock expiry is set by `lock_expires_at` plus the timer/sweeper (D-014).
 - Redis is never the sole lock authority.
 
-## D-030 — Reward override permissions · Proposed — owner decision required (C-004)
+## D-030 — Reward override permissions · Proposed (C-004) — **superseded by D-064 item 3** (owner, 2026-09-28)
 - ADMIN may **lower** reward rates, globally or per product, listing or order.
 - Only **SUPER_ADMIN** may set a rate **above** the configured global maximum. This requires a reason, an expiry and step-up MFA.
 - Every override stores the §10 fields and writes an audit entry.
@@ -344,7 +346,7 @@ PostgreSQL full-text search (`tsvector`) + `pg_trgm`, with indexes on category, 
 - A commercial scanner can be added later behind a `MalwareScanner` interface.
 - **Owner approval (D-048 item 1):** approved as written. The allowed types and limits come from the versioned `uploads.rules` policy (D-048 item 3); the P4 specifics are in D-047.
 
-## D-036 — Provisional seller settlement record from order creation · Proposed — owner decision required (C-015)
+## D-036 — Provisional seller settlement record from order creation · Approved by owner as tightened (D-061, 2026-09-27)
 - The settlement/entitlement row is created in the order-creation transaction with status `PENDING_BUYER_EVIDENCE`. Its amounts are provisional (snapshot of the order amount and fee policy), and it has **no completed proceeds**.
 - It moves through the §18 states with every transition recorded in `settlement_events`. The 12 h timer can move it to `FROZEN` (§0A, §17).
 - Only the §56 finalization transaction can move it to `VERIFIED`/`COMPLETED`.
@@ -1205,7 +1207,7 @@ The engineering choices made to implement D-049 and D-051. None changes a busine
 - Implemented in `backend/src/strading/domain/money.py` (`round_down_div`, `apply_rate_bps`), a documented change to a P2 component. `round_half_up_div` stays available but no rate uses it.
 - Everything else in D-007 and D-040 stands: paise, basis points, 1 point = ₹1, behaviour points in tenths, no floats. The P6 reward configuration records the rounding rule as `DOWN_PAISE`.
 
-## D-054 — Capacity deficits carry forward; over-commitment and seller overpayment are deducted automatically · Owner decision (P5, 2026-09-27) — clarifies D-039 for capacity; builds on D-015
+## D-054 — Capacity deficits carry forward; over-commitment and seller overpayment are deducted automatically · Owner decision (P5, 2026-09-27) — clarifies D-039 for capacity; builds on D-015; **item 4 superseded by D-066 (2026-09-28): an overpayment is never deducted automatically**
 The owner explained how a user's value balance (the resale capacity, "total value for selling items", §35/§37) behaves:
 1. **Deficits carry forward.** An admin may deduct value from the seller's side or any side (for example after a person sent too much money and asked support for help). The derived total may reach zero or go **negative**. It is never clamped or reset in the ledger; later eligible purchases first offset the deficit, because every figure is a sum of append-only entries. Only the usable listing ceiling is floored at zero, so a user with zero or negative capacity cannot list.
 2. **Admin credits are usable.** A positive adjustment not tied to a purchase lot (for example §35 "raise the value") counts towards the ceiling and is consumable: a pooled sale takes the lots first (FIFO), then the credit (a consumption row without a lot).
@@ -1215,3 +1217,603 @@ The owner explained how a user's value balance (the resale capacity, "total valu
 **Schema (migration 0007, amended before merge):** `resale_capacity_consumptions.lot_id` may be NULL (drawn from the pool credit or recorded as a deficit); `resale_capacity_adjustments` gains `actor_type` (`ADMIN` or `SYSTEM`; `admin_id` only for ADMIN), `source_type` (`SELLER_OVERPAYMENT`) and `source_ref` (the order), with a unique index on the source.
 
 **Rounding is separate.** D-053's "symmetric, towards zero" note only concerns the fraction of a paisa when a rate is applied to a negative amount (so a reversal equals the exact negation). It never clamps a balance to zero.
+
+## D-055 — Canonical order state machine · Owner decision (P6 prerequisites, 2026-09-27) — resolves C-009; supersedes D-006
+The owner approved the PDF-consistent order state machine and all five points below. Settlement states (§18) stay a separate state machine on the settlement record (C-015).
+
+**Stored order states** (the §62 names, without the two UI-only labels):
+
+| State | PDF source | Meaning |
+|---|---|---|
+| `AWAITING_BUYER_EVIDENCE` | §14 `PAYMENT_PENDING / AWAITING_EVIDENCE`, §62, §0A `PENDING` | The initial state. Order created, listing locked (P5 `hold_listing`), payment instruction frozen, all in one transaction. The buyer pays outside the app and submits a UTR and screenshot. |
+| `AWAITING_SELLER_EVIDENCE` | §62, §15, §9, §0A `PENDING` | The buyer's evidence is in; waiting for the seller's UTR and screenshot. |
+| `VERIFYING` | §62, §15, §18 | Both evidence packages are in; `TransactionVerificationService` runs. |
+| `UNDER_REVIEW` | §15, §62, §91 | No authoritative source or a discrepancy; staff decide. Requests for stronger evidence (§15) happen here without a state change. |
+| `VERIFIED` | §15 `PAYMENT_VERIFIED`, §56, §77 `PAID` | Recorded in the status history only, always followed by `COMPLETED` in the same §56 finalization transaction. No committed "verified but not finalized" order exists. |
+| `COMPLETED` | §56, §91 | Finalized: licence, owned item, reward, capacity lot and settlement. The listing becomes `SOLD` (P5 `complete_sale`). |
+| `REJECTED` | §15, §62 | Verification failed; no entitlement is created. |
+| `EXPIRED` | §62, §56 | Abandoned before the buyer submitted evidence. |
+| `CANCELLED` | §62, §17, §59 | Cancelled before verification. |
+| `FROZEN` | §62, §0A, §21A | Admin or fraud hold from any open state; returns to the previous state or ends in `REJECTED` or `CANCELLED`. |
+
+**PDF name mapping.** `PENDING` (§0A) and `PAYMENT_PENDING` (§14) cover the pre-verification states, and the app shows "pending" for all four of them. `PAYMENT_VERIFIED` (§15) and `PAID` (§77) are `VERIFIED`. `ORDER_LOCKED` and `PAYMENT_INSTRUCTION_SHOWN` (§62, §91) are UI labels the app shows during `AWAITING_BUYER_EVIDENCE`, not stored states; other buyers see the P5 listing state `LOCKED`.
+
+**Transitions:**
+```
+(Buy) ─► AWAITING_BUYER_EVIDENCE ─(buyer UTR + screenshot)─► AWAITING_SELLER_EVIDENCE
+         │  └─(timeout)─► EXPIRED                              │
+         └─(buyer cancel)─► CANCELLED               (seller UTR + screenshot)
+                                                               ▼
+                                        VERIFYING ─(no source / mismatch)─► UNDER_REVIEW
+                                            │                                  │         │
+                                            └─(authoritative match)─┐  (staff approves) (staff rejects)
+                                                                    ▼          ▼          ▼
+                                                     VERIFIED ─► COMPLETED    ...      REJECTED
+any open state ─(admin/fraud)─► FROZEN ─► back to the previous state, or REJECTED / CANCELLED
+```
+Every transition is checked server-side against one transition table, written to `order_status_history`, idempotent and audited (§56, §57). Terminal states: `COMPLETED`, `REJECTED`, `EXPIRED`, `CANCELLED`.
+
+**Owner-approved points:**
+- **(a)** Buyer evidence comes first. The seller-evidence endpoint is unavailable (`CONFLICT_STATE`) until the buyer's evidence is submitted (§9, §15, §91). D-006's "either side first" sub-statuses are dropped.
+- **(b)** The buyer may cancel only while the order is `AWAITING_BUYER_EVIDENCE` (the §17 limit of 4 cancellations per hour applies). After the buyer's evidence is submitted, cancellation requires staff handling with a reason, because money may already have been sent.
+- **(c)** `REJECTED` releases the listing (P5 `release_hold`), because no completed sale or entitlement exists. `EXPIRED` and `CANCELLED` release it too (§17). The seller's capacity reservation stays active (D-052).
+- **(d)** Automatic expiry applies only to `AWAITING_BUYER_EVIDENCE`. Once the buyer's evidence is submitted, the order never expires automatically and the listing hold must not lapse. P5's hold has a fixed `hold_expires_at`, and `hold_listing` accepts a listing whose hold has expired, so P6 must extend the hold when the buyer's evidence arrives (a listings-module code addition, no migration). The lock duration is Q-005 (resolved by D-056: 29 minutes, the owner's value).
+- **(e)** No `REVERSED` order state in P6. The refund and reversal lifecycle is decided in the refund phase (P9, Q-014).
+
+**Still open and handled separately:** the timers and deadlines (Q-005, since resolved by D-056), what happens when the seller never submits evidence (Q-036, since resolved by D-059), whether `VERIFYING` can reach `VERIFIED` without staff in V1 (Q-029, D-017; since resolved by D-058: never in V1), and the settlement record's timing (C-015, D-036).
+
+## D-056 — Order timers and deadlines · Owner decision (P6 prerequisites, 2026-09-27) — resolves Q-005; builds on D-055
+**Order lock and buyer evidence deadline: 29 minutes (owner's value).** The PDF requires a lock period that expires safely (§56) and an instruction `expires_at` (§88), but gives no duration; **29 minutes is the owner's explicit P6 decision, not a PDF value.**
+- There is one buyer timer. The 29-minute order lock is also the buyer's evidence deadline. If the backend has not accepted the buyer's required UTR + screenshot evidence within 29 minutes of order creation, the order becomes `EXPIRED`, the listing is released (P5 `release_hold`) and the payment instruction expires according to its `expires_at`.
+- "Accepted" means the backend has committed a valid buyer evidence submission; the screenshot upload and its scan therefore fall inside the 29 minutes.
+- The duration is stored as **versioned policy configuration** (§89 "manual payment/evidence policy"), stamped on each order, and never hard-coded in Flutter or in the API. The app only shows the backend's `lock_expires_at`. P6 fails closed without the policy (no order can be opened), as `uploads.rules` does in P4.
+
+**Seller evidence timer.** It starts when the backend accepts the buyer's required UTR + screenshot evidence and the order enters `AWAITING_SELLER_EVIDENCE` (D-055 item a). That moment is T+0 in §17 (the order is still pending, §0A). The actions are exactly the PDF's (§0A, §17, §18, §21A):
+
+| Time after T+0 | Action |
+|---|---|
+| 12 h | freeze the associated seller entitlement/settlement; −2 behaviour points; audit and behaviour event; in-app message to the seller |
+| 48 h | −2 more |
+| every further 24 h (72 h, 96 h, …) | −2 more |
+| points reach 4 or below | open an `ADMIN_INTERVENTION` case (§21A) |
+
+- The 12, 48 and 24 hour values and the −2 step are PDF values, stored in the versioned "seller evidence timeout policy" (§89).
+- Timer actions are server-generated, idempotent (one row per order, rule and step), append-only and auditable.
+- Once the seller's evidence is submitted, further timeout deductions stop for that order. They also stop when staff end the order.
+
+**No automatic unfreeze.** A seller entitlement/settlement frozen at 12 hours is never unfrozen automatically. Late seller evidence may proceed through verification and review; the behaviour deductions already made remain (append-only, restored only through the §18 admin route); restoration and final settlement are handled through the staff decision and the §56 finalization path.
+
+**Still open and handled separately:** what the 12-hour freeze acts on before verification (C-015, D-036) and what happens when the seller never submits evidence (Q-036, since resolved by D-059).
+
+## D-057 — No platform fee in V1 · Owner decision (P6 prerequisites, 2026-09-27) — resolves Q-017
+The PDF provides a `platform fee` field on the seller entitlement (§88) and a versioned "marketplace fee" policy (§89), but no amount, payer or collection method, and under the manual model the buyer pays the seller directly (§0A, §13, §14, §18), so the platform never holds the money. The owner decided:
+- **The marketplace/platform fee is ₹0 in V1.** It is a versioned policy (§89 "marketplace fee") whose V1 value is zero, and every order and settlement is stamped with that policy version.
+- **Settlement records still include the platform-fee field, explicitly zero** (§88). The fee is recorded, never omitted.
+- **Gross seller entitlement is the verified order amount.**
+- **System/payment charge is zero** in the current no-gateway V1 model, unless an actually applicable payment or system charge is defined later (by a new decision). Ordinary deductions keep the §88 wording "System/Payment Charge"; "Chargeback" is reserved for an actual payment dispute.
+- **Net entitlement is derived** from the recorded gross amount minus the zero V1 platform fee and charges.
+- **The buyer pays exactly the order amount** to the seller's frozen bank/UPI payment destination (§13, §14). Nothing is added on the buyer's side.
+- **No collection mechanism is built:** no invoice, seller debt or fee receivable, and no deduction from reward, referral commission or resale capacity for a platform fee. The five value concepts stay separate (§0).
+- **A future non-zero marketplace fee requires a new owner decision** specifying the amount or rate, who pays, the collection mechanism and the policy version, with legal review (§89).
+- The §89 "System Chargeback rule" concerns disputes and reversals and stays with refunds (P9, Q-014).
+
+## D-058 — V1 payment verification is manual staff verification only · Owner decision (P6 prerequisites, 2026-09-27) — resolves Q-029; approves D-017 with one check removed; items (a)–(c) superseded by D-060
+*Items (a), (b) and (c) are superseded by the owner's D-060 (automatic evidence matching, staff only on problems). The business fact and items (d)–(g) stand as D-060 describes.*
+**Business fact confirmed by the owner:** STrading has **no** authorized bank/PSP statement, reconciliation API or other authoritative payment-reconciliation source for V1. By §1 and §15, V1 payment verification is therefore manual staff verification only.
+
+- **(a) Manual adapter only.** `TransactionVerificationService` uses `ManualReviewAdapter` only in V1. It never autonomously returns `VERIFIED`. Once both evidence packages are in, the order moves `VERIFYING` → `UNDER_REVIEW` (D-055). The PDF sets no time limit on `UNDER_REVIEW`.
+- **(b) Evidence never verifies by itself.** Matching UTRs, matching amounts, screenshots, seller evidence, buyer evidence or any client success flag never verify an order automatically (§15 critical rule; §82 threat 23, collusive evidence). They are evidence and signals only.
+- **(c) Pre-checks are signals only.** They sort and prioritize the review queue and never independently approve, reject, punish or release an order (§40). Users never see them (§16, §60). V1 pre-checks: the amount claimed differs from the order amount (§14, §17); an invalid UTR format (§89 UTR verification policy); a UTR already used on another order (§82; the uniqueness rule is D-018); a reused evidence file hash (§16 step 5); buyer–seller relationship and self-trade signals (§41). **D-017's "evidence timestamp before order creation" check is removed**: it is not a PDF requirement and relies on metadata the user controls.
+- **(d) Staff outcomes.**
+  1. **Approve** → `VERIFIED` → `COMPLETED` in the single §56 finalization transaction, which re-checks the order, the evidence and the buyer's and seller's account status first.
+  2. **Reject** → `REJECTED`, and the listing is released per D-055 (c). A false-UTR incident is recorded where the case requires it (§18; the incident definition is Q-011, P8).
+  3. **Request additional evidence** (§15) → the order stays `UNDER_REVIEW`, using the payment-review case (`POST /v1/payment-review-cases/{id}/additional-evidence`) and the support conversation.
+
+  Every decision is audited, including "verification manually overridden" (§67); staff need step-up authentication (SECURITY_MODEL).
+- **(e) Amount actually received.** The reviewer records the amount actually received, confirmed from the evidence, on the verification record:
+  - equal to the order amount → normal approval;
+  - greater than the order amount → approval is allowed; the excess is recorded, and `deduct_seller_overpayment` (D-054) runs once per order during finalization *(superseded by D-066: nothing is deducted automatically)*. Returning the excess to the buyer is a refund matter (P9);
+  - less than the order amount → **never verified or completed**. Staff request more evidence or reject. No partial completion.
+- **(f) Where the decision lives.** P6 contains the service-layer staff verification use case and its tests; the staff-facing admin endpoint is deferred to P10. Q-038 decides which staff roles may perform the decision.
+- **(g) Future automated adapters** (for example a bank or PSP reconciliation adapter) plug into the same interface and require an authoritative source, legal and technical availability, an explicit owner decision and configuration enablement (§16). Never scrape consumer banking apps or bypass authentication.
+
+## D-059 — When the seller never submits the required evidence · Owner decision (P6 prerequisites, 2026-09-27) — resolves Q-036; builds on D-055, D-056, D-058
+The PDF describes the seller's escalation in detail but not how such an order ends. The owner approved the proposal with one correction (item e).
+- **(a) Never complete an order without the required seller-side payment evidence** (§0A overrides older sections). There is no exception allowing staff to complete an order on buyer evidence alone, even with stronger buyer evidence. The buyer receives no licence, owned item, reward or capacity (§0A, §56).
+- **(b) The PDF escalation continues** until the requirement is resolved (D-056): 12 h freeze the seller entitlement/settlement and −2 behaviour points; 48 h −2; every further 24 h −2; at 4 points or fewer an `ADMIN_INTERVENTION` case (§21A). All actions are server-generated, idempotent, append-only and audited. Staff may message the seller and request evidence through the in-app message box and support (§15, §18).
+- **(c) No automatic cancellation; staff may end the order.** An unresolved order may be ended by staff as `CANCELLED` with an explicit audited reason such as `SELLER_EVIDENCE_MISSING` (D-055 item b). This:
+  - does not count against the buyer's §17 limit of 4 self-cancellations per hour;
+  - does not penalize the buyer merely because the seller failed to provide evidence (no false-UTR incident);
+  - stops further timeout deductions (D-056); deductions already made remain;
+  - releases the listing only when the seller and listing are otherwise eligible to return to discovery (P5 eligibility is checked live).
+
+  Staff may also move the order to `FROZEN` while investigating (D-055).
+- **(d) Refunds stay outside P6.** The buyer paid the seller directly, so the platform cannot return the money itself. P6 records the cancellation, its reason and the audit information needed for the later admin-controlled refund investigation (§64, P9, Q-014). No refund logic is implemented in P6.
+- **(e) "Payment not received" is a statement, not evidence (owner correction).** The seller may submit a "payment not received" statement. The system records it append-only as a seller-side statement and review signal (a verification event, audited, visible to staff). It is **not** written as a payment evidence submission, and:
+  - it is not equivalent to the required UTR + screenshot/confirmation;
+  - it does not satisfy the seller evidence requirement;
+  - it does not stop the seller timeout;
+  - it does not verify the payment and does not change the order state;
+  - staff must investigate and resolve the case through the defined D-055 paths: request evidence (§15, §18), `FROZEN`, then `REJECTED` (with a false-UTR incident where the buyer cannot establish a genuine payment, §18) or `CANCELLED`.
+
+  No new evidence or verification state is introduced; the PDF supports none.
+
+## D-060 — Automatic buyer ↔ seller evidence matching, staff only on problems · Owner V1 exception (P6, 2026-09-27; *what happens after a failed match is refined by D-068: held, review only on request*) — supersedes D-058 items (a), (b) and (c); overrides PDF §1, the §15 critical rule and §91 rule 3 by explicit owner decision
+**This is an explicit owner exception to the PDF.** The PDF says that without an authoritative reconciliation source an order must go to manual/admin verification, and that a UTR or screenshot is never proof (§1, §15, §91 rule 3). D-058 recorded that V1 has **no** authorized bank/PSP statement or reconciliation source; that fact stands. The owner nevertheless decided that in V1 the system collects the buyer's and the seller's payment details and **matches them automatically, not by a human**; staff intervene only when a problem occurs.
+
+**What automatic matching is, and is not.** It compares what two parties submitted and analyses their screenshots. **It is not bank or payment confirmation and never proves that money moved.** The owner accepts the remaining risk: two unlinked accounts that invent the same fresh UTR and matching screenshots can pass. The anti-collusion signals below reduce that risk; they cannot remove it.
+
+**Evidence collected (owner, P6 instruction section 6).**
+- Buyer: UTR/reference, amount paid, payment route (bank, UPI or QR) and a payment screenshot.
+- Seller: UTR/reference, amount received, payment route and a payment screenshot.
+- Typed fields and the raw evidence are stored separately and never overwritten (a replacement is a new version, §16 step 9). Every file is authenticated to its submitter, bound to the order, the user and the buyer/seller role, type- and size-checked, malware-scanned, SHA-256 hashed, stored privately with no public URL, and audited (§16). Reuse is detectable.
+
+**OCR (owner requirement; not in the PDF).** Server-side OCR runs on every payment screenshot, only after authentication, type and size validation, malware scanning, evidence binding and hashing. It extracts, where reliably readable, the UTR/reference, the amount, the route/provider, the transaction date/time and the beneficiary/payee. OCR values are stored apart from the typed values (`BUYER_TYPED_*` / `BUYER_OCR_*`, `SELLER_TYPED_*` / `SELLER_OCR_*`) and never replace them. The engine, engine version, extraction time, extracted values, confidences, detected fields and result are stored and audited. **OCR is a consistency and risk signal, never proof.** The transaction date/time is stored for staff only and is not a blocking check (the owner removed the timestamp check in D-058).
+
+**Screenshot integrity analysis (owner requirement).** An `EvidenceIntegrityService` produces **risk signals** of possible editing: re-encoding or compression inconsistencies, suspicious local regions, copy/move (clone) patterns and duplicated regions, inconsistent edges or resampling, text/layout and screenshot-template anomalies, suspicious metadata where present, and near-duplicate or reused evidence. It never declares an image legally fake, metadata is never proof, and it **cannot reliably detect every AI-generated or AI-edited screenshot**. The analysis version, signals, risk score, status and timestamps are stored.
+
+**Automatic completion.** `VERIFYING` → `VERIFIED` → `COMPLETED` in **one** §56 finalization transaction, allowed only when every control passes:
+1. buyer UTR = seller UTR after canonical normalization;
+2. buyer amount = seller amount;
+3. buyer amount = the frozen order amount;
+4. seller amount = the frozen order amount;
+5. OCR can confidently read the UTR and the amount on both screenshots, and every confidently read OCR value is consistent with the typed values;
+6. the payment route matches the frozen payment instruction;
+7. the UTR is unique (never used on another order);
+8. neither screenshot is reused from another order;
+9. the buyer and the seller did not submit identical evidence;
+10. no self-trade signal;
+11. no related-account signal;
+12. no circular-trading signal;
+13. neither account is frozen, blocked, restricted or red-flagged;
+14. the seller's evidence arrived before the 12-hour seller freeze;
+15. the seller has not made a "payment not received" statement (D-059 item e);
+16. no other blocking fraud or risk signal, and the integrity analysis raised no blocking signal.
+
+The finalization transaction re-checks the order state, the evidence state, the account statuses and every security condition immediately before writing final records.
+
+**Problem path.** Any failed, conflicting or uncertain control sends the order to `UNDER_REVIEW` and opens a payment-review case. The system **never rejects automatically** and never punishes on one heuristic (§40). Staff approve (the same finalization transaction), reject (`REJECTED`, the listing released per D-055 item c) or request additional evidence (D-058 item d).
+- OCR that cannot read a required field (UTR or amount), has insufficient confidence, or reads a different UTR, amount or contradictory payment information → `UNDER_REVIEW`, never an automatic rejection or completion.
+- An integrity result that is suspicious, contradictory or uncertain → `UNDER_REVIEW`.
+- **Underpayment** (any amount below the order amount) never completes automatically; staff request evidence or reject; no partial entitlement (D-058 item e).
+- **Overpayment** never completes automatically either. Staff establish the amount actually received; on approval the order completes, the amount received is recorded, and P5 `deduct_seller_overpayment` deducts exactly the verified excess, once per order, with audit and outbox records (D-054) *(superseded by D-066: the excess is recorded only; no automatic deduction)*. Returning the excess to the buyer is P9.
+
+**Anti-collusion (owner: verification is a major anti-collusion mechanism).** Internal signals for repeated buyer ↔ seller pairs, repeated or near-identical UTRs, repeated evidence hashes and reused screenshots, shared devices and related accounts (only data the existing security model already collects), shared payout destinations (§40, §41), reciprocal and circular trading (§42), repetitive amounts or timing, and rapid buyer/seller role switching. **Signal → risk flag → investigation:** a signal never labels a user fraudulent by itself.
+
+**Discovery privacy.** There is no product or seller search by username, no username-based filtering or ranking, and no seller identity in discovery (D-049 item 3 stands). Internally the backend compares buyer and seller identities for self-trade, related-account and circular-trading detection; those relationships are never shown to users.
+
+**Architecture.** Separate services: `TransactionVerificationService` (adapter-based), `EvidenceService`, `EvidenceIntegrityService`, `EvidenceOCRService`, `PaymentMatchService`, `FraudSignalService`, `ManualReviewAdapter`, `PaymentReviewCaseService` and `SettlementFinalizationService`. Verification logic is deterministic and testable outside any route. Verification results distinguish at least `MATCHED`, `MISMATCHED`, `INCONCLUSIVE`, `UNDER_REVIEW`, `REJECTED` and `VERIFIED`. Internal scores are never shown to users.
+
+**Future sources (D-058 item g stands).** An authorized bank/PSP/reconciliation adapter may be added only when legally and technically available, explicitly approved and enabled by configuration. Never scrape PhonePe, Google Pay, Paytm or any banking app, never bypass authentication, and never present a screenshot as bank confirmation.
+
+**What stays from D-058:** the business fact (no authoritative source), item (d) staff outcomes, item (e) amount rules (overpayment now staff-only as above), item (f) the staff use case at the service layer with the endpoint in P10 (roles per D-062 item 4), and item (g).
+
+## D-061 — The provisional seller settlement record · Owner decision (P6, 2026-09-27) — resolves C-015; approves D-036 as tightened
+The owner approved Decision 6 as proposed:
+- **(a)** One settlement record per order, created in the order-creation transaction in `PENDING_BUYER_EVIDENCE`, so §0A, §17, §18 and §38 can act on it before verification. Its existence is not completed proceeds; only `COMPLETED` means the seller's proceeds are recorded (§56).
+- **(b)** The amounts never need rewriting: the order amount is frozen at creation (§14), and under D-057 gross = the verified order amount, platform fee = ₹0, system/payment charge = ₹0, net = gross. The record carries those figures and the fee-policy version from the start; only its status changes, and every change is an append-only `settlement_events` row. An overpayment does not change the gross (D-054, D-060).
+- **(c)** Its states follow the order, using only the §18 names: `AWAITING_BUYER_EVIDENCE` → `PENDING_BUYER_EVIDENCE`; `AWAITING_SELLER_EVIDENCE` → `PENDING_SELLER_EVIDENCE`; `VERIFYING` → `VERIFYING`; `UNDER_REVIEW` → `UNDER_REVIEW`; the 12-hour seller timeout and a staff or fraud freeze → `FROZEN`; `COMPLETED` → a `VERIFIED` event then a `COMPLETED` event in the one §56 transaction; `REJECTED`, `CANCELLED` or `EXPIRED` → `REJECTED` with the order's reason recorded; `REVERSED` exists but has no P6 transition (refunds, P9).
+- **(d)** A frozen settlement stays frozen (D-056 item d): later order progress does not unfreeze it; it leaves `FROZEN` only through a staff decision (the §56 approval, or ending the order).
+- **(e)** Nothing else is created early: no reward, licence, owned item, capacity lot or commission before §56 (D-037).
+- **(f)** An `EXPIRED` or `CANCELLED` order ends its settlement as `REJECTED` with the order's reason; the word does not mean the seller did anything wrong.
+- **(g)** `VERIFIED` and `COMPLETED` happen together in finalization: the buyer paid the seller directly, so there is no later payout step.
+
+## D-062 — P6 prerequisite answers · Owner decisions (P6, 2026-09-27) — resolves Q-003, Q-012, Q-013, Q-038 and Q-006(a); item 4 superseded by D-064 item 4; item 1's "no resale capacity" superseded by D-065 item 1 (2026-09-28)
+1. **Seller ₹5 (Q-003).** A `SELLER_EVIDENCE_REWARD` entry in the seller's reward ledger for submitting a genuine UTR and screenshot: 5 non-cash reward points (1 point = ₹1, D-040), credited **only when the order is `COMPLETED`** (§24 "after the UTR verification successfully done"; D-037), shown as a reward. The seller receives it in the in-app message box as a "Bonus for successful selling" (the message box is built later; P6 records the outbox event). It creates no resale capacity.
+2. **Payment destinations (Q-012): no approval system.** When listing a product, the seller supplies bank beneficiary details, UPI IDs or a UPI QR code, or several of them (§0A, §13 step 8). The details are saved server-side, encrypted and masked on read, so the seller never retypes them. A seller keeps at most 5 non-removed destinations (§13, §88). Adding, removing or re-activating a destination changes payout details and requires step-up authentication (§48). At BUY the buyer chooses the payment route (§0A); the backend freezes **exactly one** healthy destination of that route on the order (§13, §18, §88: one active instruction per order). A running order never changes its destination. If no healthy destination of the route exists, no order is created.
+3. **Destination health (Q-013).** When **3 distinct buyers** cancel within **1 hour**, citing that the destination is not working, the destination stops being used for new orders (§13); later orders automatically use another healthy destination of the seller. When the seller re-activates the destination with step-up, its count restarts. The threshold and the window are versioned policy.
+4. **Review roles (Q-038).** FINANCE, ADMIN and SUPER_ADMIN may approve or reject orders in the `UNDER_REVIEW` queue. SUPPORT_AGENT may only request additional evidence.
+5. **Behaviour floor (Q-006 a).** Behaviour points never go below **4**. Reaching 4 red-flags the account: an `ADMIN_INTERVENTION` case opens (§0A, §21A). Later timer steps are still recorded, with no further points taken. Q-006 (b)–(d) stay open for P8.
+6. **P6 scope (owner's P6 instruction).** P6 builds what the seller-evidence timers need (behaviour events with derived points, the floor and the intervention-case record) and the anti-collusion signals the matcher needs. P8 keeps the rest: behaviour accounts at sign-up, recovery points (Q-007), false-UTR incidents and penalties (Q-011), referral accountability, restrictions and the full fraud engine with cases and scoring. C-004 (who may exceed the 6.2% reward) is deferred to P10: P6 only reads reward overrides, and nothing can create one before the admin API exists.
+
+## D-063 — Phase 6 engineering specifics · Implementation decision (P6, 2026-09-28) — implements D-055 to D-062 · *(the problem path to `UNDER_REVIEW` is refined by D-068: a mismatch is held and review opens only on request; the overpayment deduction is removed by D-066; the upload groups are superseded by D-067)*
+The engineering choices made to implement D-055 to D-062. None changes an owner decision; the owner reviews them with the P6 PR.
+
+**Schema (migration 0008).** One migration. It adds:
+- payout destinations (`core.payout_destinations`) and the per-listing selection (`core.listing_payment_destinations`);
+- destination health events;
+- orders, their append-only status history and cancellations;
+- the frozen instruction snapshot (`core.manual_payment_instructions`, one per order);
+- evidence files, submissions (versioned per order and role), OCR results and integrity results;
+- seller "payment not received" statements;
+- verification records and events, review cases with their evidence, and payments (a UTR backs at most one payment; `SYSTEM_MATCH` requires an exact amount);
+- owned items and reward overrides (read-only in P6);
+- `ledger.reward_ledger` with the derived `ledger.reward_balances` view;
+- `ledger.settlements` and settlement events;
+- `ledger.behaviour_events`, `core.admin_intervention_cases` and `core.fraud_signals`.
+
+It adds the P6 foreign keys to the P5 columns (`listings.sale_order_id`, licence and capacity order references) and lets `core.uploads` target an order (`order_id`, purpose `PAYMENT_QR`, `product_id` nullable, a CHECK that each purpose has exactly its target). Guards run for every role:
+- `core.guard_order`: legal transitions only, terminal states closed, money and snapshot columns fixed;
+- `ledger.guard_settlement`: D-061 transitions, fee fixed at zero (D-057);
+- `core.guard_payout_destination`: at most 5 non-removed destinations per seller under an advisory lock, and immutable details;
+- `core.guard_evidence_submission`.
+
+Ledgers and histories are append-only. Review-case and intervention-case public IDs are 20 characters (`CASE-…`).
+
+**Roles.**
+- The consumer API role creates orders and evidence and reads its own data.
+- The admin role runs the jobs and staff use cases. The local order-jobs worker (`python -m strading.jobs.worker`, the compose `order-jobs` service, a login in the admin role) polls until Cloud Tasks and Cloud Scheduler arrive (D-014, P12).
+- The media role writes evidence files, OCR results and integrity results.
+
+**Payment destinations (D-062 items 2 and 3).**
+- A destination belongs to the seller. A listing offers a chosen, ordered subset of them (`PUT /v1/listings/{id}/payment-destinations`); the public listing detail lists only the offered routes.
+- At BUY the backend takes the first healthy destination of the chosen route in that order.
+- It copies the destination's ciphertext, masked values and IFSC into the order's instruction snapshot, so removing or changing a destination never touches a running order.
+- The health rule counts distinct buyers whose `DESTINATION_NOT_WORKING` cancellations fall after the destination's last reactivation.
+- Details are sealed by `PaymentDataVault` (see SECURITY_MODEL §7).
+
+**The hold (D-055 item d).** Order creation calls P5's `hold_listing` with the 29-minute expiry. When the buyer's evidence is accepted, the new P5 interface `pin_hold` extends the hold far into the future (the table requires an expiry while `LOCKED`), so a buyer who may have paid never loses the listing. The order's end releases the hold or completes the sale, still with the token.
+
+**Evidence pipeline (D-060).**
+- Screenshots go through the P4 upload path: signed PUT, quarantine, ClamAV and format checks. Then the media-processor runs Tesseract OCR (`tesseract … tsv`, English, page mode 6) and the integrity analysis.
+- The worker accepts a submission only when the file is clean and, for the buyer, still inside the 29-minute window.
+- OCR extracts the UTR (labelled 12-digit references and similar), the amount (₹, Rs, INR), the route and a date string. The date string is stored but never compared (D-058).
+- The integrity analysis records these signals, each with a weight:
+  - `EDITING_SOFTWARE_METADATA`;
+  - `ELA_REGION_INCONSISTENT` (error-level analysis at the estimated JPEG quality, skipped where it is unreliable);
+  - `LOW_QUALITY_RECOMPRESSION`;
+  - `RE_ENCODED_FROM_JPEG` (a PNG carrying JPEG noise);
+  - `CLONE_REGION` (repeated textured blocks);
+  - `ANALYSIS_LIMITED`.
+- The score is compared with the `verification.matching` policy's block and review thresholds.
+- Crop and resampling detectors were tried and dropped: they flagged ordinary phone screenshots.
+- None of these outputs proves that money moved.
+
+**Evidence reuse.** A perceptual hash is stored but **never blocks**: two different screenshots from the same payment app measured distance 0. Reuse is therefore detected by an identical file (SHA-256) on another order, or by a UTR read by OCR that belongs to another order's submission or payment. "Buyer and seller sent the same file" also uses the SHA-256.
+
+**Matching and signals.**
+- `payments.matching` is a pure, deterministic function of the gathered facts. It runs the D-060 controls and returns `MATCHED`, `MISMATCHED` or `INCONCLUSIVE`; only `MATCHED` goes to finalization, and everything else opens or updates a review case.
+- `FraudSignalService` records the anti-collusion signals the matcher needs, using only data already held: device-fingerprint hashes, coarse networks, destination HMACs and order history. The signals include self-trade, shared device or payout destination, reciprocal and circular trades, a repeated pair, a near-duplicate UTR (one edit apart), rapid resale and role switching.
+- Blocking signals stop automatic completion only; no signal rejects or punishes anyone (§40).
+- Thresholds are the versioned `fraud.signals` policy (engineering defaults). The full engine is P8.
+
+**Finalization (§56).** `payments.finalization.finalize` runs inside the caller's transaction as a savepoint and re-checks every precondition first. If a check fails at that moment, it rolls back its own writes and the order goes to `UNDER_REVIEW` instead. In one transaction it writes:
+- `VERIFIED` history, the verification record and the payment;
+- `COMPLETED`, and the settlement `COMPLETED`;
+- a licence (or the §6 transfer chain) and the owned item;
+- P5's `complete_sale`;
+- the buyer's purchase reward and the seller's `SELLER_EVIDENCE_REWARD` from the order's reward snapshot;
+- the capacity lot through P5's `issue_lot_for_completed_purchase`;
+- on the staff path only, the D-054 overpayment deduction *(removed by D-066)*;
+- outbox events.
+
+Staff decisions (`payments.review`) are service-layer use cases with a staff principal (no endpoint until P10):
+- approve and reject (FINANCE, ADMIN, SUPER_ADMIN);
+- request evidence (also SUPPORT_AGENT);
+- cancel, freeze and unfreeze.
+
+**Behaviour (D-062 items 5 and 6).** There is no behaviour account table in P6. The current score is 10 plus the sum of the user's behaviour events (tenths). Each timer step is recorded once per order and step (`UNIQUE`), with the floor applied at 4. The first event reaching 4 opens one `ADMIN_INTERVENTION` case.
+
+**Policies (seeded, versioned, fail closed).**
+
+| Policy | Values |
+|---|---|
+| `orders.manual_payment` | 1740 s |
+| `orders.seller_evidence_timeouts` | 12 h, 48 h, 24 h, −2 each |
+| `orders.cancellation` | 4 per 3600 s |
+| `payments.destination_health` | 3 per 3600 s |
+| `behaviour.rules` | start 10, floor 4, case at 4 |
+| `rewards.config` | 620 bps + 500 paise; seller 500 paise; round down |
+| `marketplace.fee` | 0 |
+| `verification.matching` | matcher version, OCR confidence 60, integrity block 40, review 20 |
+| `fraud.signals` | engineering defaults |
+
+The P4 `uploads.rules` policy gains three groups: `payment_evidence` and `payment_qr` (images only), and `additional_evidence` (no archives). They are not seeded: like the rest of that policy (D-048; the values are Q-018), payment uploads fail closed until the owner sets them.
+
+**Endpoints not built.**
+- `GET /v1/listings/{id}/payment-instruction`: the seller uses `GET /v1/orders/{id}`.
+- `POST /v1/transaction-verification/{id}/run`: verification is automatic; the staff re-run is P10.
+- `POST /v1/orders/{id}/verification/request` exists for the PDF contract and returns the current status.
+
+**Provider abstractions (§87, §88, §90).** `payments.providers` defines `PaymentProvider` and `PayoutProvider` as protocols with no implementation, and a `BillingRouter` that returns `MANUAL_EXTERNAL` (the value recorded in `orders.payment_mode`). If `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER` is ever switched on, order creation answers `503` instead of falling back, because no provider exists. Choosing a provider needs an owner decision and legal review.
+
+**Abuse limits (engineering defaults).** Per user per hour: 30 order creations, 60 evidence requests and 20 destination changes. The QR signed URL lives 300 s.
+
+**Tests.** P6 code is the only creator of licences, lots and rewards. The P4/P5 test helpers now attach seeded licences to a stub order row, because the new foreign keys require one. Tesseract tests run where the binary exists (the media image and CI) and skip elsewhere.
+
+## D-064 — Remaining P6 owner decisions and V1 policy values · Owner decisions (P6, 2026-09-28; items 3, 5 and 9 corrected by D-065) — resolves C-004 in part, Q-037 and Q-038 (again); confirms Q-003 and Q-012; resolves most of Q-018; opens Q-050; supersedes D-030 and D-062 item 4
+Recorded after P6 was implemented and verified. **Each item separates what the PDF requires from what the owner chose.** Numbers the PDF does not give are owner V1 policy values, stored as versioned policy configuration (§89); they are not PDF quotations. Historical orders, evidence and ledger rows keep the policy version that governed them, and a required policy that is missing or unpublished fails closed.
+
+**1. The seller's ₹5 reward (Q-003; confirms D-062 item 1).**
+- *PDF:* §9, "For every time after the buyer made the payment the seller will submit an UTR and screenshot he will also get fixed reward 5"; §24, "for seller after the UTR verification successfully done he will receive that notification of +5 reward".
+- *Owner:* for every successfully completed sale (the seller submitted the required evidence, payment verification succeeded, the order is `COMPLETED`), the seller receives a fixed ₹5 reward. It is the seller's platform reward, not a cash payout and not a seller cash balance.
+  - It is calculated server-side and recorded in the reward ledger (`SELLER_EVIDENCE_REWARD`).
+  - It is written once per completed sale, inside the authoritative finalization transaction and never before it (D-037).
+  - Repeated verification or finalization never writes a second one (the unique index on order and entry type).
+  - UI wording: "reward", never investment, profit or interest.
+- *Implementation:* already built in P6 as described; no change.
+
+**2. Seller payment destinations (Q-012; confirms D-062 items 2 and 3, adds item e).**
+- *PDF:* §13 step 8 and §88: bank beneficiary (name, account number, IFSC), UPI ID/VPA, optional QR code; the backend chooses and freezes the exact instruction for each order; up to 5 destinations; only one destination/instruction is active for a given order; a pending order never silently changes its beneficiary; a destination reported unavailable stops being used for new orders according to configured policy. §0A and §21 speak of "approved"/"verified" destinations.
+- *Owner (V1):*
+  - a. While preparing a listing, the seller may enter bank, UPI or QR details. They are saved and reused; at most 5 per seller.
+  - b. **No human approval or verification workflow** for a newly entered destination (the PDF's "approved"/"verified" wording is satisfied by the backend's structural checks, not by staff review). The backend still validates required fields, types and formats, encrypts and restricts sensitive bank data, checks ownership and authentication, and audits every change.
+  - c. For each order the backend chooses **one** currently usable destination and freezes the exact instruction into the order. An existing order never switches its beneficiary.
+  - d. An unavailable destination stops being used for new orders; future orders use another healthy destination; with none, no new payment order is created for that listing. The threshold stays versioned policy (3 distinct buyers within 1 hour, D-062 item 3).
+  - e. **New:** a seller may delete a saved destination only when no open order's frozen instruction depends on it. A frozen instruction snapshot is never deleted or changed.
+- *Implementation gap (item e):* P6 currently lets the seller remove a destination while an open order references it. The order's snapshot is a separate immutable copy, so the running order is unaffected, but the removal is not refused. A small change is listed under item 9.
+
+**3. Reward-rate override (C-004; supersedes D-030).** *D-065 item 2 narrows the scope to one product or one listing; the order target mentioned below is withdrawn.*
+- *PDF:* §10, "Administrators can lower the reward percentage", "Admin(developer) should be allowed to exceed or decrease the global maximum value", and the stored fields (default rate, override rate, fixed component, reason, admin ID, start, expiry, target product/listing, target order if applicable), all auditable. §11: a value report "DOES NOT automatically mean the product is illegal", creates a review case, and admin/moderator may "lower future reward rate".
+- *Owner:*
+  - SUPER_ADMIN has the authority to override the reward rate and may lower it directly.
+  - SUPER_ADMIN may explicitly grant the override capability to selected ADMIN accounts. An ADMIN without that delegated permission cannot override. A permitted ADMIN may **lower** the reward percentage when a listing or product is reported for an unusually high price, or in another justified pricing case.
+  - FINANCE and MODERATOR hold no override capability (the earlier proposed matrix gave it to FINANCE).
+  - Every override records the actor, the target product, listing or order where applicable, the previous value, the new value, the reason or case, the start time, the expiry if any, and an audit record.
+  - A report only creates a review case; an authorized admin decision performs the override. Nothing changes automatically because a report was submitted. An override applies to future orders only: existing orders keep their reward snapshot (§14), and no ledger row is rewritten.
+- *Still open (C-004 remainder):* whether raising a rate **above** the global maximum needs a hard ceiling or a second approval. Until the owner answers, raising above the maximum stays SUPER_ADMIN-only with a reason and an expiry, as D-030 proposed.
+- *Implementation:* P10 (the admin API). P6 only reads overrides. The P6 `core.reward_overrides` table lacks a case reference, an explicit previous-rate column and an order target; P10 adds them in a new migration, together with the delegated-permission record.
+
+**4. Payment-verification escalation (Q-038; supersedes D-062 item 4).**
+- *PDF:* §15, "UNDER_REVIEW → Admin/support verification", and the admin review "can request stronger evidence"; §36 roles (Support Agent "support only", Finance "transactions/settlements", Super Admin "very restricted critical operations").
+- *Owner:*
+  - Automatic evidence matching stays the normal path (D-060).
+  - An order that reaches `UNDER_REVIEW` appears first in the **SUPER_ADMIN review queue**. SUPER_ADMIN may decide it directly, or assign it to FINANCE or to an authorized ADMIN.
+  - The assigned FINANCE or ADMIN member may then make the final verification decision. SUPER_ADMIN always keeps final authority.
+  - SUPPORT_AGENT has no final approval authority. (Requesting additional evidence is unchanged from D-062 item 4.)
+  - Every assignment, review and decision is audited and needs staff authentication with step-up.
+  - No consumer endpoint; the staff implementation belongs to the admin phase (P10).
+- *Implementation gap:* P6's service-layer review use cases accept a decision from any FINANCE, ADMIN or SUPER_ADMIN principal without checking an assignment. No endpoint exposes them, so there is no exposure today; P10 must add the queue, the assignment check and the delegated-ADMIN check before exposing any decision endpoint (listed under item 9).
+
+**5. Reward usage (Q-037): owner answer A.** *Corrected by D-065 item 1: the owner meant the resale-listing capacity, not checkout credit. The text below is kept as recorded.*
+- *PDF:* §9, rewards are "non-cash by default, non-withdrawable, non-transferable, platform-controlled, recorded in a reward ledger"; §20 excludes "reward-credit usage where applicable" from commission; §22 and §24.
+- *Owner:* purchase rewards **may be used as payment or credit toward another purchase inside STrading**.
+  - The reward exists only as in-app platform credit. It cannot be withdrawn as money, transferred or sent to another user, or used commercially outside STrading. It is not a bank balance, an investment or cash appreciation.
+  - The backend is authoritative. The client can never change the reward total, and the eligible-payment logic is server-side.
+  - Reward **usage** is recorded separately from reward **accrual** (its own append-only ledger entries), so each can be audited on its own.
+  - Referral commission: the reward-credit portion of a purchase is **not** eligible purchase value (§20).
+  - UI wording keeps the existing rules: "reward", never "wallet", "asset balance" or "cash earned".
+- *Not implemented; no phase assigned.* Nothing in P6 changes, and P7 is not started. Using reward credit changes the order amount the buyer pays externally, the evidence matching (D-060 compares the buyer's and seller's amounts with the order amount) and the seller's settlement. How the seller receives the credited portion under the manual external payment model is an open question (Q-050); the owner must answer it before any phase implements reward usage.
+
+**6. Remaining policy values (Q-018).** Owner V1 policy values, **not supplied by the PDF**:
+
+| # | Value | PDF requirement it fills | Where it lives | Phase |
+|---|---|---|---|---|
+| 1 | Cancellation limit: at most 4 running-order cancellations per user per hour; exceeding it only blocks further cancellations; **no** behaviour-point penalty for hitting the limit | §17/§56 "more than 4 times within one hour" (the 4 is the PDF's; the no-penalty consequence is the owner's) | `orders.cancellation` (seeded in P6: 4 per 3600 s) | built in P6; matches |
+| 2 | Second-admin approval for adjustments of **₹10,000 or more**; requester and approver are different authorized staff | §37 "for high-value adjustments: require second-admin approval" | a versioned adjustments approval policy (threshold 1,000,000 paise) | P10 |
+| 3 | Referral commission `PENDING` → `CONFIRMED` **7 days** after the transaction is `COMPLETED`, unless a later owner policy changes it; the policy version is stored on each commission | §21 "after the relevant transaction is sufficiently settled and not reversed" | a versioned commission policy (delay 604,800 s) | P7 |
+| 4 | Step-up authentication for listings of **₹5,000 or more** | §48 "Large-value listing … require step-up authentication" | a versioned listing step-up policy (threshold 500,000 paise) | not built yet (item 9) |
+| 5 | Payment screenshot: JPEG, PNG or WebP, at most **8 MiB** | §16 evidence pipeline; §44 size limits | `uploads.rules` → `payment_evidence` | P6 group exists; values below |
+| 6 | Seller QR image: JPEG, PNG or WebP, at most **4 MiB** | §13 "optional QR code" | `uploads.rules` → `payment_qr` | P6 group exists |
+| 7 | Additional payment evidence: JPEG/PNG/WebP at most **8 MiB**, PDF at most **15 MiB**, MP4 (H.264/AAC transaction video) at most **50 MiB** | §15 "detailed video of the relevant transaction/history", "screenshot" | `uploads.rules` → `additional_evidence` | P6 group exists |
+| 8 | Consumer access and refresh token lifetimes unchanged (D-005, D-042); **admin session idle timeout 15 minutes** | §36 "session timeout" | admin session policy | P10 |
+
+Still open in Q-018: the product-file types and size limits per product type, and the rights-evidence limits (both in `uploads.rules`, D-048).
+
+**7. The payment-evidence policy entries.** The owner's values for the three P6 groups of the versioned `uploads.rules` policy (format ids are the registry's MIME types; sizes in bytes):
+
+```json
+{
+  "payment_evidence": {"image/jpeg": 8388608, "image/png": 8388608, "image/webp": 8388608},
+  "payment_qr": {"image/jpeg": 4194304, "image/png": 4194304, "image/webp": 4194304},
+  "additional_evidence": {
+    "image/jpeg": 8388608, "image/png": 8388608, "image/webp": 8388608,
+    "application/pdf": 15728640, "video/mp4": 52428800
+  }
+}
+```
+
+- These are the values of the next `uploads.rules` version. Groups whose values are still open (`product_files`, `rights_evidence`) stay empty in it, so product and rights-evidence uploads keep failing closed.
+- The pipeline is unchanged: authenticate → validate size and type → malware scan → private storage → SHA-256 → bind to order, user and role → version → OCR → image-integrity analysis → duplicate and reuse detection → audit. OCR and integrity analysis run on images; a PDF or a video is scanned, hashed, bound and kept for the reviewer.
+- **Not yet published in any database.** This decision is documentation only, and `uploads.rules` is deliberately unseeded (D-048). The P4 and P6 tests rely on that, publishing a policy row needs either a seed migration or the P10 publish flow, and neither was allowed in this task. Payment uploads keep failing closed until the owner chooses how it is published (item 9).
+
+**8. Production runtime dependencies (Phase 14).** Recorded in IMPLEMENTATION_PLAN Phase 14. The production-style Linux images must contain every runtime dependency the P4 and P6 pipelines need (Tesseract, FFmpeg, fpcalc/Chromaprint, ClamAV), with pinned and documented versions. The evidence policies must be published before payment evidence is accepted. Staging must run the production-style image and pass the full P4/P6 integration, evidence and media checks before production. The developer's Windows machine never has to install these Linux dependencies.
+
+**9. Implementation follow-ups created by this decision (not done; each needs the owner's go-ahead).**
+- a. Refuse removing a destination while an open order's instruction references it (item 2e; a small P6 change).
+- b. The SUPER_ADMIN review queue, assignment to FINANCE or an authorized ADMIN, and the assignment check in the review use cases (item 4; P10, before any decision endpoint).
+- c. The delegated reward-override permission, and the override record's case reference, previous rate and order target (item 3; P10 migration).
+- d. Reward usage as purchase credit (item 5; blocked on Q-050, no phase assigned).
+- e. Step-up for listings of ₹5,000 or more (item 6 row 4; P5 listing creation and publication, a small change with a new versioned policy).
+- f. Publishing the `uploads.rules` evidence values (item 7): a seed migration with test updates, or the P10 publish flow.
+- g. MP4 additional evidence: the pipeline checks the MP4 container but does not check that the codecs are H.264/AAC (item 6 row 7).
+- h. The 7-day commission policy (P7), and the ₹10,000 second approval and the 15-minute admin idle timeout (P10).
+
+## D-065 — P6 review: resale-capacity credits, product-scoped overrides, V1 upload and preview policies, and the remaining resolutions · *(item 3's upload table superseded by D-067; item 5's Q-040 evidence rule refined and Q-039 implemented by D-067)* · Owner decisions and engineering defaults (P6 review, 2026-09-28) — corrects D-064 items 3, 5 and 9; supersedes D-062 item 1's "no resale capacity"; resolves Q-050, Q-018 (rest), Q-049, Q-040, Q-024, Q-039, Q-042, Q-044 and D-004
+Each item is labelled **PDF** (a requirement of `STrading.pdf`), **Owner** (an accepted owner decision) or **Engineering** (a safety default chosen because the PDF is silent; the owner asked for these explicitly). Engineering values are never presented as PDF requirements.
+
+**1. Resale capacity from every eligible credit (Q-050 corrected; supersedes D-064 item 5's checkout credit and Q-037 answer A as recorded there).**
+- *PDF:* §9 rewards are non-cash, non-withdrawable, non-transferable, recorded in a reward ledger; §12 capacity lots (purchase value + reward), FIFO consumption; §21 commission `PENDING` → `CONFIRMED` → `REVERSED`/`CANCELLED`, reversal entries, never mutation; §24 "The home screen may show total reward. Do not show pooled resale capacity as 'asset balance'"; §79 the listing-limit wording.
+- *Owner:* Q-050 is **not** a checkout-payment credit. There is no reward-credit payment at checkout, no split payment, no platform reimbursement of sellers, no gateway and no wallet. The user's **resale-listing capacity** is built from eligible credits:
+  1. the original purchase value;
+  2. its purchase reward;
+  3. **confirmed** referral commission the user earned;
+  4. the fixed ₹5 successful-sale reward.
+  - Example: ₹2,000 + ₹129 + ₹20 + ₹5 = **₹2,154** available as a maximum listing value.
+  - It is not cash, withdrawable money, a payment balance, a seller settlement balance or an investment balance.
+- *Visibility (Owner):*
+  - Home shows the purchase reward, the ₹5 successful-sale reward notification or value, and commission under the Team/commission rules. It **never** shows the combined capacity as a wallet or "cash balance".
+  - Only the **Sell/listing-price** screen shows the complete available capacity, as "You can currently list this product up to ₹X" (§12/§79) or "Maximum listing value available: ₹X", from the backend's figure (`POST /v1/listings/resale-preview`, `max_allowed`). The client never calculates or authorizes it.
+- *Engineering (how it is recorded):*
+  - Items 1 and 2 stay the immutable purchase lot (P5).
+  - Items 3 and 4 are **capacity credits**: append-only, positive pool-credit adjustments in `ledger.resale_capacity_adjustments` (`actor_type = SYSTEM`, source `SELLER_SALE_REWARD` or `REFERRAL_COMMISSION`, one per source). A reversal is a separate negative entry (`…_REVERSAL`), once, that must negate its credit exactly; a database guard refuses anything else.
+  - P6 finalization credits the seller's ₹5 of a `COMPLETED` order in the same transaction as its reward-ledger entry (D-062 item 1 said the ₹5 "creates no resale capacity"; that is superseded).
+  - P7 calls the same interface when a commission becomes `CONFIRMED`, and reverses it when a confirmed commission is `REVERSED`. A commission cancelled before confirmation never becomes capacity.
+  - The capacity-model gate is unchanged: credits count under `POOLED`, which stays behind `FEATURE_FLAG_POOLED_RESALE_CAPACITY` (legal gate). Under `ITEM_BOUND`, a credit is recorded but raises no licence's ceiling. Consumption stays FIFO lots first, then the pool credit, under the per-user capacity lock (D-052, D-054).
+  - No checkout or payment code reads capacity.
+- *Q-037:* the owner's answer means that rewards count toward the resale-listing capacity. They are never spent at checkout. The PDF's §20 exclusion of "reward-credit usage" from commission stays; no reward-credit usage exists in V1.
+
+**2. Reward override is product-scoped (C-004; corrects D-064 item 3).**
+- *PDF:* §10 fields, including "target product/listing" and "target order if applicable".
+- *Owner:* an override applies to **one single product or one single listing**. It never changes every product of a user or seller, all products, or unrelated future products. The global default (`rewards.config`) stays separate.
+  - A product override covers that product's listings, including resales of that product.
+  - An override stores the target product or listing, the rate, the fixed component, the reason, the actor, the start, the expiry if any, and audit information.
+  - There is **no order target and no user-wide override**; D-064's "order target added in P10" is withdrawn.
+  - Authority is unchanged from D-064 item 3 (SUPER_ADMIN, or an ADMIN with delegated capability, who may only lower).
+- *Implementation:* `core.reward_overrides` already allows exactly one of `target_product_id` and `target_listing_id` (a `CHECK`), with no user or order column. Order creation takes the listing's override, else the product's, else the default; a test proves that another product of the same seller keeps its own rate.
+- *Still open:* whether raising a rate above the global maximum needs a hard ceiling or a second approval (P10; see ASSUMPTIONS).
+
+**3. V1 upload policy (Q-018 rest).**
+- *PDF:* product types (§5), provenance and evidence (§6), SHA-256 and fingerprints, malware scanning, file-type validation and size limits (§44, §45). **No numeric size table.**
+- *Engineering (owner-requested defaults) and Owner (payment evidence, D-064 item 7):* seeded as `uploads.rules` version 1 by migration 0008 (one versioned, audited policy row; a later version replaces it; missing or invalid → fail closed; enforced server-side at the upload grant and again in the media pipeline).
+
+| Group | Formats | Limit |
+|---|---|---|
+| PHOTO | JPEG, PNG, WebP | 25 MiB |
+| VIDEO | MP4 (H.264 video, AAC audio) | 1 GiB |
+| COURSE | ZIP bundle; inner assets in their native formats | 2 GiB (the archive's uncompressed total also ≤ 2 GiB) |
+| EBOOK, PDF | PDF | 100 MiB |
+| AUDIO, MUSIC | MP3, WAV, FLAC, M4A | 250 MiB |
+| TEMPLATE, GRAPHIC | PNG, JPEG, WebP, PDF, ZIP | 250 MiB |
+| 3D_ASSET | GLB, ZIP | 500 MiB |
+| SOFTWARE | nothing (Q-024) | — |
+| OTHER | nothing yet | — |
+| Rights evidence | images 10 MiB; PDF 25 MiB; MP4 and audio 100 MiB; ZIP (source project) 250 MiB | per format |
+| Payment screenshot / QR / additional evidence | owner values, D-064 item 7 | 8 MiB / 4 MiB / 8, 15, 50 MiB |
+
+- Archives:
+  - ZIP only, for COURSE, TEMPLATE, GRAPHIC and 3D_ASSET (and rights evidence), always with the P4 archive checks: path traversal, entry count (≤ 10,000), total size, compression ratio (≤ 100), **no nested archives** (depth 1), executables refused, inner files type-checked and malware-scanned.
+- Formats the P4 detector does not recognize yet stay unsupported and fail closed: SVG (needs a sanitizer that removes active content), glTF JSON, OBJ, FBX, 7Z, TAR.GZ. Adding one needs a detector (and for SVG a sanitizer) first.
+- The policy model has one limit per format per group, so where the requested evidence categories differ (a licence PDF 25 MiB, other documents 100 MiB), the stricter value applies.
+- **Codecs are probed, not trusted.** Every allowed video format needs a codec rule, or the whole policy is invalid. The pipeline runs `ffprobe` (isolated, fixed arguments) and requires at least one video stream, all video streams H.264 and all audio streams AAC. Data tracks are ignored; subtitles and attachments are refused. A failure rejects the file as `TYPE_NOT_ALLOWED`. This applies to product videos and to MP4 additional evidence and rights evidence. Videos *inside* a course ZIP get format and malware checks but no codec probe (a known limit).
+
+**4. Previews (Q-044).** *Engineering (owner-requested defaults):* seeded as `previews.rules` version 1.
+- A preview is never the original file:
+  - photos: a downscaled still, at most 1,024 px on the long side;
+  - PDF/eBook: the first 3 pages or 10% of the pages, whichever is smaller;
+  - video: 30 seconds or 5% of the duration, whichever is smaller;
+  - audio/music: 30 seconds or 10%, whichever is smaller;
+  - a course: a bounded teaser only;
+  - template/graphic: a flattened render, never the editable source;
+  - 3D: rendered images or video, never the asset.
+- Watermarking stays deferred (Q-034, D-048).
+- P4 today generates stills only (images; one video poster frame), which is inside every bound. Page, clip and teaser generators are later work and must read this policy.
+
+**5. Resolutions (each recorded in ASSUMPTIONS).**
+- **Q-049 (Owner rule A kept):** an ORIGINAL listing needs accepted `ORIGINAL_CREATION` provenance. `LICENSED_RESALE` is never turned into a new ORIGINAL listing; an acquired licensed product is resold through RESALE with the active-licence and resale-right checks. No change to P5.
+- **Q-040 (Engineering mapping on the PDF's §0A gate):**
+  - Account usage: an `ACTIVE` account with the current TERMS and PRIVACY accepted.
+  - Buying: `can_buy`, which adds BEHAVIOUR_RULES.
+  - Product creation: `can_create`, which adds SELLER_TERMS and LICENCE_TERMS.
+  - Original listing: `can_sell` (with the rights gate).
+  - Resale listing: `can_sell`, which adds SELLER_TERMS and LICENCE_TERMS.
+  - Owned Things access: the licence holder with an active account (P7).
+  - Evidence submission: a party to the order.
+  - Sensitive actions: the capability plus step-up (§48).
+  - The gate is backend-only, through the versioned `consent.requirements` policy. With no published policy every capability is off (fail closed).
+  - The document texts and versions are legal content the owner publishes before launch (Phase 14); none are invented or seeded.
+  - *Engineering:* evidence submission is deliberately **not** re-gated on a fresh capability check. A buyer who may already have paid, or a seller whose evidence timer is running (D-056, D-059), must not be locked out mid-order by a later terms version. The order itself was created under `can_buy` on a listing published under `can_sell`. P8 decides how restrictions interact with open orders.
+- **Q-024 (Engineering, consistent with §44/§45 and SECURITY_MODEL):**
+  - Archives are allowed only where a product type needs packaging, always scanned and safely validated.
+  - Arbitrary executable or software delivery stays **disabled** (SOFTWARE allows no format) until a dedicated software-delivery policy exists.
+  - Uploaded binaries are never executed. ClamAV, type detection and executable refusal are never bypassed.
+  - SOFTWARE stays in the domain model.
+- **D-004 (Engineering, resolved: not required in V1):** device proof-of-possession is **not** a prerequisite for sessions. V1 uses backend sessions, rotating refresh tokens with reuse detection (D-042), Play Integrity where applicable, suspicious-session controls, step-up for sensitive actions and server-side authorization. Device binding stays an optional future hardening.
+- **Q-039 (Engineering policy; implementation is a P3 follow-up):**
+  - Usernames that could impersonate the platform are reserved. The categories: admin, administrator, support, moderator, mod, staff, superadmin, super_admin, system, security, official, help, helpdesk, root, strading, trading, platform, team.
+  - Before the check, a name is case-folded, separators are removed, and common look-alike characters are mapped (0→o, 1→i, 3→e, 4→a, 5→s, 7→t).
+  - A name is refused when, after normalization, it equals a reserved term, starts or ends with one, or contains one as a whole token.
+  - The list is versioned configuration (a `usernames.reserved` policy), is never exposed by the API, and the refusal says only "This username is not available".
+  - D-043 is otherwise unchanged. Existing names are not renamed automatically; an admin reviews any conflict.
+- **Q-042 (Engineering; P12 requirement):**
+  - Production phone numbers use KMS-backed envelope encryption. The consumer API **never holds a key that can decrypt phone numbers**: it may encrypt only (a KMS encrypt-only permission, or a public key).
+  - Decryption happens only in a narrowly scoped, audited server-side function.
+  - IAM permissions are least privilege and separate for encrypt and decrypt.
+  - Every value keeps its key version, so rotation needs no schema change.
+  - Local and test keys stay separate from production custody (D-046). There are no secrets in Flutter or the APK.
+- **Q-044:** item 4 above.
+
+**6. P6/P5 fixes made in this review.**
+- a. Destination removal is refused (`409 DESTINATION_IN_USE`) while an open order's frozen instruction uses it. Order creation takes a share lock on the destination it freezes, and removal takes an update lock, so the two cannot interleave. The database guard refuses the same update for every role; race tests cover it (D-064 item 9a).
+- b. Listing step-up: a price at or above the versioned `listing.step_up` threshold (₹5,000, owner) needs a fresh step-up at create, at a price change and at publish (`403 STEP_UP_REQUIRED`). A missing policy answers `503` (D-064 item 9e).
+- c. MP4 codec validation: item 3 (D-064 item 9g).
+- d. The evidence upload values are published, as part of `uploads.rules` version 1 (D-064 item 9f).
+- D-064 item 9b (the review assignment check) and 9c (override delegation) stay P10. Item 9d (reward usage) no longer exists.
+
+## D-066 — Over- and underpayment are never added or deducted automatically · Owner decision (P6 review, 2026-09-28) — supersedes D-054 item 4 and the "deduct" part of D-058 item (e), D-060 and D-063
+*Owner:* only an exact match completes a payment automatically: the UTR, the amount and every other D-060 control must agree. If the buyer paid **more or less** than the order amount, the system **never adds or deducts any money or capacity by itself**. An admin checks the case after the person asks for help, and any correction is a manual, audited admin adjustment (§35, §37; P10).
+
+- **Underpayment:** never completes automatically, and staff can never approve it (D-058 item e, unchanged; the `CHECK amount_received ≥ amount` on `core.payments`).
+- **Overpayment:** never completes automatically (D-060, unchanged).
+  - A staff member who decides to approve records the amount actually received. The order completes; the excess is **recorded** (the payment row and the `order.finalized` audit entry, `overpayment_paise`) and **nothing is deducted**.
+  - Returning or offsetting the excess is a manual matter: a refund (P9) or an admin adjustment (P10) after the person asks for help.
+- **Engineering:**
+  - finalization no longer calls `deduct_seller_overpayment`;
+  - the P5 function stays, with no automatic caller, available only for a staff-initiated correction (P10);
+  - the `SELLER_OVERPAYMENT` source stays in the schema for that manual use;
+  - a test proves an approved overpayment writes no deduction and no deficit.
+- **Unchanged:**
+  - D-054 items 1–3: deficits carry forward; admin credits are consumable; an over-committed sale (capacity falling below a live listing) is still deducted automatically as a flagged deficit. That is a capacity rule, not a payment amount;
+  - D-065 item 1: the ₹5 capacity credit.
+
+## D-067 — The strict V1 upload allowlist; Q-040 in-flight terms; Q-039 implemented · Owner decisions (P6 review, 2026-09-28) — supersedes D-065 item 3's table; refines D-065 item 5 (Q-040, Q-039)
+**1. Upload formats (Q-018; owner, strict allowlist).**
+- *PDF:* product types (§5), evidence (§6), hashing and fingerprinting, malware scanning, type validation and size limits (§44, §45, §73); no format list.
+- *Owner:* V1 accepts **only**:
+  - JPG/JPEG, PNG, WebP;
+  - **SVG** (with extra security);
+  - PDF;
+  - MP4 and MKV, each with actual H.264 video and AAC audio;
+  - MP3.
+- **Everything else is rejected by default**: ZIP and every other archive, EPUB, GIF, WAV, FLAC, Ogg, M4A, MOV, WebM, GLB/glTF, OBJ, FBX, 7Z, TAR.GZ, executables, APK/EXE and software packages.
+- No sanitizers, archive extractors, 3D parsers or executable handling are built to widen this.
+- SOFTWARE, 3D_ASSET and OTHER stay in the domain model (PDF §5) but are **DISABLED_BY_POLICY**: they allow no format.
+- A COURSE is a product made only of approved asset types.
+- *Enforcement (every step fails closed):*
+  1. **extension:** the upload grant requires `file_name`, and its extension must belong to the declared type (`EXTENSION_MISMATCH`). Only the extension is stored (`core.uploads.declared_extension`), never the name. The pipeline checks it again against the detected type (`TYPE_MISMATCH`);
+  2. **declared MIME type:** it must be allowed for the purpose and product type;
+  3. **magic bytes:** the detected type must equal the declared type;
+  4. **codec:** for MP4 and MKV, ffprobe must find H.264 video and AAC audio only (D-065);
+  5. **size:** from the versioned policy;
+  6. **malware:** ClamAV;
+  7. **SHA-256**, plus fingerprints where applicable.
+- *Engineering:*
+  - The allowlist is also enforced **in code**: the `uploads.rules` validator refuses any policy version naming a format outside `V1_FORMATS`, or any archive rules. Widening V1 therefore needs a code change and the owner's approval, not just a new policy row.
+  - The detector still recognizes other formats, but only so that they are refused with a precise reason. The P4 ZIP inspector stays in the code base, unit-tested, but no V1 upload can reach it.
+  - MKV uses the same H.264/AAC codec rule as MP4, and no subtitle or attachment tracks: attachments could smuggle other files.
+- *SVG, extra security (engineering):*
+  - Validated with `defusedxml` (no DTD, entities or external references) against an allowlist of inert drawing elements, and never rewritten, so the stored bytes are exactly what passed.
+  - Refused: script, event handlers, external links, `javascript:`/`data:` values, `@import` and external `url()`, `foreignObject`, `image`, `a`, iframes, embedded objects, animations, processing instructions, unknown namespaces and excessive depth or size.
+  - SVG is never used for evidence and never rasterized: no server-side preview.
+- *COURSE (engineering):* a product version holds one upload (P4 schema), so a V1 course version is **one approved asset** of any V1 type. Multi-asset course bundles need a multi-file version model: an owner decision for a later phase.
+- *The seeded `uploads.rules` v1* (sizes are the D-065 engineering defaults; payment groups are the owner's D-064 values):
+  - PHOTO: JPEG/PNG/WebP 25 MiB;
+  - VIDEO: MP4/MKV 1 GiB;
+  - COURSE: every V1 type (images 25 MiB, SVG 25 MiB, PDF 100 MiB, MP3 250 MiB, video 1 GiB);
+  - EBOOK and PDF: 100 MiB;
+  - AUDIO and MUSIC: MP3 250 MiB;
+  - TEMPLATE and GRAPHIC: images 250 MiB, SVG 25 MiB, PDF 250 MiB;
+  - 3D_ASSET, SOFTWARE and OTHER: nothing;
+  - rights evidence: images 10 MiB, PDF 25 MiB, MP4/MKV/MP3 100 MiB;
+  - payment screenshot 8 MiB, QR image 4 MiB, additional evidence (images 8, PDF 15, MP4 50 MiB);
+  - no archives.
+
+**2. Q-040: an order keeps the terms it started under (owner interpretation, engineering implementation).**
+- *PDF:* §0A, mandatory terms before the relevant functionality; §89, transactions keep the policy version that governed them.
+- *Owner:* an already-started transaction is never blocked retroactively because newer terms were published. The required terms and capabilities are checked when the transaction or action **begins**, and the applicable version is recorded with it. New transactions and new sensitive actions use the current version.
+- *Implementation:*
+  - Each order stores `consent_policy_version`: the `consent.requirements` version its `can_buy` check used (immutable, like the other snapshots).
+  - The order's later steps (evidence, "payment not received", help requests) are judged by that snapshot. Being a party to the order, with an authenticated active session, is required; they are never re-gated against a later version.
+  - A new order needs the current version (`TERMS_NOT_ACCEPTED` until accepted).
+  - Nothing is loosened globally: every capability-gated action still checks the current policy.
+
+**3. Q-039: reserved usernames, implemented.**
+- The D-065 policy is now code (`strading.auth.usernames`) with the seeded versioned policy `usernames.reserved`.
+- It is checked at sign-up inside the registration transaction, before the sign-up ticket is consumed, so a refused name can be changed.
+- *Normalization:* case folding; look-alike digits mapped to letters (0→o, 1→i or l, 3→e, 4→a, 5→s, 7→t); underscores split the name into parts and are removed for the whole-name comparison.
+- *Matching:*
+  - `prefix_terms` (admin, administrator, superadmin, moderator, support, staff, system, security, official, strading, helpdesk) are refused when the name or any part equals, starts with or ends with one;
+  - `token_terms` (mod, help, root, trading, platform, team) are refused only as the whole name or an exact part, so "model" or "helpful" stay available.
+- The refusal is the same `USERNAME_UNAVAILABLE` as a taken name; the list never leaves the backend. A missing policy fails closed (`503`).
+- `citext` uniqueness stays authoritative (D-043). Existing usernames are not renamed. The P10 admin rename must call the same check.
+
+## D-068 — A payment mismatch is held; staff review opens only on an explicit help request · Owner decision (P6 review, 2026-09-28) — refines D-060 and D-064 item 4; confirms D-066
+- *PDF:* §15 (without an authoritative source, admin/support verification) and §16 (evidence is not proof). D-060 is the owner's automatic-matching exception.
+- *Owner:* the automatic exact-match path is unchanged: every D-060 check must agree. When they do not (for example the UTR differs, the amount differs, the route or provider differs, OCR or the screenshot conflicts, or any other automatic-match condition fails):
+  - never complete automatically;
+  - never grant an entitlement;
+  - never add or deduct money or capacity automatically (D-066);
+  - **never open a staff queue case merely because of the mismatch**;
+  - record the mismatch as an audit signal;
+  - keep the order in its non-completed verification state (`VERIFYING`).
+- Staff review starts **only when the buyer or the seller explicitly asks for help**, or when staff open it on a customer's request (for example through customer care). Then the review case opens and the order moves to `UNDER_REVIEW`.
+- From there staff investigate and decide under the existing authority model (D-064 item 4):
+  - an underpayment can never be approved;
+  - an overpayment may be approved, with the excess only recorded;
+  - any money or capacity correction is an explicit, audited admin adjustment.
+- *Implementation:*
+  - **Verification.** Each `VERIFYING` order is verified once; its evidence cannot change while it waits. A non-match writes the verification record (result and reasons), an audit entry (`payment.verification_held`) and an outbox event without internals, and leaves the order `VERIFYING` with its settlement untouched. The parties see "The payment details did not match automatically. If you need help, ask for a review." with the next action `REQUEST_HELP`.
+  - **Help request.** `POST /v1/orders/{id}/verification/request` (either party; idempotency key; IDOR-checked) records a `REVIEW_REQUESTED` event, audited, on the consumer API role. That role can neither move the order forward nor read the verification reasons. The order-jobs worker (admin role) then opens the review case, with the recorded reasons plus `HELP_REQUESTED_BY_BUYER` or `HELP_REQUESTED_BY_SELLER`, and moves the order to `UNDER_REVIEW`. The request is refused (`409`) unless the order is held; it is a no-op once review is open.
+  - **Staff.** Staff acting on a customer's request use the service-layer use case `payments.review.open_review_on_request` (SUPPORT_AGENT or the deciding roles; the P10 endpoint), which opens the case immediately.
+  - **Explicit seller statement.** A seller's "payment not received" statement (D-059 e) still records its case, because it is an explicit signal and not a mismatch.
+  - **Blocked finalization.** A matched order whose finalization re-check is blocked (for example a suspended account) is held the same way.

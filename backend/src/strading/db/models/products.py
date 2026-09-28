@@ -68,7 +68,15 @@ PRODUCT_STATUSES = (
 )
 MODERATION_STATUSES = ("NOT_SUBMITTED", "PENDING", "APPROVED", "REJECTED")
 VERSION_STATUSES = ("PROCESSING", "READY", "REJECTED", "FAILED")
-UPLOAD_PURPOSES = ("PRODUCT_FILE", "RIGHTS_EVIDENCE", "PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE")
+UPLOAD_PURPOSES = (
+    "PRODUCT_FILE",
+    "RIGHTS_EVIDENCE",
+    "PAYMENT_EVIDENCE",
+    "ADDITIONAL_EVIDENCE",
+    "PAYMENT_QR",  # P6: a seller's UPI QR code image (D-062 item 2)
+)
+PRODUCT_UPLOAD_PURPOSES = ("PRODUCT_FILE", "RIGHTS_EVIDENCE")
+ORDER_UPLOAD_PURPOSES = ("PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE")
 UPLOAD_STATUSES = ("ISSUED", "CLEAN", "REJECTED", "FAILED")
 FILE_ROLES = ("ORIGINAL", "PREVIEW")
 FILE_STATUSES = ("PENDING", "CLEAN", "REJECTED", "FAILED")
@@ -239,7 +247,14 @@ class Upload(Base):
             name="rejection_reason",
         ),
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
+        CheckConstraint(
+            "(purpose IN ('PRODUCT_FILE', 'RIGHTS_EVIDENCE')) = (product_id IS NOT NULL) "
+            "AND (purpose IN ('PAYMENT_EVIDENCE', 'ADDITIONAL_EVIDENCE')) "
+            "= (order_id IS NOT NULL)",
+            name="purpose_target",
+        ),
         Index("ix_uploads_user_id_created_at", "user_id", "created_at"),
+        Index("ix_uploads_order_id", "order_id"),
         {"schema": "core"},
     )
 
@@ -247,10 +262,18 @@ class Upload(Base):
     public_id: Mapped[str] = mapped_column(String(16), unique=True)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
     purpose: Mapped[str] = mapped_column(String(24))
-    product_id: Mapped[uuid.UUID] = mapped_column(
+    # Product uploads name a product; payment uploads name an order, and a QR code
+    # image names neither until a destination uses it (migration 0008, P6).
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.products.id"), index=True
     )
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id", use_alter=True)
+    )
     declared_content_type: Mapped[str] = mapped_column(String(100))
+    # D-067: the extension of the client's file name (never the name itself); it must
+    # belong to the declared and the detected type. NULL only on uploads made before 0008.
+    declared_extension: Mapped[str | None] = mapped_column(String(10))
     declared_size_bytes: Mapped[int] = mapped_column(BigInteger)
     object_key: Mapped[str] = mapped_column(String(128), unique=True)
     uploads_policy_version: Mapped[int] = mapped_column(Integer)

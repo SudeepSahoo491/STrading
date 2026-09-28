@@ -39,7 +39,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -406,7 +406,146 @@ async def position(session: AsyncSession, user_id: uuid.UUID) -> CapacityPositio
     return CapacityPosition(total, reserved, max(0, min(reserved, -total)))
 
 
-AdjustmentSource = Literal["SELLER_OVERPAYMENT"]
+AdjustmentSource = Literal[
+    "SELLER_OVERPAYMENT",
+    "SELLER_SALE_REWARD",
+    "SELLER_SALE_REWARD_REVERSAL",
+    "REFERRAL_COMMISSION",
+    "REFERRAL_COMMISSION_REVERSAL",
+]
+# Capacity credits (D-065): value that is not a purchase lot but still feeds the user's resale
+# capacity (§12 as clarified by the owner): the seller's ₹5 sale reward (P6) and confirmed
+# referral commission (P7). Each is a positive pool credit, once per source; its reversal is a
+# separate negative entry, once, that negates it exactly (a database guard checks both).
+CreditSource = Literal["SELLER_SALE_REWARD", "REFERRAL_COMMISSION"]
+_REVERSAL_OF: Final[dict[str, AdjustmentSource]] = {
+    "SELLER_SALE_REWARD": "SELLER_SALE_REWARD_REVERSAL",
+    "REFERRAL_COMMISSION": "REFERRAL_COMMISSION_REVERSAL",
+}
+
+
+async def _insert_system_adjustment(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    amount_paise: int,
+    source: AdjustmentSource,
+    source_ref: uuid.UUID,
+    reason: str,
+) -> str | None:
+    """Insert one SYSTEM pool-credit adjustment; ``None`` when this source already has one."""
+    inserted: str | None = (
+        await session.execute(
+            pg_insert(CapacityAdjustment)
+            .values(
+                id=uuid7(),
+                public_id=new_public_id("ADJ"),
+                user_id=user_id,
+                amount_paise=amount_paise,
+                adjustment_kind="DELTA",
+                reason=reason,
+                actor_type="SYSTEM",
+                source_type=source,
+                source_ref=source_ref,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["source_type", "source_ref"],
+                index_where=text("source_type IS NOT NULL"),
+            )
+            .returning(CapacityAdjustment.public_id)
+        )
+    ).scalar_one_or_none()
+    return inserted
+
+
+async def credit_capacity(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    source: CreditSource,
+    source_ref: uuid.UUID,
+    amount_paise: int,
+    reason: str,
+) -> str | None:
+    """Add a capacity credit (D-065). Callers pass only authoritative, final values: P6
+    finalization for the seller's ₹5 of a ``COMPLETED`` order (``source_ref`` = the order), P7
+    for a ``CONFIRMED`` commission (``source_ref`` = the commission). Idempotent: a repeated call
+    for the same source changes nothing and returns ``None``. Under ``ITEM_BOUND`` a credit is
+    recorded but raises no licence's ceiling; it counts once ``POOLED`` applies."""
+    if amount_paise <= 0:
+        raise CapacityError("A capacity credit must be positive.")
+    await lock_capacity_scope(session, user_id)
+    inserted = await _insert_system_adjustment(
+        session,
+        user_id=user_id,
+        amount_paise=amount_paise,
+        source=source,
+        source_ref=source_ref,
+        reason=reason.strip() or source,
+    )
+    if inserted is not None:
+        await record_audit(
+            session,
+            actor=Actor.system("capacity"),
+            action="capacity.credit_recorded",
+            resource_type="capacity_adjustment",
+            resource_id=inserted,
+            after={"source": source, "source_ref": str(source_ref), "amount_paise": amount_paise},
+        )
+    return inserted
+
+
+async def reverse_capacity_credit(
+    session: AsyncSession, *, source: CreditSource, source_ref: uuid.UUID, reason: str
+) -> str | None:
+    """Reverse a capacity credit with a compensating entry (D-065; §21 "create reversal
+    entries", never a mutation). Returns ``None`` when there is no credit to reverse (for
+    example a commission cancelled before it was confirmed) or it was already reversed. The
+    reversal may leave a deficit, which carries forward and is flagged (D-054)."""
+    credited = (
+        await session.execute(
+            select(CapacityAdjustment.user_id, CapacityAdjustment.amount_paise).where(
+                CapacityAdjustment.source_type == source,
+                CapacityAdjustment.source_ref == source_ref,
+            )
+        )
+    ).one_or_none()
+    if credited is None:
+        return None
+    await lock_capacity_scope(session, credited.user_id)
+    reversal = _REVERSAL_OF[source]
+    inserted = await _insert_system_adjustment(
+        session,
+        user_id=credited.user_id,
+        amount_paise=-credited.amount_paise,
+        source=reversal,
+        source_ref=source_ref,
+        reason=reason.strip() or reversal,
+    )
+    if inserted is None:
+        return None
+    await record_audit(
+        session,
+        actor=Actor.system("capacity"),
+        action="capacity.credit_reversed",
+        resource_type="capacity_adjustment",
+        resource_id=inserted,
+        after={
+            "source": reversal,
+            "source_ref": str(source_ref),
+            "amount_paise": -credited.amount_paise,
+        },
+    )
+    after = await position(session, credited.user_id)
+    if after.total_paise < 0:
+        await _flag_deficit(
+            session,
+            user_id=credited.user_id,
+            amount_paise=-after.total_paise,
+            cause=reversal,
+            reference=str(source_ref),
+        )
+    return inserted
 
 
 async def deduct_seller_overpayment(
@@ -417,10 +556,11 @@ async def deduct_seller_overpayment(
     overpaid_paise: int,
     reason: str,
 ) -> str | None:
-    """Deduct from the seller's capacity the extra money they received for an order (owner,
-    D-054). **The P6 verification decides that an overpayment happened and its amount**; P5
-    has no caller. Recorded once per order (a unique source index): a repeated call changes
-    nothing and returns ``None``. The deduction may leave a deficit, which carries forward."""
+    """Deduct from the seller's capacity the extra money they received for an order (D-054).
+    **No automatic caller (owner, D-066):** an over- or underpayment is never adjusted
+    automatically; this stays available only for a staff-initiated correction (P10). Recorded
+    once per order (a unique source index): a repeated call changes nothing and returns
+    ``None``. The deduction may leave a deficit, which carries forward."""
     if overpaid_paise <= 0:
         raise CapacityError("An overpayment must be positive.")
     await lock_capacity_scope(session, seller_user_id)

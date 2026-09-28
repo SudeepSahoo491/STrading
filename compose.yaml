@@ -4,7 +4,10 @@
 #       API, database (PostgreSQL 16 + migrations), Redis and the emulators
 #       (Cloud Storage and Firebase Auth) only. Uploads are issued but not processed.
 #   docker compose --profile media up --build -d
-#       the complete P4 media pipeline: also ClamAV and the media-processor (D-047 item 21).
+#       the complete media pipeline: also ClamAV and the media-processor (D-047 item 21),
+#       including payment-screenshot OCR and integrity analysis (P6, D-060).
+#   The order-jobs worker (P6: order expiry, evidence acceptance, seller timers, automatic
+#   verification) starts by default with the API.
 #
 # Every port is bound to 127.0.0.1. There are no credentials in this file: PostgreSQL uses
 # local "trust" auth inside this private Docker network only (cloud uses IAM auth, D-022).
@@ -112,6 +115,26 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # P6 order jobs (D-014 local implementation): its own login (strading_order_jobs, a member
+  # of strading_admin), no auth or payment-data keys (it never decrypts payment details).
+  order-jobs:
+    build:
+      context: ./backend
+    command: ["python", "-m", "strading.jobs.worker"]
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: order-jobs
+      STRADING_LOG_LEVEL: INFO
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_order_jobs@postgres:5432/strading
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp

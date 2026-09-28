@@ -150,7 +150,9 @@ class Listing(Base):
     hold_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     held_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The P6 sale order (the foreign key to core.orders is added in P6).
-    sale_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    sale_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id", use_alter=True)
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
