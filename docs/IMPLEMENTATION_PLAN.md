@@ -346,7 +346,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - IDOR: a buyer cannot read the seller's other destinations or another user's orders. A seller sees only the instruction for their own order.
 - Cancellation #5 within one hour is rejected.
 
-### P6 status (2026-09-28): implemented on `feature/p6-orders-payment-verification`, verification report delivered; not committed (the owner commits)
+### P6 status (2026-09-29): COMPLETE and merged into `develop` (`feature/p6-orders-payment-verification`, commits `3a8cd56` and `05a80b1`, merge commit `db1db73`; CI green on the feature branch)
 - **Built:**
   - migration `0008_orders_payments` (tables, guards, grants and seeded policies in DATABASE_MODEL §7–§8);
   - `strading.orders` (policies, state, transitions, rewards, service, evidence, views);
