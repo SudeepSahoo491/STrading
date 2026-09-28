@@ -31,7 +31,7 @@ def payment_screenshot(
     *,
     utr: str = "412345678901",
     amount: str = "2,129.00",
-    route_line: str = "UPI transaction ID",
+    route_line: str = "Paid via UPI",  # a route word, not a reference label
     payee: str = "Rahul Sharma",
     seed: int = 1,
 ) -> Image.Image:

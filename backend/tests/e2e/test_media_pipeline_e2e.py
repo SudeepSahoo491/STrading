@@ -257,29 +257,15 @@ async def test_clean_photo_is_processed_declared_and_submitted(seller: Client) -
 @pytest.mark.parametrize(
     ("product_type", "data", "content_type", "declared", "reason"),
     [
-        ("EBOOK", s.epub_with_eicar(), "application/epub+zip", None, "MALWARE_DETECTED"),
-        ("TEMPLATE", s.zip_bomb(), "application/zip", None, "ARCHIVE_UNSAFE"),
-        ("TEMPLATE", s.traversal_zip(), "application/zip", None, "ARCHIVE_UNSAFE"),
+        # D-067: V1 formats only; EICAR hidden in a PDF stream (ClamAV extracts it).
+        ("EBOOK", s.pdf_with_eicar(), "application/pdf", None, "MALWARE_DETECTED"),
         ("PHOTO", s.polyglot_png_zip(), "image/png", None, "POLYGLOT"),
         ("PHOTO", s.image_bytes("JPEG"), "image/png", None, "TYPE_MISMATCH"),
         ("PHOTO", s.image_bytes("PNG", (400, 300)), "image/png", 100, "SIZE_EXCEEDED"),
-        (
-            "SOFTWARE",
-            s.zip_bytes({"setup.exe": s.pe_executable()}),
-            "application/zip",
-            None,
-            "EXECUTABLE_CONTENT",
-        ),
+        ("PHOTO", s.pe_executable(), "image/png", None, "EXECUTABLE_CONTENT"),
+        ("GRAPHIC", s.SVG_SCRIPT, "image/svg+xml", None, "TYPE_NOT_ALLOWED"),
     ],
-    ids=[
-        "eicar",
-        "zip-bomb",
-        "path-traversal",
-        "polyglot",
-        "wrong-extension",
-        "oversize",
-        "executable",
-    ],
+    ids=["eicar", "polyglot", "content-mismatch", "oversize", "executable", "svg-script"],
 )
 async def test_malicious_fixtures_are_rejected_by_the_deployed_pipeline(
     seller: Client,
@@ -295,19 +281,48 @@ async def test_malicious_fixtures_are_rejected_by_the_deployed_pipeline(
     assert version["rejection_reason"] == reason
 
 
+async def test_archives_and_disabled_types_are_refused_at_the_grant(seller: Client) -> None:
+    """D-067: no archive, and nothing for SOFTWARE, 3D_ASSET or OTHER, in V1."""
+    for product_type, content_type in (
+        ("GRAPHIC", "application/zip"),
+        ("SOFTWARE", "application/zip"),
+        ("3D_ASSET", "model/gltf-binary"),
+        ("OTHER", "application/pdf"),
+    ):
+        created = await seller.request(
+            "POST",
+            "/v1/products",
+            json={"title": f"E2E {product_type}", "product_type": product_type},
+            key=True,
+        )
+        assert created.status_code == 201, created.text
+        body = {
+            "purpose": "PRODUCT_FILE",
+            "product_id": created.json()["data"]["product_id"],
+            "content_type": content_type,
+            "file_name": "upload.bin",
+            "size_bytes": 100,
+        }
+        refused = await seller.request("POST", "/v1/uploads", json=body, key=True)
+        assert refused.status_code == 422, (product_type, refused.text)
+        assert refused.json()["error"]["reason"] == "TYPE_NOT_ALLOWED"
+
+
 async def test_video_keyframes_and_audio_chromaprint(seller: Client) -> None:
     # Paths inside the worker container (its /tmp is a private tmpfs), not on this host.
-    video_path, audio_path = "/tmp/e2e.mp4", "/tmp/e2e.wav"  # noqa: S108
+    video_path, audio_path = "/tmp/e2e.mp4", "/tmp/e2e.mp3"  # noqa: S108
     video = _container_media(
         "ffmpeg -v error -y -f lavfi -i testsrc=duration=3:size=320x240:rate=10 "
         f"-pix_fmt yuv420p {video_path}",
         video_path,
     )
     audio = _container_media(
-        f"ffmpeg -v error -y -f lavfi -i sine=frequency=440:duration=5 {audio_path}", audio_path
+        f"ffmpeg -v error -y -f lavfi -i sine=frequency=440:duration=5 -c:a libmp3lame "
+        f"{audio_path}",
+        audio_path,
     )
     video_id = await seller.submit_file("VIDEO", video, "video/mp4")
-    audio_id = await seller.submit_file("MUSIC", audio, "audio/wav")
+    audio_id = await seller.submit_file("MUSIC", audio, "audio/mpeg")
     video_version = await seller.wait_processed(video_id)
     assert video_version["status"] == "READY"
     assert video_version["preview_url"]
