@@ -52,6 +52,7 @@ from strading.db.models.products import (
 from strading.db.public_ids import insert_with_public_id
 from strading.ops.outbox import enqueue_event
 from strading.products.policies import (
+    check_upload_request,
     current_declarations,
     current_upload_rules,
     text_sha256,
@@ -198,6 +199,7 @@ class ProductService:
         purpose: str,
         product_public_id: str,
         content_type: str,
+        file_name: str,
         size_bytes: int,
     ) -> UploadOut:
         storage = self._require_storage()
@@ -232,10 +234,9 @@ class ProductService:
             logger.error("upload_rules_unavailable")
             raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
         allowed = rules.rules.allowed(purpose, product.product_type)
-        if content_type not in allowed:
-            raise AppError(ErrorCode.UPLOAD_REJECTED, reason="TYPE_NOT_ALLOWED")
-        if size_bytes > allowed[content_type]:
-            raise AppError(ErrorCode.UPLOAD_REJECTED, reason="SIZE_EXCEEDED")
+        extension = check_upload_request(
+            allowed, content_type=content_type, file_name=file_name, size_bytes=size_bytes
+        )
 
         object_key = f"q/{uuid7()}"
         expires_at = now + storage.upload_ttl
@@ -249,6 +250,7 @@ class ProductService:
                 purpose=purpose,
                 product_id=product.id,
                 declared_content_type=content_type,
+                declared_extension=extension,
                 declared_size_bytes=size_bytes,
                 object_key=object_key,
                 uploads_policy_version=rules.version,

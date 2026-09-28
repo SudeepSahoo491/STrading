@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 PRICE_RULES_KEY: Final = "listing.price_rules"
 PRICE_BANDS_KEY: Final = "discovery.price_bands"
+STEP_UP_KEY: Final = "listing.step_up"
 __all__ = ["LICENCE_TYPES_KEY", "PRICE_BANDS_KEY", "PRICE_RULES_KEY"]
 
 # 1 crore rupees: a sanity ceiling for policy values, far above any V1 limit.
@@ -66,6 +67,18 @@ class PriceRules(BaseModel):
         """The configured maximum: the global one, lowered by a category maximum if set."""
         category = self.category_max_price_paise.get(product_type)  # type: ignore[call-overload]
         return self.max_price_paise if category is None else min(self.max_price_paise, category)
+
+
+class ListingStepUp(BaseModel):
+    """PDF §48: a large-value listing needs step-up authentication. The threshold is the
+    owner's value (D-064 item 6: ₹5,000 or more), from versioned policy."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    threshold_paise: Paise
+
+    def required_for(self, price_paise: int) -> bool:
+        return price_paise >= self.threshold_paise
 
 
 class PriceBand(BaseModel):
@@ -176,3 +189,7 @@ async def price_bands(session: AsyncSession) -> Versioned[PriceBands]:
 
 async def licence_types(session: AsyncSession) -> Versioned[LicenceTypes]:
     return await _required(session, LICENCE_TYPES_KEY, LicenceTypes)
+
+
+async def step_up_rules(session: AsyncSession) -> Versioned[ListingStepUp]:
+    return await _required(session, STEP_UP_KEY, ListingStepUp)

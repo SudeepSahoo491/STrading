@@ -12,6 +12,12 @@
 6. Transient failure: retry with backoff; after the maximum attempts the file is ``FAILED``.
 
 Processing never makes anything sellable: approved files wait for moderation (P10).
+
+**P6 evidence targets** (``PAYMENT_EVIDENCE``, ``ADDITIONAL_EVIDENCE``, ``PAYMENT_QR``): the same
+validation, scan and hash, then the perceptual hash and, for payment screenshots, OCR and the
+integrity analysis (D-060). The results go to ``evidence_files``, ``evidence_ocr_results`` and
+``evidence_integrity_results`` in the transaction that completes the claim; the media role can
+write nothing else about an order. OCR and integrity are signals for the matcher, never proof.
 """
 
 from __future__ import annotations
@@ -32,7 +38,15 @@ from strading.audit.writer import Actor, record_audit
 from strading.auth.security_log import security_event
 from strading.core.ids import uuid7
 from strading.db.engine import Database
+from strading.db.models.evidence import (
+    EvidenceFile,
+    EvidenceIntegrityResult,
+    EvidenceOcrResult,
+    PaymentEvidenceSubmission,
+    ReviewCaseEvidence,
+)
 from strading.db.models.identity import User
+from strading.db.models.orders import PayoutDestination
 from strading.db.models.products import (
     ContentMatchSignal,
     FingerprintBand,
@@ -46,16 +60,23 @@ from strading.db.models.products import (
 from strading.media.clamav import MalwareScanner
 from strading.media.consumer import Claim, EventConsumer
 from strading.media.errors import SECURITY_RELEVANT, Rejection, TransientError
-from strading.media.fingerprints import Fingerprint, sha256_file
+from strading.media.fingerprints import Fingerprint, image_fingerprint, sha256_file, to_signed64
+from strading.media.integrity import ANALYSIS_VERSION, IntegrityReport
+from strading.media.integrity import analyze as analyze_integrity
 from strading.media.objects import ObjectStore
+from strading.media.ocr import ENGINE as OCR_ENGINE
+from strading.media.ocr import EvidenceOcrService, OcrExtraction
 from strading.media.pipeline import Analysis, FileContext, analyze
 from strading.media.previews import PREVIEW_MIME
+from strading.media.registry import FORMATS
 from strading.media.tools import ToolRunner
 from strading.ops.outbox import enqueue_event
 from strading.products.policies import upload_rules_version
 
 logger = logging.getLogger(__name__)
 ACTOR = Actor.system("media-processor")
+EVIDENCE_TARGETS = frozenset({"PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE", "PAYMENT_QR"})
+SCREENSHOT_TARGETS = frozenset({"PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE"})
 
 _NEAR_MATCHES = text(
     """
@@ -85,16 +106,26 @@ class Job:
     purpose: str
     status: str
     declared_type: str
+    declared_extension: str | None
     declared_size: int
     object_key: str
     policy_version: int
-    product_id: uuid.UUID
-    product_public_id: str
-    creator_user_id: uuid.UUID
-    product_type: str
+    product_id: uuid.UUID | None
+    product_public_id: str | None
+    creator_user_id: uuid.UUID | None
+    product_type: str | None
+    order_id: uuid.UUID | None
     target: str
     target_id: uuid.UUID
     target_public_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceAnalysis:
+    phash: int | None
+    ocr_version: str | None
+    ocr: OcrExtraction | None
+    integrity: IntegrityReport | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +149,7 @@ class MediaProcessor:
         scanner: MalwareScanner,
         tools: ToolRunner,
         config: MediaConfig,
+        ocr: EvidenceOcrService | None = None,
     ) -> None:
         self._db = db
         self._consumer = consumer
@@ -125,6 +157,7 @@ class MediaProcessor:
         self._scanner = scanner
         self._tools = tools
         self._config = config
+        self._ocr = ocr or EvidenceOcrService(tools)
 
     async def handle(self, claim: Claim) -> str:
         """Process one claimed event. Returns the outcome (for logs and tests)."""
@@ -153,10 +186,12 @@ class MediaProcessor:
             return "FAILED"
         context = FileContext(
             purpose=job.purpose,
-            product_type=job.product_type,
+            product_type=job.product_type or "",
             declared_type=job.declared_type,
-            allowed=rules.allowed(job.purpose, job.product_type),
+            allowed=rules.allowed(job.purpose, job.product_type or ""),
             archives=rules.archives,
+            codecs=rules.codecs,
+            declared_extension=job.declared_extension,
         )
         with tempfile.TemporaryDirectory(prefix="media-", dir=self._config.temp_dir) as tmp:
             workdir = Path(tmp)
@@ -176,8 +211,11 @@ class MediaProcessor:
             except Rejection as rejection:
                 await self._finalize_rejection(claim, job, rejection)
                 return f"REJECTED:{rejection.code}"
+            evidence = None
+            if job.target in EVIDENCE_TARGETS:
+                evidence = await self._analyze_evidence(job, original, analysis.mime, workdir)
             keys = await self._store_outputs(job, original, analysis)
-            if not await self._finalize_clean(claim, job, analysis, keys):
+            if not await self._finalize_clean(claim, job, analysis, keys, evidence):
                 return "LEASE_LOST"
         if not await self._store.delete(
             self._config.quarantine, job.object_key, generation=generation
@@ -185,7 +223,31 @@ class MediaProcessor:
             logger.warning("quarantine_delete_failed", extra={"upload_id": job.upload_public_id})
         return "CLEAN"
 
+    async def _analyze_evidence(
+        self, job: Job, original: Path, mime: str, workdir: Path
+    ) -> EvidenceAnalysis:
+        """Perceptual hash, and for payment screenshots OCR and integrity (D-060)."""
+        if FORMATS.get(mime) is None or FORMATS[mime].kind != "image":  # never SVG or video
+            return EvidenceAnalysis(None, None, None, None)
+        try:
+            fingerprint = image_fingerprint(original)
+            phash = None if fingerprint.value_int is None else to_signed64(fingerprint.value_int)
+        except (Rejection, OSError, ValueError):
+            phash = None
+        if job.target not in SCREENSHOT_TARGETS:
+            return EvidenceAnalysis(phash, None, None, None)
+        version, extraction = await self._ocr.read(original, workdir)
+        integrity = analyze_integrity(original, mime)
+        return EvidenceAnalysis(phash, version, extraction, integrity)
+
     async def _store_outputs(self, job: Job, original: Path, analysis: Analysis) -> dict[str, str]:
+        if job.target in EVIDENCE_TARGETS:
+            folder = "payment-qr" if job.target == "PAYMENT_QR" else "payment-evidence"
+            keys = {"original": f"{folder}/{job.upload_public_id}/original"}
+            await self._store.upload(
+                self._config.approved, keys["original"], original, content_type=analysis.mime
+            )
+            return keys
         if job.target == "PRODUCT_VERSION":
             base = f"products/{job.product_public_id}/{job.target_public_id}"
         else:
@@ -233,12 +295,14 @@ class MediaProcessor:
                 await session.execute(
                     select(
                         Upload.id, Upload.public_id, Upload.user_id, Upload.purpose, Upload.status,
-                        Upload.declared_content_type, Upload.declared_size_bytes, Upload.object_key,
-                        Upload.uploads_policy_version, Product.id.label("product_id"),
+                        Upload.declared_content_type, Upload.declared_extension,
+                        Upload.declared_size_bytes, Upload.object_key,
+                        Upload.uploads_policy_version, Upload.order_id,
+                        Product.id.label("product_id"),
                         Product.public_id.label("product_public_id"), Product.creator_user_id,
                         Product.product_type, User.public_id.label("user_public_id"),
                     )
-                    .join(Product, Product.id == Upload.product_id)
+                    .join(Product, Product.id == Upload.product_id, isouter=True)
                     .join(User, User.id == Upload.user_id)
                     .where(Upload.id == upload_id)
                 )
@@ -261,6 +325,10 @@ class MediaProcessor:
                         )
                     )
                 ).scalar_one_or_none()
+            elif target in EVIDENCE_TARGETS:
+                target_public_id = await self._evidence_target(
+                    session, target, target_id, upload_id
+                )
             else:
                 target_public_id = None
         if target_public_id is None:
@@ -274,6 +342,7 @@ class MediaProcessor:
             purpose=row.purpose,
             status=row.status,
             declared_type=row.declared_content_type,
+            declared_extension=row.declared_extension,
             declared_size=row.declared_size_bytes,
             object_key=row.object_key,
             policy_version=row.uploads_policy_version,
@@ -281,19 +350,112 @@ class MediaProcessor:
             product_public_id=row.product_public_id,
             creator_user_id=row.creator_user_id,
             product_type=row.product_type,
+            order_id=row.order_id,
             target=target,
             target_id=target_id,
             target_public_id=target_public_id,
         )
 
+    @staticmethod
+    async def _evidence_target(
+        session: AsyncSession, target: str, target_id: uuid.UUID, upload_id: uuid.UUID
+    ) -> str | None:
+        """The evidence record this upload belongs to (the media role reads only its IDs)."""
+        if target == "PAYMENT_EVIDENCE":
+            statement = select(PaymentEvidenceSubmission.id).where(
+                PaymentEvidenceSubmission.id == target_id,
+                PaymentEvidenceSubmission.upload_id == upload_id,
+            )
+        elif target == "ADDITIONAL_EVIDENCE":
+            statement = select(ReviewCaseEvidence.id).where(
+                ReviewCaseEvidence.id == target_id, ReviewCaseEvidence.upload_id == upload_id
+            )
+        else:
+            statement = select(PayoutDestination.id).where(
+                PayoutDestination.id == target_id, PayoutDestination.qr_upload_id == upload_id
+            )
+        found = (await session.execute(statement)).scalar_one_or_none()
+        return None if found is None else str(found)
+
     # ---- results --------------------------------------------------------------------
+    async def _record_evidence(
+        self,
+        session: AsyncSession,
+        job: Job,
+        analysis: Analysis,
+        keys: dict[str, str],
+        evidence: EvidenceAnalysis | None,
+    ) -> None:
+        file_id = uuid7()
+        await session.execute(
+            pg_insert(EvidenceFile).values(
+                id=file_id,
+                upload_id=job.upload_id,
+                purpose=job.purpose,
+                order_id=job.order_id,
+                uploader_user_id=job.user_id,
+                bucket=self._config.approved,
+                object_key=keys["original"],
+                mime_type_detected=analysis.mime,
+                size_bytes=analysis.size_bytes,
+                sha256=analysis.sha256,
+                phash=None if evidence is None else evidence.phash,
+                status="CLEAN",
+                scan_status="CLEAN",
+                scan_detail=analysis.scan_engine,
+            )
+        )
+        if evidence is None:
+            return
+        if evidence.ocr is not None:
+            ocr = evidence.ocr
+            await session.execute(
+                pg_insert(EvidenceOcrResult).values(
+                    id=uuid7(),
+                    evidence_file_id=file_id,
+                    engine=OCR_ENGINE,
+                    engine_version=evidence.ocr_version or "unknown",
+                    status=ocr.status,
+                    utr_value=ocr.utr,
+                    utr_confidence=ocr.utr_confidence,
+                    amount_paise=ocr.amount_paise,
+                    amount_confidence=ocr.amount_confidence,
+                    route_value=ocr.route,
+                    route_confidence=ocr.route_confidence,
+                    provider=ocr.provider,
+                    txn_datetime_text=ocr.datetime_text,
+                    payee_text=ocr.payee,
+                    payee_confidence=ocr.payee_confidence,
+                    mean_confidence=ocr.mean_confidence,
+                    fields_detected=ocr.fields,
+                )
+            )
+        if evidence.integrity is not None:
+            await session.execute(
+                pg_insert(EvidenceIntegrityResult).values(
+                    id=uuid7(),
+                    evidence_file_id=file_id,
+                    analysis_version=ANALYSIS_VERSION,
+                    status=evidence.integrity.status,
+                    risk_score=evidence.integrity.risk_score,
+                    signals=evidence.integrity.signals,
+                )
+            )
+
     async def _finalize_clean(
-        self, claim: Claim, job: Job, analysis: Analysis, keys: dict[str, str]
+        self,
+        claim: Claim,
+        job: Job,
+        analysis: Analysis,
+        keys: dict[str, str],
+        evidence: EvidenceAnalysis | None = None,
     ) -> bool:
         async with self._db.transaction() as session:
             if not await self._consumer.holds(session, claim):
                 return False
-            if job.target == "PRODUCT_VERSION":
+            if job.target in EVIDENCE_TARGETS:
+                await self._record_evidence(session, job, analysis, keys, evidence)
+            elif job.target == "PRODUCT_VERSION":
                 file_id = uuid7()
                 await session.execute(
                     pg_insert(ProductFile).values(
@@ -338,7 +500,7 @@ class MediaProcessor:
                         status="READY", file_hash_sha256=analysis.sha256, processed_at=func.now()
                     )
                 )
-                if signals:
+                if signals and job.product_public_id is not None:
                     await enqueue_event(
                         session,
                         aggregate_type="product",
@@ -526,7 +688,23 @@ class MediaProcessor:
         async with self._db.transaction() as session:
             if not await self._consumer.holds(session, claim):
                 return
-            if job.target == "PRODUCT_VERSION":
+            if job.target in EVIDENCE_TARGETS:
+                await session.execute(
+                    pg_insert(EvidenceFile).values(
+                        id=uuid7(),
+                        upload_id=job.upload_id,
+                        purpose=job.purpose,
+                        order_id=job.order_id,
+                        uploader_user_id=job.user_id,
+                        bucket=self._config.quarantine,
+                        object_key=job.object_key,
+                        status=status,
+                        scan_status=scan_status,
+                        rejection_reason=reason,
+                        scan_detail=detail[:500],
+                    )
+                )
+            elif job.target == "PRODUCT_VERSION":
                 await session.execute(
                     pg_insert(ProductFile).values(
                         id=uuid7(),
@@ -572,6 +750,7 @@ class MediaProcessor:
                         "reason": reason,
                         "user": job.user_public_id,
                         "product": job.product_public_id,
+                        "purpose": job.purpose,
                     },
                 )
             await self._consumer.finish(

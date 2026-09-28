@@ -271,8 +271,15 @@ async def test_the_declaration_policy_v1_is_seeded_with_the_pdf_wording(db_urls:
         "WHERE policy_key = 'licence.types' ORDER BY 1",
     )
     assert codes == [("PERSONAL_NO_RESALE",), ("PERSONAL_RESALE",)]
-    # No production uploads.rules and no consent mapping are invented (D-048 item 3, Q-040).
-    for key in ("uploads.rules", "consent.requirements"):
+    # D-065 seeds the V1 uploads.rules (engineering defaults and owner values), recorded as
+    # version 1. No consent documents are invented: their texts are legal (Q-040, D-065).
+    seeded = await execute(
+        db_urls.app,
+        "SELECT version, params->'product_files'->'SOFTWARE' FROM core.policy_versions "
+        "WHERE policy_key = 'uploads.rules'",
+    )
+    assert seeded == [(1, {})]  # SOFTWARE delivery stays disabled (Q-024)
+    for key in ("consent.requirements",):
         assert (
             await execute(
                 db_urls.app, "SELECT 1 FROM core.policy_versions WHERE policy_key = :k", {"k": key}

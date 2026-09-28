@@ -1,12 +1,25 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
 from strading.db.models.audit import AuditLog
+from strading.db.models.behaviour import AdminInterventionCase, BehaviourEvent, FraudSignal
 from strading.db.models.capacity import (
     CapacityAdjustment,
     CapacityConsumption,
     CapacityLot,
     CapacityReservation,
     CapacityReservationClosure,
+)
+from strading.db.models.evidence import (
+    EvidenceFile,
+    EvidenceIntegrityResult,
+    EvidenceOcrResult,
+    OwnedItem,
+    Payment,
+    PaymentEvidenceSubmission,
+    PaymentReviewCase,
+    PaymentVerificationEvent,
+    ReviewCaseEvidence,
+    TransactionVerificationRecord,
 )
 from strading.db.models.identity import (
     AuthChallenge,
@@ -20,6 +33,16 @@ from strading.db.models.identity import (
 from strading.db.models.licences import LicenceTransferEvent, License, LicenseStatusEvent
 from strading.db.models.listings import Listing, ListingControlResult, ListingStatusEvent
 from strading.db.models.ops import EventConsumption, IdempotencyKey, OutboxEvent
+from strading.db.models.orders import (
+    DestinationHealthEvent,
+    ListingPaymentDestination,
+    ManualPaymentInstruction,
+    Order,
+    OrderCancellation,
+    OrderStatusHistory,
+    PayoutDestination,
+    SellerPaymentStatement,
+)
 from strading.db.models.products import (
     ContentMatchSignal,
     FingerprintBand,
@@ -33,11 +56,19 @@ from strading.db.models.products import (
     RightsProvenance,
     Upload,
 )
+from strading.db.models.rewards import (
+    RewardLedgerEntry,
+    RewardOverride,
+    Settlement,
+    SettlementEvent,
+)
 from strading.db.models.runtime_config import FeatureFlag, PolicyVersion, RemoteConfig
 
 __all__ = [
+    "AdminInterventionCase",
     "AuditLog",
     "AuthChallenge",
+    "BehaviourEvent",
     "CapacityAdjustment",
     "CapacityConsumption",
     "CapacityLot",
@@ -45,19 +76,35 @@ __all__ = [
     "CapacityReservationClosure",
     "ConsentRecord",
     "ContentMatchSignal",
+    "DestinationHealthEvent",
     "Device",
     "EventConsumption",
+    "EvidenceFile",
+    "EvidenceIntegrityResult",
+    "EvidenceOcrResult",
     "FeatureFlag",
     "FingerprintBand",
+    "FraudSignal",
     "IdempotencyKey",
     "LicenceTransferEvent",
     "License",
     "LicenseStatusEvent",
     "Listing",
     "ListingControlResult",
+    "ListingPaymentDestination",
     "ListingStatusEvent",
+    "ManualPaymentInstruction",
     "ModerationCase",
+    "Order",
+    "OrderCancellation",
+    "OrderStatusHistory",
     "OutboxEvent",
+    "OwnedItem",
+    "Payment",
+    "PaymentEvidenceSubmission",
+    "PaymentReviewCase",
+    "PaymentVerificationEvent",
+    "PayoutDestination",
     "PolicyVersion",
     "Product",
     "ProductFile",
@@ -65,9 +112,16 @@ __all__ = [
     "ProductVersion",
     "RefreshToken",
     "RemoteConfig",
+    "ReviewCaseEvidence",
+    "RewardLedgerEntry",
+    "RewardOverride",
     "RightsDeclaration",
     "RightsEvidence",
     "RightsProvenance",
+    "SellerPaymentStatement",
+    "Settlement",
+    "SettlementEvent",
+    "TransactionVerificationRecord",
     "Upload",
     "User",
     "UserAuthIdentity",

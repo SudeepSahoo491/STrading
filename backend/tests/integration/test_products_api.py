@@ -26,6 +26,7 @@ from tests.integration.product_helpers import (
     p4_env,
     publish,
     publish_test_policies,
+    withdraw_policy,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -174,6 +175,7 @@ async def test_uploads_fail_closed_without_an_uploads_policy(
     db_urls: DbUrls, gcs_emulator: GcsEmulator, clamd: Clamd
 ) -> None:
     await publish_test_policies(db_urls, uploads=False)
+    await withdraw_policy(db_urls, "uploads.rules")  # migrations seed one (D-065)
     async with p4_env(db_urls, gcs_emulator, clamd) as env:
         alice = await env.api.seller(ALICE, "alice")
         product_id = await env.api.product_id(alice)
@@ -290,15 +292,31 @@ async def test_a_software_draft_without_an_allowed_representation_cannot_be_subm
 ) -> None:
     alice = await env.api.seller(ALICE, "alice")
     product_id = await env.api.product_id(alice, "SOFTWARE")  # SOFTWARE stays a valid type
-    archive = s.zip_bytes({"tool/setup.exe": s.pe_executable()})
-    upload_id = await env.api.uploaded(alice, product_id, archive, "application/zip")
-    assert (await env.api.add_version(alice, product_id, upload_id)).status_code == 201
-    await env.run_worker()
-    view = (await env.api.get(alice, f"/v1/products/{product_id}")).json()["data"]
-    assert view["current_version"]["status"] == "REJECTED"
-    assert view["current_version"]["rejection_reason"] == "EXECUTABLE_CONTENT"
+    # D-067: SOFTWARE is disabled by policy, so no file of any kind is accepted for it.
+    for content_type in ("application/zip", "application/pdf", "image/png"):
+        refused = await env.api.upload(alice, product_id, content_type, 100)
+        assert refused.status_code == 422
+        assert refused.json()["error"]["reason"] == "TYPE_NOT_ALLOWED"
     await env.api.declare(alice, product_id, ORIGINAL)
-    assert (await env.api.submit(alice, product_id)).status_code == 409
+    assert (await env.api.submit(alice, product_id)).status_code == 409  # no READY version
+
+
+async def test_the_file_name_extension_must_match_the_declared_type(env: P4Env) -> None:
+    """D-067: extension, declared type and (later) detected type must all agree."""
+    alice = await env.api.seller(ALICE, "alice")
+    photo = await env.api.product_id(alice)
+    for file_name in ("photo.jpg", "photo.png.exe", "photo", "../photo.png", "photo.PNG "):
+        response = await env.api.upload(alice, photo, "image/png", 100, file_name=file_name)
+        if file_name == "photo.PNG ":
+            assert response.status_code == 201, response.text  # case and spaces are normalized
+            continue
+        assert response.status_code == 422, (file_name, response.text)
+        assert response.json()["error"]["reason"] == "EXTENSION_MISMATCH"
+    extension = await execute(
+        env.db_urls.migrator,
+        "SELECT declared_extension FROM core.uploads WHERE purpose = 'PRODUCT_FILE'",
+    )
+    assert extension == [(".png",)]  # only the extension is kept, never the name
 
 
 async def test_pending_upload_limit(

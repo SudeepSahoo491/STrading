@@ -75,23 +75,13 @@ async def _version(env: P4Env, seller: Seller, product_id: str) -> dict[str, obj
 @pytest.mark.parametrize(
     ("data", "content_type", "product_type", "declared", "reason"),
     [
-        (s.zip_bomb(), "application/zip", "TEMPLATE", None, "ARCHIVE_UNSAFE"),
-        (s.traversal_zip(), "application/zip", "TEMPLATE", None, "ARCHIVE_UNSAFE"),
         (s.polyglot_png_zip(), "image/png", "PHOTO", None, "POLYGLOT"),
         (s.image_bytes("JPEG"), "image/png", "PHOTO", None, "TYPE_MISMATCH"),  # wrong extension
         (s.image_bytes("PNG", (400, 300)), "image/png", "PHOTO", 100, "SIZE_EXCEEDED"),  # oversize
         (s.pe_executable(), "image/png", "PHOTO", None, "EXECUTABLE_CONTENT"),
-        (s.apk_like_zip(), "application/zip", "SOFTWARE", None, "EXECUTABLE_CONTENT"),
+        (s.SVG_SCRIPT, "image/svg+xml", "GRAPHIC", None, "TYPE_NOT_ALLOWED"),  # D-067
     ],
-    ids=[
-        "zip-bomb",
-        "path-traversal-archive",
-        "polyglot",
-        "wrong-extension",
-        "oversize",
-        "executable",
-        "apk-in-archive",
-    ],
+    ids=["polyglot", "content-mismatch", "oversize", "executable", "svg-with-script"],
 )
 async def test_malicious_fixtures_are_rejected(
     env: P4Env, data: bytes, content_type: str, product_type: str, declared: int | None, reason: str
@@ -118,8 +108,34 @@ async def test_malicious_fixtures_are_rejected(
         assert audited == [(1,)]
 
 
+async def test_archives_and_disabled_types_are_refused_at_the_grant(env: P4Env) -> None:
+    """D-067: no archive and no SOFTWARE, 3D_ASSET or OTHER file is ever accepted in V1."""
+    alice = await env.api.seller(ALICE, "alice")
+    for product_type, content_type in (
+        ("GRAPHIC", "application/zip"),
+        ("SOFTWARE", "application/zip"),
+        ("3D_ASSET", "model/gltf-binary"),
+        ("OTHER", "application/pdf"),
+    ):
+        product_id = await env.api.product_id(alice, product_type)
+        response = await env.api.upload(alice, product_id, content_type, 100)
+        assert response.status_code == 422, (product_type, response.text)
+        assert response.json()["error"]["reason"] == "TYPE_NOT_ALLOWED"
+
+
+async def test_a_clean_svg_is_accepted_without_a_preview(env: P4Env) -> None:
+    alice = await env.api.seller(ALICE, "alice")
+    product_id = await _submit_file(
+        env, alice, s.SVG_CLEAN, "image/svg+xml", product_type="GRAPHIC"
+    )
+    assert await env.run_worker() == 1
+    version = await _version(env, alice, product_id)
+    assert version["status"] == "READY"
+    assert version["preview_url"] is None  # no rasterizer: SVG is never rendered server-side
+
+
 async def test_eicar_is_detected_by_real_clamav(env: P4Env, tmp_path: Path) -> None:
-    data = s.epub_with_eicar()
+    data = s.pdf_with_eicar()
     # The in-process worker extracts the raw EICAR member to disk for inspection: skip only
     # where the host antivirus blocks that (the same check runs in CI and in the containers).
     if s.eicar_blocked_by_host(tmp_path) or s.eicar_blocked_by_host(tmp_path, data):
@@ -127,7 +143,7 @@ async def test_eicar_is_detected_by_real_clamav(env: P4Env, tmp_path: Path) -> N
             "the host antivirus blocks EICAR files (runs in CI and in the media containers)"
         )
     alice = await env.api.seller(ALICE, "alice")
-    product_id = await _submit_file(env, alice, data, "application/epub+zip", product_type="EBOOK")
+    product_id = await _submit_file(env, alice, data, "application/pdf", product_type="EBOOK")
     await env.run_worker()
     version = await _version(env, alice, product_id)
     assert version["rejection_reason"] == "MALWARE_DETECTED"
@@ -312,9 +328,18 @@ async def test_video_keyframes_and_poster_preview(
 
 
 async def test_audio_chromaprint(env: P4Env, tmp_path: Path, media_tools: None) -> None:
-    audio = _ffmpeg(tmp_path, "a.wav", "-f", "lavfi", "-i", "sine=frequency=440:duration=5")
+    audio = _ffmpeg(
+        tmp_path,
+        "a.mp3",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=5",
+        "-c:a",
+        "libmp3lame",
+    )
     alice = await env.api.seller(ALICE, "alice")
-    product_id = await _submit_file(env, alice, audio, "audio/wav", product_type="MUSIC")
+    product_id = await _submit_file(env, alice, audio, "audio/mpeg", product_type="MUSIC")
     await env.run_worker()
     assert (await _version(env, alice, product_id))["status"] == "READY"
     prints = await execute(

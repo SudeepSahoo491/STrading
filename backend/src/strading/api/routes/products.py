@@ -165,6 +165,7 @@ async def create_upload(
                 purpose=body.purpose,
                 product_public_id=body.product_id,
                 content_type=body.content_type,
+                file_name=body.file_name,
                 size_bytes=body.size_bytes,
             ),
         )

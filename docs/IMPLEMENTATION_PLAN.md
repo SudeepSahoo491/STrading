@@ -328,11 +328,11 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ## Phase 6 — Orders, manual payment, evidence, verification and purchase finalization
 **Goal:** the core money path, done exactly as the PDF requires.
-**Prerequisites:** P5. 🔴 **C-009**/D-006 (state machine), **Q-005** (timers/deadlines), **Q-017** (platform fee), **Q-029** (V1 verification = manual), **Q-012** (destination approval), **Q-003** (seller ₹5 trigger), **C-004**/D-030 (override permissions), **C-015**/D-036 (settlement record timing), **Q-036** (verification when the seller never submits evidence), **Q-038** (which staff roles may verify payments). 🟢 Q-001 is noted but does not block the backend.
+**Prerequisites:** P5. ✅ C-009 resolved by D-055 (order state machine) and Q-005 by D-056 (timers; 29-minute order lock), Q-017 by D-057 (no platform fee in V1), Q-029 by D-058 (V1 verification is manual staff review only), Q-036 by D-059 (never complete without seller evidence), owner 2026-09-27. Then, with the P6 go-ahead (owner, 2026-09-27): D-060 (automatic evidence matching, an owner exception to PDF §1/§15/§91, superseding D-058 items a–c), D-061 (C-015: the provisional settlement record), D-062 (Q-003 (seller ₹5(as balance) trigger as per the master pdf): a `SELLER_EVIDENCE_REWARD` of 5 points at `COMPLETED`; Q-012: no destination approval system; Q-013: 3 distinct buyers within 1 hour pause a destination; Q-038: FINANCE/ADMIN/SUPER_ADMIN; Q-006 a: floor 4). C-004/D-030 is deferred to P10 (P6 only reads reward overrides). 🟢 Q-001 is noted but does not block the backend.
 **Scope**
 - `payout_destinations` (up to 5 per seller, encrypted bank data), `manual_payment_instructions` (frozen snapshot per order), `orders`, `order_status_history`, `order_cancellations`, `payment_evidence_submissions`, `evidence_files`, `transaction_verification_records`, `payment_verification_events`, `payment_review_cases`, `reward_configs`, `reward_overrides`, `reward_ledger`, `seller_entitlements` (+ events), `owned_items`. The `licenses` and `licence_transfer_events` tables are built in P5 (D-049 item 7); **P6 creates the purchase-derived licence instances and transfers** in finalization, and creates capacity lots only under the D-049 item 13 eligibility contract. P6 also wires `POST /v1/orders` to the P5 listing hold (D-052), adds payment destinations to listings (D-049 item 8), and calls `deduct_seller_overpayment` whenever verification establishes that the seller received more than the order amount (D-054).
 - `POST /v1/orders` (lock, snapshots, idempotent), `GET /v1/orders`, `GET /v1/orders/{id}`, buyer/seller evidence endpoints, `GET /verification-status`, `/verification/request`, `/cancel` (the 4-per-hour rule), `/v1/transaction-verification/{order_id}` run/get, `/v1/payment-review-cases/{id}/additional-evidence`.
-- `TransactionVerificationService` + `ManualReviewAdapter` (D-017), UTR uniqueness and evidence-reuse signals (D-018).
+- `TransactionVerificationService` + `ManualReviewAdapter` (D-017, D-058), UTR uniqueness and evidence-reuse signals (D-018).
 - **The finalization transaction (§56).** It is called only by (a) an authorized staff approval use case, exposed in P10 and tested here via the service layer, or (b) a future authorized reconciliation adapter returning VERIFIED. There is none in V1.
 - Provisional settlement record created at order creation (D-036). Reward rows are written only in finalization (D-037).
 - The `PaymentProvider`, `PayoutProvider` and `BillingRouter` interfaces as **empty abstractions with feature flags off** (§87, §88, §90).
@@ -346,11 +346,63 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - IDOR: a buyer cannot read the seller's other destinations or another user's orders. A seller sees only the instruction for their own order.
 - Cancellation #5 within one hour is rejected.
 
+### P6 status (2026-09-28): implemented on `feature/p6-orders-payment-verification`, verification report delivered; not committed (the owner commits)
+- **Built:**
+  - migration `0008_orders_payments` (tables, guards, grants and seeded policies in DATABASE_MODEL §7–§8);
+  - `strading.orders` (policies, state, transitions, rewards, service, evidence, views);
+  - `strading.payments`: the vault, destinations, matching, fraud signals, verification, review, finalization, behaviour, jobs and providers;
+  - the evidence OCR and integrity analysis in the media-processor;
+  - the `order-jobs` worker;
+  - the endpoints in API_CONTRACT §6–§7.
+- **Engineering details** are in D-063. Differences from the scope list above, by owner decision or D-063:
+  - reward configuration is the versioned `rewards.config` policy, not a `reward_configs` table;
+  - the seller entitlement is `ledger.settlements` (D-061);
+  - there are no destination approvals (D-062);
+  - verification is automatic matching with staff review only on problems (D-060, superseding the manual-only D-058 items a–c);
+  - `/v1/transaction-verification/{id}/run` and `GET /v1/listings/{id}/payment-instruction` are not built.
+- **Verified by tests** (unit, PostgreSQL integration, concurrency, a property test over random action sequences, and the evidence pipeline with the real media-processor): every verification item above, plus the D-055 to D-062 rules. Full results are in the P6 report.
+- **Not in P6 (by decision):**
+  - referral commission (P7);
+  - behaviour accounts, recovery points, false-UTR penalties and the full fraud engine (P8);
+  - refunds (P9);
+  - admin endpoints (P10);
+  - the Flutter app (P11);
+  - Cloud Tasks and KMS envelope encryption (P12).
+- **Owner decisions after verification (2026-09-28, D-064):** Q-003 and Q-012 confirmed (Q-012 adds: no deletion of a destination an open order depends on); C-004 resolved in part (SUPER_ADMIN override, delegable to ADMIN); Q-038 escalation through the SUPER_ADMIN queue; the Q-018 owner values.
+- **P6 review (2026-09-28, D-065):**
+  - resale capacity = purchase lot + confirmed commission + ₹5 sale rewards; the ₹5 credit is written at finalization, and the commission credit interface is ready for P7 (Q-050 and Q-008 resolved; no checkout credit);
+  - reward overrides target one product or listing only;
+  - `uploads.rules` v1 (engineering defaults and owner values), `listing.step_up` and `previews.rules` are seeded;
+  - codecs are probed for video;
+  - Q-049, Q-040, Q-024, D-004, Q-039, Q-042 and Q-044 are resolved;
+  - an over- or underpayment is never added or deducted automatically; staff approval of an overpayment records the excess only (D-066, owner);
+  - a mismatch is held in `VERIFYING` with no automatic staff case; review opens only on a party's help request or staff acting on a customer's request (D-068, Q-051);
+  - the strict V1 upload allowlist with extension checks and SVG validation (D-067); orders record `consent_policy_version` (Q-040 in-flight rule); reserved usernames are enforced at sign-up (Q-039 implemented).
+- **Fixes made in the review:**
+  - the destination removal check with its race tests (D-064 item 9a);
+  - the listing step-up with boundary tests (9e);
+  - the published evidence values (9f);
+  - H.264/AAC probing (9g).
+- **Follow-ups assigned to later phases (not P6):**
+  - the review assignment check and override delegation (P10; D-064 items 9b and 9c);
+  - the commission capacity credit call (P7);
+  - restriction handling for open orders (P8);
+  - page, clip and teaser previews within `previews.rules` (later P4 work);
+  - multi-asset COURSE bundles (a multi-file product version; owner decision required, D-067);
+  - any format beyond the V1 allowlist (owner approval required, D-067);
+  - KMS phone-key custody (P12, Q-042).
+- **Still open for the owner:**
+  - the rest of C-004 (a ceiling or second approval for raising a rate above the maximum; P10);
+  - Q-006 (b)–(d) (P8);
+  - Q-019 (P7);
+  - the consent document texts and versions (legal content, published before launch; Phase 14);
+  - the 🟢 items in ASSUMPTIONS.
+
 ---
 
 ## Phase 7 — Post-purchase: Owned Things delivery, licences, referrals and commissions
 **Goal:** protected content access and one-level referral economics.
-**Prerequisites:** P6. 🟡 **Q-008** (commission added to capacity?), **Q-019** (referral capture/visibility), Q-018 (commission confirmation delay). 🟢 Q-023 (offline mode is off).
+**Prerequisites:** P6. ✅ **Q-008** resolved (D-065 item 1): a `CONFIRMED` commission calls `capacity.credit_capacity(source="REFERRAL_COMMISSION")` and a reversal after confirmation calls `reverse_capacity_credit`, both already built and tested in P6; a cancelled commission is never credited. 🟡 **Q-019** (referral capture/visibility). ✅ The commission confirmation delay is 7 days after `COMPLETED` (owner, D-064 item 6, versioned policy, stored on each commission). ✅ No reward-credit payment exists (D-065 item 1), so the commission base is the completed purchase value minus the other §20 exclusions. 🟢 Q-023 (offline mode is off).
 **Scope**
 - `POST /v1/owned-items/{id}/open-session`, `/sync-access`, `GET /v1/owned-items`, `owned_item_access_events`, `local_content_cache_metadata` (metadata only). Short-lived content sessions and wrapped keys. Watermark parameters.
 - `GET /v1/licenses`, `/{id}`, `/{id}/certificate` (certificates worker), `POST /v1/licenses/{id}/transfer/resale` (internal, invoked by finalization).
@@ -408,7 +460,8 @@ Implementation starts only when the owner gives the explicit command **`START IM
 ---
 
 ## Phase 10 — Admin API and Admin Web
-**Prerequisites:** P9. 🔴 **Q-020**/D-011 (super admin bootstrap), **Q-021**/D-012 (recruitment). 🟡 Q-018 (high-value approval threshold, session timeout).
+**Prerequisites:** P9. 🔴 **Q-020**/D-011 (super admin bootstrap), **Q-021**/D-012 (recruitment). ✅ Owner values (D-064 item 6): second-admin approval at ₹10,000 or more; admin idle timeout 15 minutes.
+**Owner decisions to build here (D-064):** the SUPER_ADMIN payment-review queue, with assignment to FINANCE or an authorized ADMIN and the assignment check in the review use cases, before any decision endpoint is exposed (item 4); the delegated reward-override capability, with the override record's case reference, previous rate and order target (item 3); the `uploads.rules` publish flow, if the evidence values were not seeded earlier (item 7).
 **Scope**
 - `admin_users`, `admin_roles`, `admin_invitations`, `admin_mfa_factors`, `admin_sessions`, `admin_actions`, `approval_requests`.
 - Bootstrap (one-time token), MFA, invitations, step-up, second-admin approvals, remote config/feature flags (D-032).
@@ -452,12 +505,14 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 - the Play Integrity API verifier;
 - Firebase revocation and disabled-user checks;
 - KMS access-token signing with `kid` rotation;
-- the phone-key custody chosen in Q-042;
+- the phone-key custody resolved in Q-042 (D-065 item 5): KMS envelope encryption, the consumer API encrypt-only, decryption only in an audited function, separate least-privilege permissions, versioned keys;
 - the Secret Manager HMAC key;
 - trusted proxy headers;
 - a migration identity that can create `citext`;
 - B6 edge rate limits;
-- B7, a single Redis client for readiness and the rate limiter.
+- B7, a single Redis client for readiness and the rate limiter;
+- the P6 payment-data keys through Secret Manager, then KMS envelope encryption (D-063);
+- production-style images that contain Tesseract, FFmpeg, fpcalc/Chromaprint and ClamAV access, with a CI build-time check, so the Phase 14 runtime checklist (D-064 item 8) can pass in staging.
 **Scope:** Terraform for dev/staging (D-021): projects, VPC, private Cloud SQL, buckets with public-access prevention, Secret Manager entries (values set by the owner), KMS, Cloud Run services, service accounts per §70, Cloud Tasks/Pub/Sub/Scheduler, load balancer + Cloud Armor + IAP, log sinks, alerts, backups/PITR. CI/CD with Workload Identity Federation.
 **Verification**
 - IaC plan reviewed by the owner before apply.
@@ -476,7 +531,44 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 ---
 
 ## Phase 14 — Production readiness
-Prod environment, production secrets set by the owner, monitoring and on-call alerts, DR plan tested, the admin team onboarded through invitations, and staffing for the manual verification queue (Q-029). Launch requires the owner's explicit go-ahead.
+Prod environment, production secrets set by the owner, monitoring and on-call alerts, DR plan tested, the admin team onboarded through invitations, and staffing for the payment review queue (D-060, D-064 item 4). Launch requires the owner's explicit go-ahead.
+
+### Runtime-dependency and evidence-policy checklist (owner, D-064 item 8) — every item must pass before production
+The requirement is that the **deployed Linux containers** contain these dependencies. The developer's Windows machine never has to install them permanently; local checks run in containers.
+
+**OCR**
+- [ ] Tesseract is present in the OCR runtime image (the media-processor image).
+- [ ] The deployed Tesseract version and its language data (`eng`) are pinned and documented.
+- [ ] The OCR integration tests (`tests/test_evidence_ocr.py` with `STRADING_REQUIRE_MEDIA_TOOLS=1`, so they cannot skip) pass **inside the production-style container**.
+
+**Media, audio and video**
+- [ ] FFmpeg/ffprobe is present where required (video frames, MP4 additional evidence).
+- [ ] fpcalc/Chromaprint is present where required (audio fingerprints).
+- [ ] Their versions are pinned and documented.
+
+**Malware scanning**
+- [ ] ClamAV is running and reachable wherever the evidence and media pipeline needs it, with signature updates working.
+- [ ] The EICAR tests pass in the production-style environment.
+
+**Evidence processing**
+- [ ] The payment-screenshot policy (`uploads.rules` → `payment_evidence`) is published before any payment evidence is accepted.
+- [ ] The seller QR-image policy (`payment_qr`) is published.
+- [ ] The additional-evidence policy (`additional_evidence`) is published.
+- [ ] OCR and screenshot-integrity processing are available in the deployed media-processor.
+- [ ] With a required policy unpublished, uploads still fail closed (a staging test proves it).
+- [ ] The codec probe (`ffprobe`) is present and the codec tests (MP4 and MKV) pass inside the production-style image.
+- [ ] `defusedxml` is installed in the media image and the SVG validation tests pass there.
+- [ ] The upload policy in production is the V1 allowlist (the validator refuses anything wider).
+
+**Consent and identity (D-065)**
+- [ ] The owner has published the legal documents (TERMS, PRIVACY, BEHAVIOUR_RULES, SELLER_TERMS, LICENCE_TERMS) and the `consent.requirements` policy; until then every capability is off.
+- [ ] The reserved-username policy is published and enforced at sign-up (Q-039).
+- [ ] Phone numbers use the P12 KMS custody (Q-042): the consumer API cannot decrypt them.
+
+**Google Cloud deployment**
+- [ ] The production Docker images actually contain the required binaries and libraries (checked by a build-time test in CI, not assumed).
+- [ ] Staging runs the same production-style images.
+- [ ] The full P4/P6 integration, evidence and media checks, including the compose/e2e media pipeline tests, pass in staging before a production release.
 
 ---
 

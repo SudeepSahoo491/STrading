@@ -70,6 +70,7 @@ from strading.listings.policies import (
     licence_types,
     price_bands,
     price_rules,
+    step_up_rules,
 )
 from strading.listings.views import (
     ControlOut,
@@ -86,6 +87,7 @@ from strading.listings.views import (
     RewardOut,
 )
 from strading.ops.outbox import enqueue_event
+from strading.payments.destinations import listing_routes
 from strading.storage.services import StorageServices
 
 logger = logging.getLogger(__name__)
@@ -373,6 +375,19 @@ class ListingService:
         return rules.value.min_price_paise, effective_max, rules.version, quote
 
     # ---- create -----------------------------------------------------------------------
+    async def _require_step_up_for(
+        self, session: AsyncSession, auth: AuthContext, price_paise: int
+    ) -> None:
+        """PDF §48 large-value listing: a price at or above the versioned threshold (owner,
+        D-064 item 6) needs a fresh step-up on this session. Checked at create, at a price
+        change and again at publish, where the listing goes live."""
+        rules = await step_up_rules(session)
+        if not rules.value.required_for(price_paise):
+            return
+        stepped_up = auth.step_up_at
+        if stepped_up is None or self._auth.clock() - stepped_up > self._auth.step_up_max_age:
+            raise AppError(ErrorCode.STEP_UP_REQUIRED)
+
     async def create_listing(
         self,
         session: AsyncSession,
@@ -408,6 +423,7 @@ class ListingService:
             code, code_version = gate.licence_type_code, gate.licence_type_policy_version
         min_paise, max_paise, price_version, _ = await self._limits(session, auth, gate)
         check_price(price_paise, min_paise=min_paise, max_paise=max_paise)
+        await self._require_step_up_for(session, auth, price_paise)
 
         listing_id = uuid7()
         try:
@@ -504,6 +520,7 @@ class ListingService:
             gate = await self._gate_for(session, auth, listing)
             min_paise, max_paise, price_version, _ = await self._limits(session, auth, gate)
             check_price(changes["price_paise"], min_paise=min_paise, max_paise=max_paise)
+            await self._require_step_up_for(session, auth, changes["price_paise"])
             values.update(price_paise=changes["price_paise"], price_policy_version=price_version)
         if values:
             await session.execute(
@@ -532,6 +549,7 @@ class ListingService:
         await capacity.lock_capacity_scope(session, auth.user_id)
         min_paise, max_paise, price_version, quote = await self._limits(session, auth, gate)
         check_price(listing.price_paise, min_paise=min_paise, max_paise=max_paise)
+        await self._require_step_up_for(session, auth, listing.price_paise)
         await capacity.reserve(
             session,
             user_id=auth.user_id,
@@ -1000,4 +1018,6 @@ class ListingService:
             ),
             version_no=row.version_no,
             published_at=listing.published_at,
+            # The routes a buyer may choose at BUY (§0A; P6, D-062): no destination details.
+            payment_routes=await listing_routes(session, listing.id),
         )

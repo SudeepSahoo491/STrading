@@ -37,7 +37,12 @@ from strading.db.engine import Database
 from strading.products.policies import UPLOAD_RULES_KEY
 from strading.runtime_config import publish_policy_version
 from tests import media_samples as s
-from tests.integration.product_helpers import CONSENT_POLICY, DECLARATION_TEXTS, UPLOAD_RULES
+from tests.integration.product_helpers import (
+    CONSENT_POLICY,
+    DECLARATION_TEXTS,
+    UPLOAD_RULES,
+    file_name_for,
+)
 
 BASE_URL = os.environ.get("STRADING_E2E_BASE_URL")
 FIREBASE_URL = os.environ.get("STRADING_E2E_FIREBASE_URL", "http://127.0.0.1:9099")
@@ -169,6 +174,7 @@ class Client:
             "purpose": "PRODUCT_FILE",
             "product_id": product_id,
             "content_type": content_type,
+            "file_name": file_name_for(content_type),
             "size_bytes": declared or len(data),
         }
         grant = (await self.request("POST", "/v1/uploads", json=body, key=True)).json()["data"]

@@ -195,6 +195,34 @@ async def test_an_expired_ticket_is_rejected(api: AuthApi) -> None:
     assert response.json()["error"]["code"] == "SIGNUP_TICKET_INVALID"
 
 
+async def test_reserved_usernames_are_refused_and_keep_the_ticket(
+    api: AuthApi, db_urls: DbUrls
+) -> None:
+    """Q-039: impersonating names are refused after normalization, with the same answer as a
+    taken name (the list is never revealed), before the sign-up ticket is consumed."""
+    ticket = await api.ticket(BOB)
+    for name in ("admin", "Adm1n", "STrading_Support", "the_moderator", "official_team", "r00t"):
+        refused = await api.register(ticket, name)
+        assert refused.status_code == 409, name
+        error = refused.json()["error"]
+        assert error["code"] == "USERNAME_UNAVAILABLE"
+        assert "admin" not in str(error).lower().replace(name.lower(), "")  # no list echoed
+    assert await _count(db_urls, "users") == 0
+    accepted = await api.register(ticket, "BobTrader")
+    assert accepted.status_code == 201, accepted.text
+
+
+async def test_registration_fails_closed_without_the_reserved_name_policy(
+    api: AuthApi, db_urls: DbUrls
+) -> None:
+    from tests.integration.product_helpers import withdraw_policy  # noqa: PLC0415
+
+    await withdraw_policy(db_urls, "usernames.reserved")
+    response = await api.register(await api.ticket(BOB), "BobTrader")
+    assert response.status_code == 503
+    assert await _count(db_urls, "users") == 0
+
+
 async def test_taken_username_is_case_insensitive_and_keeps_the_ticket(
     api: AuthApi, db_urls: DbUrls
 ) -> None:

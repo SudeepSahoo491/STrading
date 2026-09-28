@@ -43,7 +43,7 @@ Splash → (session valid?) → Home
 - **Username (new users only, D-043):**
   - Shown after the OTP is verified; it cannot be skipped.
   - Hint: "3–30 characters: letters, numbers and _. Must start with a letter. You can't change it later."
-  - Errors: invalid format; "This username is not available" (a case-insensitive match).
+  - Errors: invalid format; "This username is not available" (a case-insensitive match, or a name reserved against staff/system/platform impersonation; the app never shows why, Q-039/D-067).
   - There is no username-change option anywhere in the consumer app.
 - **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. Declining blocks marketplace features (§0A).
 - **Account restricted states:** FROZEN / BLOCKED / SUSPENDED screens with the reason category and a Customer Care entry.
@@ -61,7 +61,7 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
   - **Bought:** product, purchase price, date, licence, resale eligibility badge.
   - **Sold:** product, sale price, date, settlement status (VERIFIED / FROZEN / COMPLETED / REVERSED…).
   - **Listed for Sale:** product, asking price, status (Draft / Awaiting checks / Published / Order locked / Sold / Cancelled / Frozen; the listing states of D-049), remaining listing limit if applicable.
-- Pooled capacity is **never** shown as a balance here (§24).
+- Pooled capacity is **never** shown as a balance here (§24). Home shows the purchase rewards, the ₹5 successful-sale reward (message box and reward history) and referral commission under the TEAM/commission rules, but **never the combined resale-listing capacity**, never as a wallet and never as "cash balance" (owner, D-065 item 1). No Home endpoint returns a capacity total.
 - Message-box events: every app update, buy completed, sale completed, the seller's "+₹5 reward" after successful UTR verification (§24, Q-003).
 - **States:** EMPTY ("No purchases yet — explore BUY"), ERROR with retry.
 
@@ -84,6 +84,7 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 ```
 BUY NOW → confirm sheet (price, reward "pending until verified", licence terms version, accept)
  → POST /orders → [ORDER_LOCKED] countdown (lock_expires_at)
+     (ORDER_LOCKED and PAYMENT_INSTRUCTION_SHOWN are UI labels for the stored AWAITING_BUYER_EVIDENCE state, D-055)
  → Payment instruction screen [PAYMENT_INSTRUCTION_SHOWN]
      Route tabs: Bank | UPI (only routes the backend returned)
      Bank: amount, beneficiary name, account number, IFSC, order ID   — each with Copy
@@ -95,7 +96,9 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
      Payment screenshot (system photo picker; size/type limits)
      Submit → "Payment evidence submitted. Verification pending."
  → Order status screen (always re-fetched): AWAITING_SELLER_EVIDENCE → VERIFYING ("Verifying payment...")
-     → UNDER_REVIEW ("Payment verification pending.") → VERIFIED/COMPLETED → "Open in Owned Things"
+     → details did not match (still VERIFYING, next_action REQUEST_HELP): "The payment details did not
+       match automatically. If you need help, ask for a review." + [Ask for help] (D-068)
+     → UNDER_REVIEW ("Payment verification pending.", only after a help request) → VERIFIED/COMPLETED → "Open in Owned Things"
      → REJECTED ("Payment could not be verified." + Contact support)
      → EXPIRED / CANCELLED / FROZEN (with explanation)
 ```
@@ -113,7 +116,7 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 **Wizard** (each step is validated server-side on submit; client validation is only a convenience):
 1. **Product type/category** (PHOTO…OTHER).
 2. **Product name.**
-3. **Upload file:** progress; the server-side scan result appears later ("Processing / Scanning / Ready / Rejected: reason").
+3. **Upload file:** progress; the server-side scan result appears later ("Processing / Scanning / Ready / Rejected: reason"). V1 accepts only JPG/JPEG, PNG, WebP, SVG, PDF, MP4/MKV (H.264 + AAC) and MP3; SOFTWARE, 3D asset and Other products cannot upload files in V1 (D-067). The app sends the file name; the server checks its extension, the type, the content and the codecs.
 4. **Description / metadata** (tags).
 5. **Ownership / rights declaration:** radio choice:
    - "I created this product and control the necessary rights."
@@ -121,8 +124,8 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 
    Plus the verbatim ORIGINAL declaration text (§6).
 6. **Licence / resale rights:** for LICENSED_RESALE, the original rights holder, source licence ID, licence type, resale permission, transferability, expiry and evidence upload. Plus a warning list of *not sufficient* sources (YouTube, Google Images, Telegram, personal-use licences, pirated content…) (§6).
-7. **Price:** as the user types, a debounced call to `POST /v1/listings/resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. X is the server's effective maximum: the lower of ₹10,000 and the account's available listing limit, for ORIGINAL and RESALE alike (D-049 items 1 and 12). Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76). Below ₹101: "The minimum price is ₹101" (`PRICE_BELOW_MINIMUM`).
-8. **Manual payment destination:** choose from approved destinations (up to 5), or add one (step-up OTP). Status chips: Pending approval / Approved / Unavailable. The screen explains that the buyer sees only the destination chosen for their order. **Built in P6, not P5** (D-049 item 8).
+7. **Price:** as the user types, a debounced call to `POST /v1/listings/resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. X is the server's effective maximum: the lower of ₹10,000 and the account's available listing limit, for ORIGINAL and RESALE alike (D-049 items 1 and 12). This is the **only** screen that shows the complete available capacity: purchase value + purchase reward + confirmed referral commission + the ₹5 successful-sale rewards (owner, D-065 item 1), worded as a listing limit ("Maximum listing value available: ₹X" is also acceptable). The app never computes X. At ₹5,000 or more the server asks for OTP step-up before creating or publishing the listing (`STEP_UP_REQUIRED`, D-064/D-065). Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76). Below ₹101: "The minimum price is ₹101" (`PRICE_BELOW_MINIMUM`).
+8. **Manual payment destination:** choose from saved destinations (up to 5), or add one (step-up OTP). There is no approval step (D-062 item 2, D-064 item 2). Status chips: Active / Unavailable. A destination an open order depends on cannot be deleted (D-064 item 2e). The screen explains that the buyer sees only the destination chosen for their order. **Built in P6, not P5** (D-049 item 8).
 9. **Preview listing:** as buyers will see it.
 10. **Submit for moderation:** "Submitted — you'll be notified when approved" (message box). Needed for a new ORIGINAL product. A RESALE of an already-authorized product skips this step (D-049 item 6).
 11. **Publish:** after approval. It can fail with an explanation if eligibility changed (behaviour restriction, frozen product, fraud hold). While checks that arrive in P8 are pending, the listing shows "Awaiting checks" (`PENDING_CONTROLS`) and buyers cannot see it (D-051 item 3).

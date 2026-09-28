@@ -4,6 +4,7 @@
 #
 #   docker build .                  -> the consumer API (target "runtime", the default)
 #   docker build --target media .   -> the media-processor worker (D-034, P4)
+#   (the API image also runs the P6 order-jobs worker: python -m strading.jobs.worker)
 #
 # The API image contains no media tools: ffmpeg, Chromaprint and Pillow live only in the
 # worker image, which has its own database login and service account (D-047 item 11).
@@ -37,10 +38,11 @@ ENV PATH="/app/.venv/bin:${PATH}"
 
 # ---- media-processor worker (compose profile "media") -----------------------------------
 FROM app-base AS media
-# ffmpeg/ffprobe (video frames), fpcalc (Chromaprint audio fingerprints). prlimit (util-linux)
-# is part of the base system and bounds each parser run (D-047 item 6).
+# ffmpeg/ffprobe (video frames), fpcalc (Chromaprint audio fingerprints), tesseract (payment
+# screenshot OCR, P6 D-060; English data included). prlimit (util-linux) is part of the base
+# system and bounds each parser run (D-047 item 6).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools \
+    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools tesseract-ocr \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/media-work && chown app:app /app/media-work && chmod 700 /app/media-work
 COPY --from=media-builder /app/.venv /app/.venv

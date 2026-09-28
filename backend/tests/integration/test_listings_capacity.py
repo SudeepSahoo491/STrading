@@ -34,6 +34,7 @@ from tests.integration.listing_helpers import (
     ADMIN_ACTOR,
     RUPEE,
     P5Env,
+    SeededProduct,
     enable_pooled,
     issue_lot,
     later,
@@ -42,6 +43,7 @@ from tests.integration.listing_helpers import (
     pass_p8_controls,
     seed_licence,
     seed_product,
+    stub_order,
     user_id,
 )
 
@@ -83,12 +85,26 @@ async def sell(env: P5Env, listing: str, buyer_id: uuid.UUID) -> list[capacity.A
             expires_at=later(),
             actor=ADMIN_ACTOR,
         )
+    row = (
+        await execute(
+            env.db_urls.migrator,
+            "SELECT seller_user_id, product_id, product_version_id FROM core.listings "
+            "WHERE id = :l",
+            {"l": listing_id},
+        )
+    )[0]
+    sale_order = await stub_order(
+        env.db_urls,
+        buyer=buyer_id,
+        seller=row[0],
+        product=SeededProduct(row[1], "", row[2], ""),
+    )
     async with database(env.db_urls.admin) as admin, admin.transaction() as session:
         return await lifecycle.complete_sale(
             session,
             listing_id=listing_id,
             hold_token=grant.hold_token,
-            sale_order_id=uuid.uuid4(),
+            sale_order_id=sale_order,
             actor=ADMIN_ACTOR,
         )
 

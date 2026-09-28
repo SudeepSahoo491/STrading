@@ -30,6 +30,7 @@ from strading.db.engine import Database
 from strading.listings import lifecycle
 from strading.listings.capacity import CompletedPurchase, issue_lot_for_completed_purchase
 from strading.listings.controls import P8_CONTROLS
+from strading.listings.policies import STEP_UP_KEY
 from strading.runtime_config import (
     CAPACITY_MODEL_KEY,
     POOLED_CAPACITY_FLAG,
@@ -39,7 +40,12 @@ from strading.runtime_config import (
 from tests.integration.auth_helpers import Account, AuthApi, api_client, bearer, build_app
 from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import database, execute
-from tests.integration.product_helpers import CONSENT_POLICY, idem, publish_test_policies
+from tests.integration.product_helpers import (
+    CONSENT_POLICY,
+    idem,
+    publish,
+    publish_test_policies,
+)
 
 ADMIN_ACTOR = Actor("ADMIN", "ADM-TEST")
 MODERATOR = StaffPrincipal("ADM-MOD000000001", frozenset({"MODERATOR"}))
@@ -177,6 +183,49 @@ async def seed_product(
     return SeededProduct(product_id, public_id, version_id, version_public_id)
 
 
+async def stub_order(
+    db_urls: DbUrls,
+    *,
+    buyer: uuid.UUID,
+    seller: uuid.UUID,
+    product: SeededProduct,
+    status: str = "COMPLETED",
+    amount_paise: int = 10_100,
+) -> uuid.UUID:
+    """A bare order row for P5 fixtures that need a real ``core.orders`` reference (the foreign
+    keys added by migration 0008). Test fixture only: written as the table owner with triggers
+    and foreign-key checks off (``session_replication_role = replica``), never a P6 path."""
+    order_id = uuid7()
+    async with database(db_urls.migrator) as db, db.transaction() as session:
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
+        await session.execute(
+            text(
+                "INSERT INTO core.orders (id, public_id, buyer_user_id, seller_user_id, "
+                "listing_id, product_id, product_version_id, listing_type, amount_paise, "
+                "payment_route, status, hold_token, licence_type_code, "
+                "licence_type_policy_version, reward_config_snapshot, reward_policy_version, "
+                "purchase_reward_paise, seller_bonus_paise, order_policy_version, "
+                "consent_policy_version, fee_policy_version, lock_expires_at) VALUES (:id, "
+                ":pid, :buyer, :seller, :listing, :product, :version, 'ORIGINAL', :amount, "
+                "'UPI', :status, gen_random_uuid(), 'PERSONAL_RESALE', 1, '{}'::jsonb, 1, 0, "
+                "0, 1, 1, 1, "
+                "now() + interval '1 hour')"
+            ),
+            {
+                "id": order_id,
+                "pid": new_public_id("ORD"),
+                "buyer": buyer,
+                "seller": seller,
+                "listing": uuid7(),
+                "product": product.product_id,
+                "version": product.version_id,
+                "amount": amount_paise,
+                "status": status,
+            },
+        )
+    return order_id
+
+
 @dataclass(frozen=True)
 class SeededLicence:
     licence_id: uuid.UUID
@@ -195,7 +244,8 @@ async def seed_licence(
 ) -> SeededLicence:
     """A platform licence as P6 finalization would issue it (test fixture only)."""
     resale = code == "PERSONAL_RESALE"
-    licence_id, order_id, public_id = uuid7(), uuid7(), new_public_id("LIC")
+    licence_id, public_id = uuid7(), new_public_id("LIC")
+    order_id = await stub_order(db_urls, buyer=grantee, seller=grantor, product=product)
     await execute(
         db_urls.migrator,
         "INSERT INTO core.licenses (id, public_id, product_id, product_version_id, "
@@ -244,6 +294,15 @@ async def issue_lot(
             ),
             actor=ADMIN_ACTOR,
         )
+
+
+# General tests stay below the large-value step-up (owner, D-064 item 6); the seeded
+# Rs 5,000 threshold is restored and covered by test_listing_step_up.py.
+GENERAL_TEST_STEP_UP_THRESHOLD = 1_000_001
+
+
+async def raise_step_up_threshold(db_urls: DbUrls) -> None:
+    await publish(db_urls, STEP_UP_KEY, {"threshold_paise": GENERAL_TEST_STEP_UP_THRESHOLD})
 
 
 async def enable_pooled(db_urls: DbUrls) -> None:
@@ -364,6 +423,7 @@ class P5Env:
 @asynccontextmanager
 async def p5_env(db_urls: DbUrls, *, consent: bool = True) -> AsyncIterator[P5Env]:
     await publish_test_policies(db_urls, consent=consent, uploads=False)
+    await raise_step_up_threshold(db_urls)
     async with database(db_urls.app, pool_size=20) as db:
         app = build_app(db)
         async with api_client(app) as auth:

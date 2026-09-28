@@ -3,10 +3,12 @@
 Order (a rejection at any step is final; an error is retried):
 
 1. executables, installers and scripts are refused (``EXECUTABLE_CONTENT``);
-2. the type is detected from content; it must equal the declared type (``TYPE_MISMATCH``)
+2. the type is detected from content; it must equal the declared type, and the file-name
+   extension recorded at the upload grant must belong to it (``TYPE_MISMATCH``, D-067)
    and be allowed for this purpose and product type by the upload's policy version
    (``TYPE_NOT_ALLOWED``), within its size limit (``SIZE_EXCEEDED``);
-3. the structure must be exactly that format (``POLYGLOT``, ``CORRUPT``);
+3. the structure must be exactly that format (``POLYGLOT``, ``CORRUPT``); a video's stream
+   codecs must match the policy's codec rule (``TYPE_NOT_ALLOWED``, D-065);
 4. ZIP containers pass the archive checks (``ARCHIVE_UNSAFE``);
 5. SHA-256;
 6. ClamAV (``MALWARE_DETECTED``). **Nothing is clean without a completed clean scan;**
@@ -22,6 +24,7 @@ from pathlib import Path
 
 from strading.media.archives import inspect_archive
 from strading.media.clamav import MalwareScanner
+from strading.media.codecs import check_codecs
 from strading.media.errors import Rejection
 from strading.media.fingerprints import (
     Fingerprint,
@@ -38,9 +41,9 @@ from strading.media.formats import (
     validate_structure,
 )
 from strading.media.previews import IMAGE_PREVIEW_TYPES, VIDEO_PREVIEW_TYPES, make_preview
-from strading.media.registry import FORMATS, GENERIC_ARCHIVE
+from strading.media.registry import FORMATS, GENERIC_ARCHIVE, extension_matches
 from strading.media.tools import ToolRunner
-from strading.products.policies import ArchiveRules
+from strading.products.policies import ArchiveRules, CodecRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +63,8 @@ class FileContext:
     declared_type: str
     allowed: Mapping[str, int]
     archives: ArchiveRules | None
+    codecs: Mapping[str, CodecRule] = field(default_factory=dict)
+    declared_extension: str | None = None
 
 
 async def analyze(  # noqa: PLR0912 - the ordered checklist above
@@ -78,11 +83,15 @@ async def analyze(  # noqa: PLR0912 - the ordered checklist above
         raise Rejection("TYPE_NOT_ALLOWED", "unrecognized file type")
     if mime != context.declared_type:
         raise Rejection("TYPE_MISMATCH", f"declared {context.declared_type}, detected {mime}")
+    if not extension_matches(mime, context.declared_extension):
+        raise Rejection("TYPE_MISMATCH", f"extension {context.declared_extension!r} is not {mime}")
     if mime not in context.allowed:
         raise Rejection("TYPE_NOT_ALLOWED", f"{mime} not allowed here")
     if size > context.allowed[mime]:
         raise Rejection("SIZE_EXCEEDED", "above the policy limit")
     validate_structure(path, mime, max_pixels=max_pixels)
+    if FORMATS[mime].kind == "video":
+        await check_codecs(path, mime, context.codecs.get(mime), tools)
     if FORMATS[mime].zip_container:
         if context.archives is None:
             raise Rejection("ARCHIVE_UNSAFE", "no archive limits in the policy")

@@ -65,6 +65,43 @@ def epub_with_eicar() -> bytes:
     return epub_bytes({"OEBPS/notes.txt": EICAR})
 
 
+def pdf_with_eicar() -> bytes:
+    """A PDF (a V1 format, D-067) whose embedded-file stream is the EICAR test file: malware
+    hidden inside an allowed format. The structure checks pass, so only the malware scanner
+    (which extracts PDF streams; EICAR must start its own extracted stream) can stop it."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        b"<< /Names [(notes.txt) 5 0 R] >>",
+        b"<< /Type /Filespec /F (notes.txt) /EF << /F 6 0 R >> >>",
+        b"<< /Type /EmbeddedFile /Length "
+        + str(len(EICAR)).encode()
+        + b" >>\nstream\n"
+        + EICAR
+        + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n".encode()
+    out += b"%%EOF\n"
+    return bytes(out)
+
+
+SVG_CLEAN = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+    b'<rect width="10" height="10" fill="#123456"/></svg>'
+)
+SVG_SCRIPT = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+
+
 def eicar_blocked_by_host(directory: Path, payload: bytes = EICAR) -> bool:
     """True where the host's antivirus refuses to write ``payload`` (e.g. Microsoft Defender).
 

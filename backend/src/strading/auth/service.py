@@ -57,6 +57,7 @@ from strading.auth.tokens import (
     hash_secret,
     new_secret,
 )
+from strading.auth.usernames import check_username_allowed
 from strading.core.envelope import ErrorDetail
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
@@ -316,6 +317,8 @@ class AuthService:
         now = self._s.clock()
         try:
             async with self._db.transaction() as session:
+                # Q-039: before the ticket is consumed, so a refused name can be changed.
+                await check_username_allowed(session, username)
                 ticket = (
                     await session.execute(
                         update(AuthChallenge)

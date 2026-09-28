@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -189,6 +189,47 @@ async def release_hold(
         resource_type="listing",
         resource_id=row.public_id,
         after={"status": "PUBLISHED", "reason": reason},
+    )
+
+
+# A literal (no SQL is built from values): the pinned hold's far-future expiry.
+_PINNED_EXPIRY = text("interval '100 years'")
+
+
+async def pin_hold(
+    session: AsyncSession, *, listing_id: uuid.UUID, hold_token: uuid.UUID, actor: Actor
+) -> None:
+    """Stop a hold from lapsing (P6, owner decision D-055 item d): once the buyer's payment
+    evidence is accepted, the buyer may have paid, so the listing stays held until the order
+    ends (sale, rejection or staff cancellation) and is never offered to another buyer.
+
+    The hold keeps an expiry (the table requires one while ``LOCKED``), set far in the future;
+    releasing or completing still needs the token."""
+    row = (
+        await session.execute(
+            update(Listing)
+            .where(
+                Listing.id == listing_id,
+                Listing.status == "LOCKED",
+                Listing.hold_token == hold_token,
+            )
+            .values(
+                hold_expires_at=func.now() + _PINNED_EXPIRY,
+                updated_at=func.now(),
+            )
+            .returning(Listing.public_id)
+            .execution_options(synchronize_session=False)
+        )
+    ).one_or_none()
+    if row is None:
+        raise AppError(ErrorCode.CONFLICT_STATE)
+    await record_audit(
+        session,
+        actor=actor,
+        action="listing.hold_pinned",
+        resource_type="listing",
+        resource_id=row.public_id,
+        after={"status": "LOCKED", "reason": "BUYER_EVIDENCE_ACCEPTED"},
     )
 
 

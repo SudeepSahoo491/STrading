@@ -198,23 +198,34 @@ def _rsa_verifier() -> tuple[FirebaseTokenVerifier, rsa.RSAPrivateKey]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return (
         FirebaseTokenVerifier(
-            project_id=PROJECT, key_resolver=lambda _: key.public_key(), clock=lambda: NOW
+            project_id=PROJECT, key_resolver=lambda _: key.public_key(), clock=_now
         ),
         key,
     )
 
 
+def _now() -> datetime:
+    # The real clock, read at use: PyJWT checks ``exp`` against it, so a time frozen at import
+    # would make these tests fail when a slow suite reaches them more than an hour later.
+    return datetime.now(UTC).replace(microsecond=0)
+
+
 def _google_style_token(key: rsa.RSAPrivateKey, **overrides: Any) -> str:
+    now = int(_now().timestamp())
     claims: dict[str, Any] = {
         "iss": f"https://securetoken.google.com/{PROJECT}",
         "aud": PROJECT,
         "sub": "firebase-uid",
-        "iat": int(NOW.timestamp()) - 10,
-        "exp": int(NOW.timestamp()) + 3600,
-        "auth_time": int(NOW.timestamp()) - 10,
+        "iat": now - 10,
+        "exp": now + 3600,
+        "auth_time": now - 10,
         "phone_number": "+919876543210",
         "firebase": {"sign_in_provider": "phone"},
     }
+    # Integer overrides of the time claims are offsets from now (so they stay relative).
+    for claim in ("iat", "exp", "auth_time"):
+        if isinstance(overrides.get(claim), int):
+            overrides[claim] = now + overrides[claim]
     claims.update(overrides)
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test"})
 
@@ -230,9 +241,9 @@ async def test_production_verifier_accepts_google_signed_phone_tokens() -> None:
     [
         {"aud": "other-project"},
         {"iss": "https://securetoken.google.com/other-project"},
-        {"exp": int(NOW.timestamp()) - 1},
-        {"iat": int(NOW.timestamp()) + 3600},
-        {"auth_time": int(NOW.timestamp()) + 3600},
+        {"exp": -120},  # expired beyond the clock-skew leeway
+        {"iat": 3600},
+        {"auth_time": 3600},
         {"firebase": {"sign_in_provider": "anonymous"}},
         {"sub": ""},
         {"phone_number": ""},

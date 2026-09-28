@@ -18,6 +18,7 @@ from strading.core.masking import mask_text
 from strading.media.clamav import ClamdScanner, ScanResult
 from strading.media.errors import Rejection, TransientError
 from strading.media.pipeline import Analysis, FileContext, analyze
+from strading.media.registry import V1_EXTENSIONS
 from strading.media.settings import MediaSettings
 from strading.media.tools import ToolRunner
 from strading.products.policies import ArchiveRules
@@ -134,13 +135,17 @@ def ctx(
     *,
     product_type: str = "PHOTO",
     purpose: str = "PRODUCT_FILE",
+    extension: str | None = None,
 ) -> FileContext:
+    """``extension`` defaults to the declared type's usual one (D-067)."""
+    default = sorted(V1_EXTENSIONS.get(declared, {".bin"}))[0]
     return FileContext(
         purpose=purpose,
         product_type=product_type,
         declared_type=declared,
         allowed=allowed,
         archives=ARCHIVES,
+        declared_extension=default if extension is None else extension,
     )
 
 
@@ -226,23 +231,26 @@ async def test_eicar_reaches_the_scanner_and_is_malware(tmp_path: Path) -> None:
     assert caught.value.code == "MALWARE_DETECTED"
 
 
-async def test_archives_pass_or_fail_the_archive_checks(tmp_path: Path) -> None:
-    archive = s.zip_bytes({"a.png": s.image_bytes(), "b.png": s.image_bytes(seed=2)})
-    context = ctx("application/zip", {"application/zip": 10**7}, product_type="TEMPLATE")
-    result = await _analyze(tmp_path, archive, context)
-    assert result.mime == "application/zip"
-    with pytest.raises(Rejection) as caught:
-        await _analyze(tmp_path, s.zip_bomb(), context)
-    assert caught.value.code == "ARCHIVE_UNSAFE"
-
-
-async def test_a_zip_without_archive_limits_is_refused(tmp_path: Path) -> None:
-    context = FileContext(
-        "PRODUCT_FILE", "TEMPLATE", "application/zip", {"application/zip": 10**7}, None
+async def test_a_zip_never_reaches_the_archive_checks_in_v1(tmp_path: Path) -> None:
+    """D-067: no archive is a V1 format, so even a hand-made context that allows ZIP refuses it
+    on the extension check, before any extraction (archives.py stays unit-tested directly)."""
+    context = ctx(
+        "application/zip", {"application/zip": 10**7}, product_type="TEMPLATE", extension=".zip"
     )
+    for data in (s.zip_bytes({"a.png": s.image_bytes()}), s.zip_bomb()):
+        with pytest.raises(Rejection) as caught:
+            await _analyze(tmp_path, data, context)
+        assert caught.value.code == "TYPE_MISMATCH"
+
+
+@pytest.mark.parametrize("extension", [".jpg", ".exe", ""])
+async def test_the_extension_must_belong_to_the_detected_type(
+    tmp_path: Path, extension: str
+) -> None:
+    context = ctx("image/png", {"image/png": 10**6}, extension=extension)
     with pytest.raises(Rejection) as caught:
-        await _analyze(tmp_path, s.zip_bytes({"a.png": s.image_bytes()}), context)
-    assert caught.value.code == "ARCHIVE_UNSAFE"
+        await _analyze(tmp_path, s.image_bytes(), context)
+    assert caught.value.code == "TYPE_MISMATCH"
 
 
 # ------------------------------------------------------------------ signing, settings

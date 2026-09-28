@@ -42,12 +42,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       STRADING_REQUIRE_INTEGRATION: "1"
-      # P4: video keyframe and Chromaprint tests must run here, never skip (D-047 item 21).
+      # P4: video keyframe and Chromaprint tests must run here, never skip (D-047 item 21);
+      # P6: the OCR tests too (D-060).
       STRADING_REQUIRE_MEDIA_TOOLS: "1"
     steps:
       - uses: actions/checkout@v7
-      - name: Media tools for fingerprint tests (ffmpeg, fpcalc)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools
+      - name: Media tools for fingerprint and OCR tests (ffmpeg, fpcalc, tesseract)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools tesseract-ocr
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: ${{ env.UV_VERSION }}

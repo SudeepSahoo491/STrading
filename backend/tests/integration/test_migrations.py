@@ -72,6 +72,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0005_identity_and_sessions",
         "0006_products_and_rights",
         "0007_listings_and_capacity",
+        "0008_orders_payments",
     ]
     for revision in revisions:
         command.upgrade(config, revision)
@@ -142,5 +143,6 @@ async def test_seed_audit_rows_form_a_valid_chain(db_urls: DbUrls) -> None:
 
     assert result.ok
     # Two feature flags and the capacity model (0004), the declaration policy V1 (0006), the
-    # listing price rules, discovery price bands and licence types V1 (0007).
-    assert result.rows_checked == 7
+    # listing price rules, discovery price bands and licence types V1 (0007), and the nine P6
+    # policies (0008).
+    assert result.rows_checked == 20

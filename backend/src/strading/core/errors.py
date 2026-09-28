@@ -6,7 +6,7 @@ text and stack traces are never sent to the client; unexpected errors are logged
 server-side (masked) under the request_id and answered with ``INTERNAL_ERROR``.
 
 Generic codes arrived in P1; identity and session codes in P3; upload codes in P4; listing codes
-in P5. Feature codes (``PAYMENT_PENDING``...) arrive with their phase.
+in P5; order, payment and evidence codes in P6.
 """
 
 from __future__ import annotations
@@ -57,6 +57,12 @@ class ErrorCode(StrEnum):
     PRICE_LIMIT_EXCEEDED = "PRICE_LIMIT_EXCEEDED"
     PRICE_BELOW_MINIMUM = "PRICE_BELOW_MINIMUM"
     LISTING_UNAVAILABLE = "LISTING_UNAVAILABLE"
+    # P6: orders, manual payment and evidence (§14–§18; D-055 to D-062).
+    PAYMENT_ROUTE_UNAVAILABLE = "PAYMENT_ROUTE_UNAVAILABLE"
+    CANCEL_LIMIT_REACHED = "CANCEL_LIMIT_REACHED"
+    EVIDENCE_WINDOW_CLOSED = "EVIDENCE_WINDOW_CLOSED"
+    DESTINATION_LIMIT_REACHED = "DESTINATION_LIMIT_REACHED"
+    DESTINATION_IN_USE = "DESTINATION_IN_USE"
 
 
 # HTTP status and the fixed public message for each code.
@@ -94,6 +100,26 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.PRICE_LIMIT_EXCEEDED: (422, "The price is above the maximum you can set."),
     ErrorCode.PRICE_BELOW_MINIMUM: (422, "The price is below the minimum listing price."),
     ErrorCode.LISTING_UNAVAILABLE: (409, "This listing is no longer available."),
+    ErrorCode.PAYMENT_ROUTE_UNAVAILABLE: (
+        409,
+        "This payment method is not available for this listing right now.",
+    ),
+    ErrorCode.CANCEL_LIMIT_REACHED: (
+        429,
+        "You cannot cancel more orders right now. Please try again later.",
+    ),
+    ErrorCode.EVIDENCE_WINDOW_CLOSED: (
+        409,
+        "The time to submit payment evidence for this order has ended.",
+    ),
+    ErrorCode.DESTINATION_LIMIT_REACHED: (
+        409,
+        "You can keep at most 5 payment destinations. Remove one first.",
+    ),
+    ErrorCode.DESTINATION_IN_USE: (
+        409,
+        "An open order uses this payment destination. Try again when that order has ended.",
+    ),
 }
 
 # Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.

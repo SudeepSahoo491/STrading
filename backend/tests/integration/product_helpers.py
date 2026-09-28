@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx2
 from fastapi import FastAPI
+from sqlalchemy import text
 
 from strading.audit.writer import Actor
 from strading.auth.capabilities import CONSENT_POLICY_KEY
@@ -46,27 +47,40 @@ CONSENT_POLICY: dict[str, Any] = {
     },
 }
 MB = 1024 * 1024
+# D-067: V1 formats only (no archives); SOFTWARE, 3D_ASSET and OTHER allow nothing.
 UPLOAD_RULES: dict[str, Any] = {
     "product_files": {
         "PHOTO": {"image/png": 5 * MB, "image/jpeg": 5 * MB},
-        "GRAPHIC": {"image/png": 5 * MB},
+        "GRAPHIC": {"image/png": 5 * MB, "image/svg+xml": 5 * MB},
         "PDF": {"application/pdf": 5 * MB},
-        "EBOOK": {"application/epub+zip": 5 * MB},
-        "TEMPLATE": {"application/zip": 60 * MB},
-        "SOFTWARE": {"application/zip": 60 * MB},
-        "VIDEO": {"video/mp4": 20 * MB},
-        "MUSIC": {"audio/wav": 20 * MB},
+        "EBOOK": {"application/pdf": 5 * MB},
+        "VIDEO": {"video/mp4": 20 * MB, "video/x-matroska": 20 * MB},
+        "MUSIC": {"audio/mpeg": 20 * MB},
     },
     "rights_evidence": {"application/pdf": 5 * MB, "image/png": 5 * MB},
-    "archives": {
-        "allowed_for": ["TEMPLATE", "SOFTWARE"],
-        "max_depth": 2,
-        "max_entries": 100,
-        "max_total_uncompressed_bytes": 100 * MB,
-        "max_compression_ratio": 100,
-        "allowed_inner_formats": ["image/png", "application/pdf"],
+    # D-065, D-067: every allowed video format needs a codec rule (probed, never trusted).
+    "codecs": {
+        "video/mp4": {"video": ["h264"], "audio": ["aac"]},
+        "video/x-matroska": {"video": ["h264"], "audio": ["aac"]},
     },
 }
+_FILE_NAMES = {
+    "image/png": "upload.png",
+    "image/jpeg": "upload.jpg",
+    "image/webp": "upload.webp",
+    "image/svg+xml": "upload.svg",
+    "application/pdf": "upload.pdf",
+    "video/mp4": "upload.mp4",
+    "video/x-matroska": "upload.mkv",
+    "audio/mpeg": "upload.mp3",
+}
+
+
+def file_name_for(content_type: str) -> str:
+    """A file name whose extension matches ``content_type`` (D-067); ``upload.bin`` otherwise."""
+    return _FILE_NAMES.get(content_type, "upload.bin")
+
+
 DECLARATION_TEXTS = {
     "ORIGINAL_CREATION": (
         "I confirm that I created this content myself and own or control the rights "
@@ -76,6 +90,16 @@ DECLARATION_TEXTS = {
         "I acquired a licence that explicitly permits resale/redistribution/transfer."
     ),
 }
+
+
+async def withdraw_policy(db_urls: DbUrls, key: str) -> None:
+    """Remove every version of a policy (test only: triggers off, as the table owner),
+    to prove a missing policy fails closed now that migrations seed some (D-065)."""
+    async with database(db_urls.migrator) as db, db.transaction() as session:
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
+        await session.execute(
+            text("DELETE FROM core.policy_versions WHERE policy_key = :k"), {"k": key}
+        )
 
 
 async def publish(db_urls: DbUrls, key: str, params: dict[str, Any]) -> None:
@@ -170,11 +194,13 @@ class ProductsApi:
         content_type: str,
         size: int,
         purpose: str = "PRODUCT_FILE",
+        file_name: str | None = None,
     ) -> httpx2.Response:
         body = {
             "purpose": purpose,
             "product_id": product_id,
             "content_type": content_type,
+            "file_name": file_name or file_name_for(content_type),
             "size_bytes": size,
         }
         return await self._call(

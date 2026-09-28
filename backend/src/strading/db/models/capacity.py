@@ -59,7 +59,9 @@ class CapacityLot(Base):
     public_id: Mapped[str] = mapped_column(String(16), unique=True)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
     # The purchase order (the foreign key to core.orders is added in P6).
-    source_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True)
+    source_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id"), unique=True
+    )
     source_license_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.licenses.id"), unique=True
     )
@@ -119,7 +121,9 @@ class CapacityReservationClosure(Base):
     )
     kind: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str] = mapped_column(String(64))
-    sale_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    sale_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -136,7 +140,9 @@ class CapacityConsumption(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
-    sale_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sale_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.orders.id")
+    )
     listing_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.listings.id")
     )

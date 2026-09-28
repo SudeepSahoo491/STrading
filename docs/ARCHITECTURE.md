@@ -21,7 +21,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
                         ┌──────────────────────────────┐
   Buyer / Seller ─────▶ │  Android app (Flutter)        │  untrusted client
                         └──────────────┬───────────────┘
-                                       │ HTTPS (TLS, pinned) + Play Integrity + rotating tokens (device binding: D-004)
+                                       │ HTTPS (TLS, pinned) + Play Integrity + rotating tokens (no device binding in V1, D-065)
   Staff (admins) ─────▶ ┌──────────────▼───────────────┐
   (PC / phone browser)  │ External HTTPS Load Balancer  │  Cloud Armor (WAF, rate rules)
                         │  + Identity-Aware Proxy (admin│
@@ -103,7 +103,8 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 | Worker | Trigger | Responsibility | Access (least privilege §70) |
 |---|---|---|---|
 | `dispatcher` | outbox polling / DB notify | publish `outbox_events` to Pub/Sub | read/update `ops.outbox_events`; publish |
-| `media-processor` | until P12: polls the outbox and claims `upload.received` idempotently (D-048); from P12: Pub/Sub `upload.received` | magic-byte type checks against the `uploads.rules` policy, size checks, SHA-256, ClamAV scan, fingerprints, previews, copy to the approved bucket (D-034, D-047) | its own DB role and identity; read quarantine; write processed buckets; write processing results only |
+| `media-processor` | until P12: polls the outbox and claims `upload.received` idempotently (D-048); from P12: Pub/Sub `upload.received` | magic-byte type checks against the `uploads.rules` policy, size checks, SHA-256, ClamAV scan, fingerprints, previews, copy to the approved bucket (D-034, D-047). From P6, for payment evidence: perceptual hash, Tesseract OCR and the screenshot integrity analysis (D-060, D-063) | its own DB role and identity; read quarantine; write processed buckets; write processing results only |
+| `order-jobs` (P6) | until P12: a local polling loop (`python -m strading.jobs.worker`, compose service `order-jobs`); from P12: Cloud Tasks + Scheduler (D-014) | order expiry after 29 minutes, evidence acceptance, seller-evidence timer steps, automatic verification (once per order) and finalization, and opening review for help requests (D-055, D-056, D-060, D-068) | the admin DB role; each unit of work is its own transaction with the order row locked (`SKIP LOCKED` batches) |
 | `notifier` | Pub/Sub `notification.*` | write the inbox row (if not already written) and send FCM push per channel policy (D-026) | notifications tables + FCM |
 | `timers` | Cloud Tasks (per order) + Scheduler sweeper | seller evidence 12 h / 48 h / +24 h rules, lock expiry, commission confirmation delay | orders, behaviour, settlement tables |
 | `fraud-scorer` | Pub/Sub order/listing/referral events | compute risk signals and cases (§40–§43, §75) | fraud tables, read-only views of orders/referrals |
@@ -178,39 +179,51 @@ State machine and reservation rules: DATABASE_MODEL §5. There is no payment-des
 
 ### 4.3 Purchase with manual payment (§14–§18, §56, §63)
 ```
-POST /v1/orders (Idempotency-Key)
-  txn: lock listing (the P5 one-copy lock PUBLISHED → LOCKED, exactly one buyer wins,
-       plus the partial unique index), check buyer eligibility, self-trade signals,
-       snapshot reward config + policy versions, choose & freeze one approved seller
-       payment destination → manual_payment_instructions (amount + order_id), status ORDER_LOCKED
-       → AWAITING_EVIDENCE, schedule lock-expiry task, outbox(order.created)
-GET /v1/orders/{id}  → exact instruction (bank or UPI/QR), copy-friendly
+POST /v1/orders {listing_id, payment_route} (Idempotency-Key)            — as built in P6 (D-063)
+  txn: BillingRouter → MANUAL_EXTERNAL (fails closed if the provider flag is on),
+       P5 hold_listing (PUBLISHED → LOCKED for 29 minutes, exactly one buyer wins),
+       first healthy destination of the chosen route among the listing's offered ones
+       → manual_payment_instructions (ciphertext snapshot, amount, order_id),
+       reward snapshot, provisional settlement PENDING_BUYER_EVIDENCE (D-061),
+       status AWAITING_BUYER_EVIDENCE, outbox(order.created)
+GET /v1/orders/{id}  → exact instruction for the buyer while it awaits payment (masked otherwise)
 Buyer pays externally
-POST /v1/orders/{id}/buyer-payment-evidence  (UTR + screenshot file id; Idempotency-Key)
-POST /v1/orders/{id}/seller-payment-evidence (UTR + screenshot/confirmation)
-  → evidence pipeline: authz, scan, hash, bind to order+user, version, audit
-  → both present → VERIFYING → TransactionVerificationService.verify_transaction
-      V1 ManualReviewAdapter → UNDER_REVIEW (risk signals prioritize queue)
-(A provisional settlement record exists from order creation in PENDING_* state, D-036. The 12 h timer can freeze it.)
-Authorized reviewer approves in admin-api (step-up). Roles are FINANCE/ADMIN; whether SUPPORT_AGENT may also verify is Q-038.
-A future authorized reconciliation adapter may also produce VERIFIED →
-  FINALIZATION TXN (§56): lock order, re-check states, mark VERIFIED→COMPLETED,
-  evidence record, licence (or transfer), owned_item, reward entry,
-  capacity lot (only under the eligibility contract, D-049 item 13), listing LOCKED → SOLD,
-  seller capacity consumption (reservation CONSUMED), referral commission (PENDING), seller entitlement,
-  behaviour +0.1 events (per Q-007), audit, outbox(order.completed, licence.issued, ...)
-Workers: notifications (inbox + push per D-026), certificate generation
+POST /v1/orders/{id}/evidence-uploads → signed PUT → media-processor: scan, SHA-256, pHash, OCR, integrity
+POST /v1/orders/{id}/buyer-payment-evidence {utr, amount_paise, payment_route, upload_id}
+  → order-jobs accepts it when the file is clean and still inside the 29 minutes
+  → AWAITING_SELLER_EVIDENCE, seller clock starts, P5 pin_hold (no expiry from here, D-055)
+POST /v1/orders/{id}/seller-payment-evidence (same shape; refused before the buyer's is accepted)
+  → accepted → VERIFYING → TransactionVerificationService.verify_order (order-jobs):
+      facts (typed fields, OCR, integrity, reuse, fraud signals, account states)
+      → PaymentMatchService (pure): MATCHED | MISMATCHED | INCONCLUSIVE (D-060)
+      MATCHED → FINALIZATION; anything else → recorded and HELD in VERIFYING: no case, no money or
+      capacity change (D-068). A party's help request (POST …/verification/request) is recorded;
+      the order-jobs worker then opens the case → UNDER_REVIEW. Staff may also open it on request.
+Staff (D-064 item 4): the case starts in the SUPER_ADMIN queue; SUPER_ADMIN decides or assigns it
+  to FINANCE or an authorized ADMIN, who then approve with the amount received, or reject;
+  SUPPORT_AGENT only requests evidence. Service-layer in P6; queue, assignment and endpoints in P10.
+FINALIZATION TXN (§56, savepoint): lock order, re-check everything, VERIFIED history → COMPLETED,
+  verification record, payment (UTR unique), settlement VERIFIED → COMPLETED,
+  licence (or transfer), owned_item, P5 complete_sale (capacity consumed, listing SOLD),
+  purchase reward + seller SELLER_EVIDENCE_REWARD and the same ₹5 as the seller's capacity
+  credit (D-065), capacity lot (only under the eligibility
+  contract, D-049 item 13), audit, outbox events. An overpayment approved by staff is
+  recorded, never deducted automatically (D-066).
+  A re-check failure rolls back the savepoint and sends the order to UNDER_REVIEW.
+  Referral commission joins this transaction in P7; behaviour recovery points in P8.
 ```
-If verification is rejected: status REJECTED. No entitlements are created. Fraud/behaviour events and a false-UTR incident are recorded where the case requires (§18).
+If staff reject: status REJECTED, the listing is released and the settlement ends `REJECTED`. No entitlements are created. False-UTR incidents and penalties are P8 (§18, D-062 item 6).
 
 ### 4.4 Seller evidence timers (§17, §21A, D-014)
 ```
-When the clock starts (Q-005) → Cloud Tasks at +12h, +48h, +72h, +96h ...
-Task: load order FOR UPDATE; if seller evidence still missing & order unresolved:
-  +12h: freeze settlement, behaviour −2 (rule SELLER_EVIDENCE_12H), inbox message
-  +48h: −2 (SELLER_EVIDENCE_48H); then each +24h: −2 (SELLER_EVIDENCE_24H_n)
-  UNIQUE(order_id, rule_code, step_no) ⇒ idempotent; points ≤ 4 ⇒ ADMIN_INTERVENTION case
-Sweeper (Cloud Scheduler) repairs missed tasks.
+Clock starts when the buyer's evidence is accepted (AWAITING_SELLER_EVIDENCE, D-056)
+  → P6: the order-jobs sweep finds due steps; P12: Cloud Tasks at +12h, +48h, +72h … plus a sweeper
+Step: lock the order; if the seller's evidence is still not accepted and the order is unresolved:
+  +12h: freeze settlement, behaviour −2 (rule SELLER_EVIDENCE_12H), outbox message
+  +48h: −2 (SELLER_EVIDENCE_48H); then each +24h: −2 (SELLER_EVIDENCE_24H_STEP, step n)
+  UNIQUE(order_id, rule_code, step_no) ⇒ idempotent; floor 4 (D-062 item 5);
+  reaching 4 ⇒ one ADMIN_INTERVENTION case (red flag)
+  Evidence submitted before a step was due and later accepted cancels that step.
 ```
 
 ### 4.5 Owned Things access (§30, §45, D-019)
@@ -233,10 +246,10 @@ The rights and resale check (§6, 7 conditions) → capacity reservation → lis
 
 | Interface | Current implementation | Future adapters | Guard |
 |---|---|---|---|
-| `TransactionVerificationService` | `ManualReviewAdapter` (D-017) | authorized bank/PSP reconciliation API, merchant statement interface, internal settlement source | config per environment; never scraping (§16) |
-| `PaymentProvider` | **none** (not wired) | regulated gateway | `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER = FALSE`; one order uses exactly one payment mode, never mixed |
-| `PayoutProvider` | **none** | payout/settlement API | disabled |
-| `BillingRouter` | none of the PDF's modes is active. The current manual external evidence model runs outside the router. (`MANUAL_EXTERNAL` is only a *proposed* internal label, not a PDF mode.) | `PLAY_BILLING`, `INDIA_ALTERNATIVE_BILLING`, `WEB/CUSTOM_FLOW` | store policy review required (Q-001) |
+| `TransactionVerificationService` | `EvidenceMatchAdapter` (automatic buyer ↔ seller matching, D-060) and `ManualReviewAdapter` (staff decisions, D-058) | authorized bank/PSP reconciliation API, merchant statement interface, internal settlement source | config per environment; never scraping (§16); matching is never described as bank confirmation |
+| `PaymentProvider` | **none**: a protocol only (`payments.providers`, P6) | regulated gateway | `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER = FALSE`; one order uses exactly one payment mode, never mixed |
+| `PayoutProvider` | **none**: a protocol only | payout/settlement API | disabled |
+| `BillingRouter` | P6: returns `MANUAL_EXTERNAL`, the recorded `orders.payment_mode` (an internal label, not a PDF billing mode), and refuses order creation if the provider flag is switched on, since no provider exists (D-063). None of the PDF's modes is active. | `PLAY_BILLING`, `INDIA_ALTERNATIVE_BILLING`, `WEB/CUSTOM_FLOW` | store policy review required (Q-001) |
 | `OtpProvider` | Firebase phone auth | other SMS provider | config |
 | `MalwareScanner` | ClamAV | commercial scanner | config |
 | `Notifier` | FCM + inbox | email/SMS | config |
@@ -250,6 +263,7 @@ The rights and resale check (§6, 7 conditions) → capacity reservation → lis
 - **Environments:** `dev`, `staging`, `prod`, each in its own GCP project and Firebase project, with separate DBs, buckets, secrets, FCM configs and admin accounts. Production credentials are never used outside prod.
 - **Delivery (proposed):** CI builds container images to Artifact Registry, runs the tests and scans (SAST, dependencies, containers) and deploys to Cloud Run with revisions. Rollback means shifting traffic to the previous revision (§83). Deploys to prod need a reviewed merge to protected `main` (§85).
 - **Mobile:** signed release builds. Play App Signing is used if the Play Store is chosen (Q-001).
+- **Runtime dependencies (owner, D-064 item 8; Phase 14 checklist):** the production-style Linux images must contain what the P4/P6 pipelines need: Tesseract (OCR) in the media-processor image, FFmpeg and fpcalc/Chromaprint (video and audio), and ClamAV (malware scanning), with pinned, documented versions. Staging runs the production-style images and passes the full P4/P6 integration, evidence and media checks before any production release. Developer machines never need these Linux dependencies installed.
 - **Backups:** automated backups + PITR, GCS versioning, periodic restore drills into staging. Backup buckets are inaccessible to runtime service accounts (§83).
 
 ---
