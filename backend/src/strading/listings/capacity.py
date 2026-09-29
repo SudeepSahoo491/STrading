@@ -412,6 +412,19 @@ AdjustmentSource = Literal[
     "SELLER_SALE_REWARD_REVERSAL",
     "REFERRAL_COMMISSION",
     "REFERRAL_COMMISSION_REVERSAL",
+    "PROMOTIONAL_BONUS",
+    "PROMOTIONAL_BONUS_LOCK",
+    "PROMOTIONAL_BONUS_UNLOCK",
+    "PROMOTIONAL_BONUS_REVOCATION",
+]
+# The first-1000 promotional bonus (D-070, D-073): the grant (+), a lock while the account is
+# temporarily restricted (-), the unlock (+) and the permanent revocation (-). A database guard
+# ties each entry to its grant or grant event, with the exact amount and user.
+PromotionSource = Literal[
+    "PROMOTIONAL_BONUS",
+    "PROMOTIONAL_BONUS_LOCK",
+    "PROMOTIONAL_BONUS_UNLOCK",
+    "PROMOTIONAL_BONUS_REVOCATION",
 ]
 # Capacity credits (D-065): value that is not a purchase lot but still feeds the user's resale
 # capacity (§12 as clarified by the owner): the seller's ₹5 sale reward (P6) and confirmed
@@ -545,6 +558,53 @@ async def reverse_capacity_credit(
             cause=reversal,
             reference=str(source_ref),
         )
+    return inserted
+
+
+async def record_promotion_entry(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    source: PromotionSource,
+    source_ref: uuid.UUID,
+    amount_paise: int,
+    reason: str,
+    flag_deficit: bool = False,
+) -> str | None:
+    """Record one promotional capacity entry (D-070, D-073). Only ``strading.promotions``
+    calls this, with the grant (``PROMOTIONAL_BONUS``) or the grant event (the others) as
+    ``source_ref``. Idempotent per source. Like every pool credit it counts only under
+    ``POOLED``; under ``ITEM_BOUND`` it is recorded and raises no licence's ceiling. A removal
+    may leave a deficit, which carries forward (D-054) and is flagged when asked."""
+    await lock_capacity_scope(session, user_id)
+    inserted = await _insert_system_adjustment(
+        session,
+        user_id=user_id,
+        amount_paise=amount_paise,
+        source=source,
+        source_ref=source_ref,
+        reason=reason.strip() or source,
+    )
+    if inserted is None:
+        return None
+    await record_audit(
+        session,
+        actor=Actor.system("capacity"),
+        action="capacity.promotion_entry_recorded",
+        resource_type="capacity_adjustment",
+        resource_id=inserted,
+        after={"source": source, "source_ref": str(source_ref), "amount_paise": amount_paise},
+    )
+    if flag_deficit:
+        after = await position(session, user_id)
+        if after.total_paise < 0:
+            await _flag_deficit(
+                session,
+                user_id=user_id,
+                amount_paise=-after.total_paise,
+                cause=source,
+                reference=str(source_ref),
+            )
     return inserted
 
 

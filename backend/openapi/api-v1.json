@@ -153,6 +153,81 @@
         "title": "AdditionalEvidenceIn",
         "type": "object"
       },
+      "BalanceEventOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "category": {
+            "enum": [
+              "BUY",
+              "SELL",
+              "REWARD",
+              "COMMISSION"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "date": {
+            "format": "date-time",
+            "title": "Date",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "transaction_id": {
+            "title": "Transaction Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transaction_id",
+          "category",
+          "date",
+          "description",
+          "amount",
+          "status"
+        ],
+        "title": "BalanceEventOut",
+        "type": "object"
+      },
+      "BalanceHistoryOut": {
+        "additionalProperties": false,
+        "description": "§31: separate categories, and no combined balance anywhere.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BalanceHistoryOut",
+        "type": "object"
+      },
       "CancelIn": {
         "additionalProperties": false,
         "properties": {
@@ -208,6 +283,27 @@
           "can_create"
         ],
         "title": "CapabilitiesOut",
+        "type": "object"
+      },
+      "CertificateGrantOut": {
+        "additionalProperties": false,
+        "description": "A short-lived, single-purpose authorization (D-072). The URL is an API path that also\nneeds the caller's bearer token and backend session; it is never a storage URL.",
+        "properties": {
+          "certificate_url": {
+            "title": "Certificate Url",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "certificate_url",
+          "expires_at"
+        ],
+        "title": "CertificateGrantOut",
         "type": "object"
       },
       "ClaimsOut": {
@@ -313,6 +409,97 @@
         "title": "ClientIn",
         "type": "object"
       },
+      "CommissionListOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommissionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "default": "Referral commission (platform reward). Not cash and not withdrawable.",
+            "title": "Label",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CommissionListOut",
+        "type": "object"
+      },
+      "CommissionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "commission_id": {
+            "title": "Commission Id",
+            "type": "string"
+          },
+          "confirm_after": {
+            "format": "date-time",
+            "title": "Confirm After",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "rate_bps": {
+            "title": "Rate Bps",
+            "type": "integer"
+          },
+          "referred_username": {
+            "title": "Referred Username",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "CANCELLED",
+              "REVERSED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_at": {
+            "format": "date-time",
+            "title": "Status At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commission_id",
+          "referred_username",
+          "amount",
+          "rate_bps",
+          "status",
+          "created_at",
+          "confirm_after",
+          "status_at"
+        ],
+        "title": "CommissionOut",
+        "type": "object"
+      },
       "ConsentIn": {
         "additionalProperties": false,
         "properties": {
@@ -338,6 +525,88 @@
           "version"
         ],
         "title": "ConsentIn",
+        "type": "object"
+      },
+      "ContentFileOut": {
+        "additionalProperties": false,
+        "properties": {
+          "content_url": {
+            "title": "Content Url",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "required": [
+          "index",
+          "mime_type",
+          "size_bytes",
+          "content_url"
+        ],
+        "title": "ContentFileOut",
+        "type": "object"
+      },
+      "ContentSessionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/ViewerPolicyOut",
+            "default": {
+              "download_allowed": false,
+              "export_allowed": false,
+              "offline_viewing_allowed": false,
+              "online_authorization_required": true,
+              "open_with_allowed": false,
+              "screen_recording_allowed": false,
+              "screenshots_allowed": false,
+              "share_allowed": false
+            }
+          }
+        },
+        "required": [
+          "session_id",
+          "license_id",
+          "expires_at",
+          "files"
+        ],
+        "title": "ContentSessionOut",
         "type": "object"
       },
       "ControlOut": {
@@ -1247,14 +1516,51 @@
         "title": "InstructionOut",
         "type": "object"
       },
-      "LicenceOut": {
+      "LevelAItemOut": {
         "additionalProperties": false,
         "properties": {
-          "code": {
-            "title": "Code",
+          "commission_earned": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "eligible_purchase_count": {
+            "title": "Eligible Purchase Count",
+            "type": "integer"
+          },
+          "joined_at": {
+            "format": "date-time",
+            "title": "Joined At",
             "type": "string"
           },
-          "name": {
+          "sequence_no": {
+            "title": "Sequence No",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "sequence_no",
+          "joined_at",
+          "eligible_purchase_count",
+          "commission_earned"
+        ],
+        "title": "LevelAItemOut",
+        "type": "object"
+      },
+      "LevelAListOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LevelAItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
             "anyOf": [
               {
                 "type": "string"
@@ -1263,23 +1569,91 @@
                 "type": "null"
               }
             ],
-            "title": "Name"
-          },
-          "resale_allowed": {
-            "title": "Resale Allowed",
-            "type": "boolean"
-          },
-          "transferable": {
-            "title": "Transferable",
-            "type": "boolean"
+            "title": "Next Cursor"
           }
         },
         "required": [
-          "code",
-          "resale_allowed",
-          "transferable"
+          "items",
+          "next_cursor"
         ],
-        "title": "LicenceOut",
+        "title": "LevelAListOut",
+        "type": "object"
+      },
+      "LevelBItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "masked_username": {
+            "title": "Masked Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "masked_username"
+        ],
+        "title": "LevelBItemOut",
+        "type": "object"
+      },
+      "LevelBListOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LevelBItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total_count",
+          "next_cursor"
+        ],
+        "title": "LevelBListOut",
+        "type": "object"
+      },
+      "LicenceListOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/strading__licences__views__LicenceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "LicenceListOut",
         "type": "object"
       },
       "LicensedResaleIn": {
@@ -1370,7 +1744,7 @@
         "additionalProperties": false,
         "properties": {
           "licence": {
-            "$ref": "#/components/schemas/LicenceOut"
+            "$ref": "#/components/schemas/strading__listings__views__LicenceOut"
           },
           "listing_id": {
             "title": "Listing Id",
@@ -1741,7 +2115,7 @@
             "title": "Display Title"
           },
           "licence": {
-            "$ref": "#/components/schemas/LicenceOut"
+            "$ref": "#/components/schemas/strading__listings__views__LicenceOut"
           },
           "listing_id": {
             "title": "Listing Id",
@@ -2318,6 +2692,116 @@
         "title": "OrderSummaryOut",
         "type": "object"
       },
+      "OwnedItemListOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnedItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/ViewerPolicyOut",
+            "default": {
+              "download_allowed": false,
+              "export_allowed": false,
+              "offline_viewing_allowed": false,
+              "online_authorization_required": true,
+              "open_with_allowed": false,
+              "screen_recording_allowed": false,
+              "screenshots_allowed": false,
+              "share_allowed": false
+            }
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "OwnedItemListOut",
+        "type": "object"
+      },
+      "OwnedItemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "access_status": {
+            "enum": [
+              "ACTIVE",
+              "REVOKED",
+              "SUSPENDED",
+              "TRANSFERRED"
+            ],
+            "title": "Access Status",
+            "type": "string"
+          },
+          "acquired_at": {
+            "format": "date-time",
+            "title": "Acquired At",
+            "type": "string"
+          },
+          "can_open": {
+            "title": "Can Open",
+            "type": "boolean"
+          },
+          "content_version_id": {
+            "title": "Content Version Id",
+            "type": "string"
+          },
+          "licence_status": {
+            "enum": [
+              "ACTIVE",
+              "TRANSFERRED",
+              "REVOKED",
+              "SUSPENDED",
+              "EXPIRED"
+            ],
+            "title": "Licence Status",
+            "type": "string"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          },
+          "product_id": {
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_type": {
+            "title": "Product Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "license_id",
+          "product_id",
+          "title",
+          "product_type",
+          "content_version_id",
+          "access_status",
+          "licence_status",
+          "acquired_at",
+          "can_open"
+        ],
+        "title": "OwnedItemOut",
+        "type": "object"
+      },
       "PendingOut": {
         "additionalProperties": false,
         "description": "What stays pending until the backend completes the order (§62).",
@@ -2611,6 +3095,45 @@
         "title": "ProductSummaryOut",
         "type": "object"
       },
+      "PromotionalBonusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "bonus_id": {
+            "title": "Bonus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "granted_at": {
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "USABLE",
+              "LOCKED",
+              "REVOKED"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bonus_id",
+          "amount",
+          "state",
+          "description",
+          "granted_at"
+        ],
+        "title": "PromotionalBonusOut",
+        "type": "object"
+      },
       "ProvenanceNodeOut": {
         "additionalProperties": false,
         "properties": {
@@ -2717,7 +3240,7 @@
             "$ref": "#/components/schemas/FileInfoOut"
           },
           "licence": {
-            "$ref": "#/components/schemas/LicenceOut"
+            "$ref": "#/components/schemas/strading__listings__views__LicenceOut"
           },
           "listing_id": {
             "title": "Listing Id",
@@ -2827,6 +3350,139 @@
         "title": "ReadyStatus",
         "type": "object"
       },
+      "ReferralCodeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "share_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Link"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "BLOCKED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "share_link",
+          "status"
+        ],
+        "title": "ReferralCodeOut",
+        "type": "object"
+      },
+      "ReferralDashboardOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active_direct_referrals": {
+            "title": "Active Direct Referrals",
+            "type": "integer"
+          },
+          "commission_earned_today": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "commission_earned_total": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "commission_pending": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "commission_reversed": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "eligible_volume": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "label": {
+            "default": "Referral commission (platform reward). Not cash and not withdrawable.",
+            "title": "Label",
+            "type": "string"
+          },
+          "level_a_transactions": {
+            "title": "Level A Transactions",
+            "type": "integer"
+          },
+          "total_direct_referrals": {
+            "title": "Total Direct Referrals",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_direct_referrals",
+          "active_direct_referrals",
+          "level_a_transactions",
+          "eligible_volume",
+          "commission_earned_today",
+          "commission_earned_total",
+          "commission_pending",
+          "commission_reversed"
+        ],
+        "title": "ReferralDashboardOut",
+        "type": "object"
+      },
+      "ReferralPreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "referral_code": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Referral Code",
+            "type": "string"
+          },
+          "signup_ticket": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Signup Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signup_ticket",
+          "referral_code"
+        ],
+        "title": "ReferralPreviewIn",
+        "type": "object"
+      },
+      "ReferralPreviewOut": {
+        "additionalProperties": false,
+        "description": "What the confirmation screen shows (D-069): a masked referrer and the token that only\n*Confirm referral* sends with registration.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "referral_confirmation": {
+            "title": "Referral Confirmation",
+            "type": "string"
+          },
+          "referrer_display": {
+            "title": "Referrer Display",
+            "type": "string"
+          }
+        },
+        "required": [
+          "referrer_display",
+          "referral_confirmation",
+          "expires_at"
+        ],
+        "title": "ReferralPreviewOut",
+        "type": "object"
+      },
       "RefreshIn": {
         "additionalProperties": false,
         "properties": {
@@ -2848,6 +3504,18 @@
         "properties": {
           "client": {
             "$ref": "#/components/schemas/ClientIn"
+          },
+          "referral_confirmation": {
+            "anyOf": [
+              {
+                "pattern": "^ro_[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral Confirmation"
           },
           "signup_ticket": {
             "maxLength": 128,
@@ -2923,6 +3591,103 @@
         "title": "ReviewEvidenceOut",
         "type": "object"
       },
+      "RewardEntryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "entry_type": {
+            "enum": [
+              "PURCHASE_REWARD",
+              "SELLER_EVIDENCE_REWARD",
+              "ADJUSTMENT",
+              "REVERSAL"
+            ],
+            "title": "Entry Type",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          }
+        },
+        "required": [
+          "entry_id",
+          "entry_type",
+          "description",
+          "amount",
+          "order_id",
+          "created_at"
+        ],
+        "title": "RewardEntryOut",
+        "type": "object"
+      },
+      "RewardHistoryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RewardEntryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "default": "Rewards are platform credits. They are not cash, cannot be withdrawn or transferred, and are not an investment.",
+            "title": "Label",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "promotional_bonus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromotionalBonusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "promotional_bonus"
+        ],
+        "title": "RewardHistoryOut",
+        "type": "object"
+      },
       "RewardOut": {
         "additionalProperties": false,
         "properties": {
@@ -2945,6 +3710,49 @@
           "label"
         ],
         "title": "RewardOut",
+        "type": "object"
+      },
+      "RewardSummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "default": "Rewards are platform credits. They are not cash, cannot be withdrawn or transferred, and are not an investment.",
+            "title": "Label",
+            "type": "string"
+          },
+          "today": {
+            "$ref": "#/components/schemas/RewardTotalsOut"
+          },
+          "total": {
+            "$ref": "#/components/schemas/RewardTotalsOut"
+          }
+        },
+        "required": [
+          "today",
+          "total"
+        ],
+        "title": "RewardSummaryOut",
+        "type": "object"
+      },
+      "RewardTotalsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_referral_commission": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "purchase_rewards": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "total_reward": {
+            "$ref": "#/components/schemas/MoneyOut"
+          }
+        },
+        "required": [
+          "purchase_rewards",
+          "confirmed_referral_commission",
+          "total_reward"
+        ],
+        "title": "RewardTotalsOut",
         "type": "object"
       },
       "RightsOut": {
@@ -3255,6 +4063,102 @@
         "title": "SuccessEnvelope[Annotated[Union[SignedInOut, RegistrationRequiredOut], FieldInfo(annotation=NoneType, required=True, discriminator='outcome')]]",
         "type": "object"
       },
+      "SuccessEnvelope_BalanceHistoryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BalanceHistoryOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[BalanceHistoryOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_CertificateGrantOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CertificateGrantOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[CertificateGrantOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_CommissionListOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CommissionListOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[CommissionListOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ContentSessionOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ContentSessionOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ContentSessionOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_DeclarationPolicyOut_": {
         "additionalProperties": false,
         "properties": {
@@ -3421,6 +4325,102 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[FingerprintsOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_LevelAListOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LevelAListOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[LevelAListOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_LevelBListOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LevelBListOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[LevelBListOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_LicenceListOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LicenceListOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[LicenceListOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_LicenceOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/strading__licences__views__LicenceOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[LicenceOut]",
         "type": "object"
       },
       "SuccessEnvelope_ListingDestinationsOut_": {
@@ -3591,6 +4591,54 @@
         "title": "SuccessEnvelope[OrderOut]",
         "type": "object"
       },
+      "SuccessEnvelope_OwnedItemListOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OwnedItemListOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[OwnedItemListOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_OwnedItemOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OwnedItemOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[OwnedItemOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_ProductListOut_": {
         "additionalProperties": false,
         "properties": {
@@ -3687,6 +4735,78 @@
         "title": "SuccessEnvelope[ReadyStatus]",
         "type": "object"
       },
+      "SuccessEnvelope_ReferralCodeOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReferralCodeOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ReferralCodeOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ReferralDashboardOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReferralDashboardOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ReferralDashboardOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ReferralPreviewOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReferralPreviewOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ReferralPreviewOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_ReviewEvidenceOut_": {
         "additionalProperties": false,
         "properties": {
@@ -3709,6 +4829,54 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[ReviewEvidenceOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_RewardHistoryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RewardHistoryOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[RewardHistoryOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_RewardSummaryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RewardSummaryOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[RewardSummaryOut]",
         "type": "object"
       },
       "SuccessEnvelope_RightsOut_": {
@@ -3879,6 +5047,54 @@
         "title": "SuccessEnvelope[StepUpOut]",
         "type": "object"
       },
+      "SuccessEnvelope_SyncAccessOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SyncAccessOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[SyncAccessOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_TeamOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TeamOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[TeamOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_TokensOut_": {
         "additionalProperties": false,
         "properties": {
@@ -4005,6 +5221,71 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[VersionOut]",
+        "type": "object"
+      },
+      "SyncAccessOut": {
+        "additionalProperties": false,
+        "properties": {
+          "access_status": {
+            "enum": [
+              "ACTIVE",
+              "REVOKED",
+              "SUSPENDED",
+              "TRANSFERRED"
+            ],
+            "title": "Access Status",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "licence_status": {
+            "enum": [
+              "ACTIVE",
+              "TRANSFERRED",
+              "REVOKED",
+              "SUSPENDED",
+              "EXPIRED"
+            ],
+            "title": "Licence Status",
+            "type": "string"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          },
+          "purge_required": {
+            "title": "Purge Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "license_id",
+          "access_status",
+          "licence_status",
+          "purge_required",
+          "checked_at"
+        ],
+        "title": "SyncAccessOut",
+        "type": "object"
+      },
+      "TeamOut": {
+        "additionalProperties": false,
+        "properties": {
+          "dashboard": {
+            "$ref": "#/components/schemas/ReferralDashboardOut"
+          },
+          "referral": {
+            "$ref": "#/components/schemas/ReferralCodeOut"
+          }
+        },
+        "required": [
+          "referral",
+          "dashboard"
+        ],
+        "title": "TeamOut",
         "type": "object"
       },
       "TokensOut": {
@@ -4294,6 +5575,62 @@
         "title": "VersionOut",
         "type": "object"
       },
+      "ViewerPolicyOut": {
+        "additionalProperties": false,
+        "description": "Owner D-071. Fixed values: nothing here is negotiable by the client.",
+        "properties": {
+          "download_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Download Allowed",
+            "type": "boolean"
+          },
+          "export_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Export Allowed",
+            "type": "boolean"
+          },
+          "offline_viewing_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Offline Viewing Allowed",
+            "type": "boolean"
+          },
+          "online_authorization_required": {
+            "const": true,
+            "default": true,
+            "title": "Online Authorization Required",
+            "type": "boolean"
+          },
+          "open_with_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Open With Allowed",
+            "type": "boolean"
+          },
+          "screen_recording_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Screen Recording Allowed",
+            "type": "boolean"
+          },
+          "screenshots_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Screenshots Allowed",
+            "type": "boolean"
+          },
+          "share_allowed": {
+            "const": false,
+            "default": false,
+            "title": "Share Allowed",
+            "type": "boolean"
+          }
+        },
+        "title": "ViewerPolicyOut",
+        "type": "object"
+      },
       "strading__api__routes__order_schemas__EvidenceIn": {
         "additionalProperties": false,
         "description": "Buyer: UTR, amount paid, route, screenshot. Seller: UTR, amount received, route,\nscreenshot (D-060). Stored as typed; never overwritten.",
@@ -4374,6 +5711,157 @@
           "evidence_type"
         ],
         "title": "EvidenceIn",
+        "type": "object"
+      },
+      "strading__licences__views__LicenceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "issued_at": {
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "licence_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Hash"
+          },
+          "licence_type_code": {
+            "title": "Licence Type Code",
+            "type": "string"
+          },
+          "licence_version": {
+            "title": "Licence Version",
+            "type": "integer"
+          },
+          "license_id": {
+            "title": "License Id",
+            "type": "string"
+          },
+          "permitted_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permitted Actions",
+            "type": "array"
+          },
+          "platform_terms_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Terms Version"
+          },
+          "product_file_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product File Hash"
+          },
+          "product_id": {
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_title": {
+            "title": "Product Title",
+            "type": "string"
+          },
+          "product_version_id": {
+            "title": "Product Version Id",
+            "type": "string"
+          },
+          "product_version_no": {
+            "title": "Product Version No",
+            "type": "integer"
+          },
+          "resale_allowed": {
+            "title": "Resale Allowed",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "TRANSFERRED",
+              "REVOKED",
+              "SUSPENDED",
+              "EXPIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "transfer_allowed": {
+            "title": "Transfer Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "license_id",
+          "product_id",
+          "product_title",
+          "product_version_id",
+          "product_version_no",
+          "licence_type_code",
+          "status",
+          "licence_version",
+          "permitted_actions",
+          "resale_allowed",
+          "transfer_allowed",
+          "product_file_hash",
+          "platform_terms_version",
+          "licence_hash",
+          "issued_at"
+        ],
+        "title": "LicenceOut",
+        "type": "object"
+      },
+      "strading__listings__views__LicenceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "resale_allowed": {
+            "title": "Resale Allowed",
+            "type": "boolean"
+          },
+          "transferable": {
+            "title": "Transferable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "resale_allowed",
+          "transferable"
+        ],
+        "title": "LicenceOut",
         "type": "object"
       }
     },
@@ -4554,6 +6042,128 @@
           }
         ],
         "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/referral-preview": {
+      "post": {
+        "description": "Resolve the code a referrer's App Link carried, for the confirmation screen (D-069).\nNeeds the sign-up ticket of a phone that just passed OTP; records nothing until the user\nconfirms and registers.",
+        "operationId": "referral_preview_v1_auth_referral_preview_post",
+        "parameters": [
+          {
+            "description": "Play Integrity token (a development stub outside staging/prod).",
+            "in": "header",
+            "name": "X-Integrity-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Play Integrity token (a development stub outside staging/prod).",
+              "title": "X-Integrity-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferralPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReferralPreviewOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Referral Preview",
         "tags": [
           "auth"
         ]
@@ -5327,6 +6937,214 @@
         ]
       }
     },
+    "/v1/balance-history": {
+      "get": {
+        "operationId": "balance_history_v1_balance_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "enum": [
+                "ALL",
+                "BUY",
+                "SELL",
+                "REWARD",
+                "COMMISSION"
+              ],
+              "title": "Filter",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_BalanceHistoryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Balance History",
+        "tags": [
+          "rewards"
+        ]
+      }
+    },
+    "/v1/certificate-grants/{grant_id}/document": {
+      "get": {
+        "operationId": "certificate_document_v1_certificate_grants__grant_id__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "Grant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The licence certificate."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Certificate Document",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
     "/v1/consents": {
       "post": {
         "description": "Accept the current version of a published document. Repeating it is harmless.",
@@ -5401,6 +7219,429 @@
         "summary": "Accept Consent",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/v1/content-sessions/{session_id}/files/{index}": {
+      "get": {
+        "description": "Serve one file of a live content session to its own user and backend session.",
+        "operationId": "content_v1_content_sessions__session_id__files__index__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "The content bytes."
+          },
+          "206": {
+            "description": "The requested byte range."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "416": {
+            "description": "The byte range cannot be satisfied."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Content",
+        "tags": [
+          "owned-things"
+        ]
+      }
+    },
+    "/v1/licenses": {
+      "get": {
+        "operationId": "list_licences_v1_licenses_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_LicenceListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Licences",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
+    "/v1/licenses/{license_id}": {
+      "get": {
+        "operationId": "get_licence_v1_licenses__license_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "License Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_LicenceOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Licence",
+        "tags": [
+          "licences"
+        ]
+      }
+    },
+    "/v1/licenses/{license_id}/certificate": {
+      "get": {
+        "description": "A short-lived authorization to view the certificate (D-072).",
+        "operationId": "certificate_v1_licenses__license_id__certificate_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "License Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_CertificateGrantOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Certificate",
+        "tags": [
+          "licences"
         ]
       }
     },
@@ -7883,6 +10124,398 @@
         ]
       }
     },
+    "/v1/owned-items": {
+      "get": {
+        "operationId": "list_owned_items_v1_owned_items_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_OwnedItemListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Owned Items",
+        "tags": [
+          "owned-things"
+        ]
+      }
+    },
+    "/v1/owned-items/{license_id}": {
+      "get": {
+        "operationId": "get_owned_item_v1_owned_items__license_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "License Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_OwnedItemOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Owned Item",
+        "tags": [
+          "owned-things"
+        ]
+      }
+    },
+    "/v1/owned-items/{license_id}/open-session": {
+      "post": {
+        "description": "Authorize one short viewing session (D-071: online only, no offline viewing).",
+        "operationId": "open_session_v1_owned_items__license_id__open_session_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "License Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ContentSessionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Session",
+        "tags": [
+          "owned-things"
+        ]
+      }
+    },
+    "/v1/owned-items/{license_id}/sync-access": {
+      "post": {
+        "operationId": "sync_access_v1_owned_items__license_id__sync_access_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "License Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_SyncAccessOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sync Access",
+        "tags": [
+          "owned-things"
+        ]
+      }
+    },
     "/v1/payment-destinations": {
       "get": {
         "operationId": "list_destinations_v1_payment_destinations_get",
@@ -9762,6 +12395,595 @@
         ]
       }
     },
+    "/v1/referral/code": {
+      "get": {
+        "description": "The caller's code and the App Link that carries it (§29 \"Share referral link\").",
+        "operationId": "referral_code_v1_referral_code_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReferralCodeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Referral Code",
+        "tags": [
+          "referrals"
+        ]
+      }
+    },
+    "/v1/referral/commission-history": {
+      "get": {
+        "operationId": "commission_history_v1_referral_commission_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_CommissionListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Commission History",
+        "tags": [
+          "referrals"
+        ]
+      }
+    },
+    "/v1/referral/dashboard": {
+      "get": {
+        "operationId": "referral_dashboard_v1_referral_dashboard_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReferralDashboardOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Referral Dashboard",
+        "tags": [
+          "referrals"
+        ]
+      }
+    },
+    "/v1/referral/level-a": {
+      "get": {
+        "description": "Direct referrals: username, eligible purchases and the caller's own commission.",
+        "operationId": "level_a_v1_referral_level_a_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_LevelAListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Level A",
+        "tags": [
+          "referrals"
+        ]
+      }
+    },
+    "/v1/referral/level-b": {
+      "get": {
+        "description": "Display only: masked usernames and a count. No amounts and no commission (D-069).",
+        "operationId": "level_b_v1_referral_level_b_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_LevelBListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Level B",
+        "tags": [
+          "referrals"
+        ]
+      }
+    },
+    "/v1/rewards/history": {
+      "get": {
+        "operationId": "reward_history_v1_rewards_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_RewardHistoryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reward History",
+        "tags": [
+          "rewards"
+        ]
+      }
+    },
+    "/v1/rewards/summary": {
+      "get": {
+        "operationId": "reward_summary_v1_rewards_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_RewardSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reward Summary",
+        "tags": [
+          "rewards"
+        ]
+      }
+    },
     "/v1/rights-declarations/current": {
       "get": {
         "description": "The declaration texts the app must show, and their version.",
@@ -9836,6 +13058,73 @@
         "summary": "Current Declaration Policy",
         "tags": [
           "products"
+        ]
+      }
+    },
+    "/v1/team": {
+      "get": {
+        "description": "The TEAM tab (§29): the code, the share link and the dashboard cards.",
+        "operationId": "team_v1_team_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_TeamOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Team",
+        "tags": [
+          "referrals"
         ]
       }
     },

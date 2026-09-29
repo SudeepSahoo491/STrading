@@ -41,7 +41,8 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 - **Selling:** `RIGHTS_NOT_VERIFIED`, `RESALE_NOT_PERMITTED`, `PRICE_LIMIT_EXCEEDED` (§76, carries `max_allowed`), `PRICE_BELOW_MINIMUM` (carries `min_allowed`; ₹101, D-049 item 12)
 - **Buying:** `LISTING_UNAVAILABLE`, `ORDER_LOCKED`, `CANCEL_LIMIT_REACHED` (§17), `SELF_TRADE_BLOCKED`
 - **Payment:** `PAYMENT_PENDING`, `VERIFICATION_PENDING`, `VERIFICATION_REJECTED`, `EVIDENCE_INVALID`
-- **Owned Things:** `LICENSE_INACTIVE`, `CONTENT_ACCESS_DENIED`
+- **Owned Things and certificates (P7):** `LICENSE_INACTIVE` (403), `CONTENT_ACCESS_DENIED` (403), `ACCESS_GRANT_EXPIRED` (403)
+- **Referrals (P7):** `REFERRAL_UNAVAILABLE` (409; one generic answer for an unknown, blocked or foreign attribution)
 - **Uploads:** `UPLOAD_REJECTED` (422), carrying `error.reason`: `TYPE_NOT_ALLOWED`, `TYPE_MISMATCH`, `SIZE_EXCEEDED`, `EXECUTABLE_CONTENT`, `POLYGLOT`, `ARCHIVE_UNSAFE`, `CORRUPT`, `MALWARE_DETECTED`, `MISSING_OBJECT` (D-047 item 19). Scanner and fingerprint internals are never returned.
 - **System:** `MAINTENANCE_MODE`
 - **Generic (added in P1, D-038):** `METHOD_NOT_ALLOWED` (405), `PAYLOAD_TOO_LARGE` (413), `INTERNAL_ERROR` (500), `SERVICE_UNAVAILABLE` (503). `VALIDATION_ERROR` may include `error.details: [{loc, type}]`, and input values are never echoed.
@@ -59,7 +60,8 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 |---|---|---|---|
 | POST `/v1/auth/start` | [PDF] | none + integrity | **Built in P3.** Body `{phone}`; header `X-Integrity-Token`. Normalizes to E.164 (A-001), rate-limits (5 per phone and 300 per IP address per hour), returns `{nonce, expires_in_seconds}`. The nonce is single use, bound to the phone and lives 10 minutes. The response is identical whether or not the phone has an account. |
 | POST `/v1/auth/verify` | [PDF] | none + integrity | **Built in P3.** Body `{firebase_id_token, nonce, client:{installation_id, platform:"ANDROID", app_version}}`. The backend verifies the Firebase token, takes the phone from the token only, and consumes the nonce for the same phone (§3). **Existing phone:** `{outcome:"SIGNED_IN", tokens:{token_type, access_token, access_token_expires_in, refresh_token, refresh_token_expires_in}, user:{public_id, username, phone_last4, status, capabilities, terms_required[]}}`. **New phone:** creates no account and returns `{outcome:"REGISTRATION_REQUIRED", signup_ticket, signup_ticket_expires_in}` (single use, 10 minutes, bound to the verified phone; D-043). `device_public_key` is added only if D-004 is approved (D-042). |
-| POST `/v1/auth/register` | [proposed] D-043 | signup ticket + integrity | **Built in P3.** Body `{signup_ticket, username, client}`, answering `201`. Creates exactly one account, its auth identity, device and first session in one transaction (`UNIQUE(phone_lookup_hash)`). The username must match `^[A-Za-z][A-Za-z0-9_]{2,29}$` and be unique case-insensitively; a taken name returns `409 USERNAME_UNAVAILABLE` and the ticket stays usable. A phone that already has an account returns `409 CONFLICT_STATE`. Returns the same body as a successful sign-in. `referral_code` is added in P7 (Q-019); the referral is recorded only on account creation, is immutable, and self-referral is rejected. |
+| POST `/v1/auth/register` | [proposed] D-043 | signup ticket + integrity | **Built in P3.** Body `{signup_ticket, username, client}`, answering `201`. Creates exactly one account, its auth identity, device and first session in one transaction (`UNIQUE(phone_lookup_hash)`). The username must match `^[A-Za-z][A-Za-z0-9_]{2,29}$` and be unique case-insensitively; a taken name returns `409 USERNAME_UNAVAILABLE` and the ticket stays usable. A phone that already has an account returns `409 CONFLICT_STATE`. Returns the same body as a successful sign-in. **Built in P7 (D-069, D-074):** an optional `referral_confirmation` (`ro_…`) is the single-use token that `referral-preview` issued for **this** ticket; the app sends it only when the user tapped *Confirm referral*. There is no referral-code field and no referrer field: the client never names a referrer. The referral is recorded only in this account-creation transaction and is immutable. A consumed, foreign, expired or blocked attribution returns `409 REFERRAL_UNAVAILABLE` and the whole registration rolls back, so the ticket stays usable. |
+| POST `/v1/auth/referral-preview` | [proposed] D-069 | signup ticket + integrity | | **Built in P7.** Body `{signup_ticket, referral_code}` (the code the App Link carried). Returns `{referrer_display: "su***p", referral_confirmation, expires_at}` for the confirmation screen. Needs a valid, unused ticket (else `401 SIGNUP_TICKET_INVALID`); rate-limited per IP. An unknown or blocked code, or an inactive referrer, gets the generic `409 REFERRAL_UNAVAILABLE`. Records no referral. |
 | POST `/v1/auth/refresh` | [proposed] §48 | refresh token + integrity | **Built in P3.** Body `{refresh_token}`. Rotates the token; each new refresh token lives 30 days from that rotation (D-042). Reusing a rotated token revokes the whole session (`401 SESSION_REVOKED`). A device proof is required only if D-004 is approved. |
 | POST `/v1/auth/logout` | [PDF] | bearer | **Built in P3.** Server-side revoke of the current session: its access and refresh tokens stop working immediately. |
 | GET `/v1/auth/sessions` | [proposed] §48 | bearer | **Built in P3.** `{sessions:[{session_id, platform, app_version, created_at, last_seen_at, current}]}`: the caller's live sessions only. |
@@ -67,7 +69,7 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 | POST `/v1/auth/step-up` | [proposed] §48 | bearer + integrity | **Built in P3.** Body `{firebase_id_token}` from a fresh OTP for the same phone (`auth_time` within 5 minutes). Returns `{step_up_valid_until}`; step-up-protected actions accept the session for 5 minutes. |
 | ~~POST `/v1/auth/password/change`~~ | [PDF] | — | **Not in V1** (D-044: consumer authentication is OTP-only). The route is not registered. It may return as an additive feature through a new owner decision. |
 | GET `/v1/me` | [PDF] | bearer | **Built in P3.** `{public_id, username, phone_last4, status, capabilities:{can_buy, can_sell, can_create}, terms_required:[{document_type, version}]}`. Never the full phone. `behaviour_points_display` is added in P8. |
-| POST `/v1/consents` | [proposed] §0A | bearer | **Built in P3.** Accept `{document_type, version}`; only the current version of a published document (policy `consent.requirements`, Q-040) is accepted. Repeating it is harmless. Returns the same body as `/v1/me`. |
+| POST `/v1/consents` | [proposed] §0A | bearer | **Built in P3.** Accept `{document_type, version}`; only the current version of a published document (policy `consent.requirements`, Q-040) is accepted. Repeating it is harmless. Returns the same body as `/v1/me`. **Built in P7 (D-073, D-075):** when this acceptance completes a newly registered account's mandatory terms for the first time, the same transaction claims a first-1000 promotional slot while any remain, through the trusted database function: slot, random ₹300–₹500 amount, grant, audit event and capacity credit, or nothing at all if any part fails. The account status never stops the grant; an already restricted account's bonus starts locked (or removed, for a permanent restriction). The response does not change; the grant appears in the reward history. |
 | GET `/v1/config/public` | [proposed] §39 | bearer (or none) | Public UI config: banners, section order, price bands, announcements, maintenance flag, reward display template. |
 | POST `/v1/account/deletion-request` | [proposed] Q-022 | bearer + step-up | Flow pending Q-022. |
 
@@ -185,36 +187,38 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 
 | Method & path | Src | Auth | Idem | Notes |
 |---|---|---|---|---|
-| GET `/v1/licenses` | [PDF] | bearer | | Own licences. |
-| GET `/v1/licenses/{id}` | [PDF] | grantee/admin | | IDOR-protected (§50). |
-| GET `/v1/licenses/{id}/certificate` | [PDF] | grantee/admin | | Short-lived signed URL to the generated certificate. |
-| POST `/v1/licenses/{id}/transfer/resale` | [PDF] | **internal/admin** | 🔁 | Transfers happen only inside order finalization (§77). The consumer-facing resale entry point is `POST /v1/listings`. |
-| GET `/v1/owned-items` | [PDF] | bearer | | Library. Available offline as cached metadata only. |
-| GET `/v1/owned-items/{id}` | [PDF] | owner | | |
-| POST `/v1/owned-items/{id}/open-session` | [PDF] | owner + integrity + device proof | | Checks licence, order, account, content and freeze status (§45). Returns `{session_id, expires_at (short), content_url (short-lived), wrapped_content_key, watermark}`. |
-| POST `/v1/owned-items/{id}/sync-access` | [PDF] | owner | | Returns `{access_status, purge_required}`. |
+| GET `/v1/licenses` | [PDF] | bearer | | **Built in P7.** Own licences (grantee only), cursor-paginated. |
+| GET `/v1/licenses/{id}` | [PDF] | grantee (staff: admin API, P10) | | **Built in P7.** IDOR-protected (§50). Includes `licence_version`, `platform_terms_version`, `product_file_hash` and `licence_hash`. |
+| GET `/v1/licenses/{id}/certificate` | [PDF] D-072 | grantee (staff: admin API, P10) | | **Built in P7.** Returns `{certificate_url: "/v1/certificate-grants/CRT-…/document", expires_at}`: a 5-minute grant bound to the caller's user and backend session. |
+| GET `/v1/certificate-grants/{id}/document` | D-072, D-074 | the grant's user and session | | **Built in P7.** The server-generated PDF (licence ID, product ID and name, product version, licence type, masked owner, issue time, current status, licence version, content hash, platform terms version, licence hash), rendered on request, `Cache-Control: no-store`. Never a bucket URL or a permanent URL; viewed in the app only. Expired: `403 ACCESS_GRANT_EXPIRED`. Each view is audited with the document hash. |
+| POST `/v1/licenses/{id}/transfer/resale` | [PDF] | **internal only** | 🔁 | **Not an endpoint:** transfers happen only inside order finalization (§77, built in P6). The consumer-facing resale entry point is `POST /v1/listings`. |
+| GET `/v1/owned-items` | [PDF] | bearer | | **Built in P7.** Library, addressed by licence ID (D-074), with `can_open` and the fixed `viewer` policy (D-071). Offline the app may show the cached list metadata only; content never opens offline. |
+| GET `/v1/owned-items/{license_id}` | [PDF] | owner | | **Built in P7.** |
+| POST `/v1/owned-items/{license_id}/open-session` | [PDF] D-071 | owner (no device binding; bound to the backend session) | | **Built in P7.** Checks licence, owned item, account, product and version status (§45); a denial is recorded (`LICENSE_INACTIVE`, `ACCOUNT_RESTRICTED`, `CONTENT_ACCESS_DENIED`). Returns `{session_id, license_id, expires_at (5 min), files: [{index, mime_type, size_bytes, content_url}], viewer}`. No key is sent: the app wraps its own cache keys with the Keystore (D-019). Watermarking deferred (D-048). Rate-limited per user. |
+| GET `/v1/content-sessions/{id}/files/{index}` | D-071, D-074 | the session's user **and** backend session | | **Built in P7.** The bytes, served by the API (one byte range → `206`; unsatisfiable → `416`), `Cache-Control: no-store`, `Content-Disposition: inline`. Re-checks every condition on each request; another user or session → `404`; expired → `403 ACCESS_GRANT_EXPIRED`; log-out ends it. Never a storage URL. |
+| POST `/v1/owned-items/{license_id}/sync-access` | [PDF] | owner | | **Built in P7.** Returns `{license_id, access_status, licence_status, purge_required, checked_at}`. |
 
 ## 9. Rewards, behaviour, balance history
 
 | Method & path | Src | Notes |
 |---|---|---|
-| GET `/v1/rewards/summary` | [PDF] | Total purchase rewards; today's rewards. Labelled as non-cash. |
-| GET `/v1/rewards/history` | [PDF] | Reward ledger entries. |
-| GET `/v1/balance-history?filter=ALL\|BUY\|REWARD\|SELL\|COMMISSION` | [proposed] §31 | Separate categories. Each event has `{transaction_id, date, description, amount{paise,display}, status}`. No combined wallet. |
+| GET `/v1/rewards/summary` | [PDF] D-072 | **Built in P7.** `{today, total}`, each `{purchase_rewards, confirmed_referral_commission, total_reward}` (C-014), plus the non-cash label. "Today" is the India Standard Time day. The ₹5 sale reward and the promotional bonus are not components. |
+| GET `/v1/rewards/history` | [PDF] | **Built in P7.** Reward-ledger entries (purchase reward, the ₹5 "Bonus for successful selling"), cursor-paginated, plus `promotional_bonus: {bonus_id, amount, state (USABLE, LOCKED, REVOKED), description, granted_at}` as its own line (D-070). |
+| GET `/v1/balance-history?filter=ALL\|BUY\|REWARD\|SELL\|COMMISSION` | [proposed] §31 | **Built in P7.** Separate categories; the promotional bonus is its own REWARD entry (D-070). Each event has `{transaction_id, date, description, amount{paise,display}, status}`. No combined wallet. |
 | GET `/v1/behaviour/summary` | [PDF] | `{points_display:"8.0 / 10", restriction_state, rules_version}` |
 | GET `/v1/behaviour/history` | [PDF] | Events with rule text. |
-| GET `/v1/earnings/summary` | [proposed] §30 | "Total Reward Earned Today" = purchase rewards + confirmed commission (components shown separately, C-014). "Total Earned" follows the same conceptual separation. |
+| GET `/v1/earnings/summary` | [proposed] §30 | **Not built:** covered by `GET /v1/rewards/summary` (D-074). |
 
 ## 10. Referral and team
 
 | Method & path | Src | Notes |
 |---|---|---|
-| GET `/v1/referral/code` | [PDF] | `{code, share_link}` |
-| GET `/v1/referral/dashboard` | [PDF] | Totals, active direct referrals, eligible volume, commission earned (daily + total), pending, reversed. |
-| GET `/v1/referral/level-a` | [PDF] | Direct referrals (masked usernames per Q-019), eligible transactions, commission. |
-| GET `/v1/referral/level-b` | [PDF] | Display only; commission is always ₹0. |
-| GET `/v1/referral/commission-history` | [PDF] | Commission entries and reversals. |
-| GET `/v1/team` | [PDF] | Aggregate for the TEAM tab. |
+| GET `/v1/referral/code` | [PDF] | **Built in P7.** `{code, share_link, status}`, created on first use. The share link is a verified App Link that carries the code (D-069); it is `null` until the owner's domain is configured (`STRADING_REFERRAL_LINK_BASE_URL`) and while the code is blocked. |
+| GET `/v1/referral/dashboard` | [PDF] | **Built in P7.** Totals, active direct referrals, Level-A transactions, eligible volume, commission earned (today + total), pending, reversed, and the non-cash label. |
+| GET `/v1/referral/level-a` | [PDF] | **Built in P7.** Direct referrals in serial order: `{username, sequence_no, joined_at, eligible_purchase_count, commission_earned}` (PDF §29, D-069). No phone numbers. |
+| GET `/v1/referral/level-b` | [PDF] D-069 | **Built in P7.** Display only: `{items: [{masked_username}], total_count}`. Never phone numbers, amounts or commission; there is no Level-B commission. |
+| GET `/v1/referral/commission-history` | [PDF] | **Built in P7.** The caller's commissions: `{commission_id, referred_username, amount, rate_bps, status, created_at, confirm_after, status_at}`. |
+| GET `/v1/team` | [PDF] | **Built in P7.** `{referral, dashboard}` for the TEAM tab. There is no referral write endpoint. |
 
 ## 11. Support and notifications
 

@@ -4,7 +4,8 @@ Run with the factory so settings are read at startup, not at import:
 ``uvicorn --factory strading.api.main:create_api_app``.
 
 Routers: health (P1), identity, sessions and account (P3), products, uploads and rights (P4),
-listings (P5), orders, payment evidence and payment destinations (P6).
+listings (P5), orders, payment evidence and payment destinations (P6), referrals and the TEAM
+tab, Owned Things, licences and certificates, and reward display (P7).
 Authentication and storage services are built once from settings. If a required setting is
 missing, they are ``None``: their endpoints answer ``503`` and readiness fails, so a
 misconfigured deployment never receives traffic.
@@ -14,11 +15,23 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from strading.api.routes import account, auth, listings, orders, payment_destinations, products
+from strading.api.routes import (
+    account,
+    auth,
+    licences,
+    listings,
+    orders,
+    owned,
+    payment_destinations,
+    products,
+    referrals,
+    rewards,
+)
 from strading.auth.services import build_auth_services
 from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
 from strading.core.health import ReadinessCheck
+from strading.owned.content_store import build_content_store
 from strading.payments.vault import build_vault
 from strading.storage.services import build_storage_services
 
@@ -61,6 +74,10 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
             listings.router,
             orders.router,
             payment_destinations.router,
+            referrals.router,
+            owned.router,
+            licences.router,
+            rewards.router,
         ),
         readiness_checks=(
             ReadinessCheck("auth", auth_configured),
@@ -72,4 +89,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
     app.state.auth_services = services
     app.state.storage_services = storage
     app.state.payment_vault = vault
+    # Owned Things content (D-071): local/test read the storage emulator; the cloud identity
+    # arrives in P12, until then content answers 503 there (fail closed).
+    app.state.content_store = build_content_store(settings)
     return app

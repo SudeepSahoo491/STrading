@@ -244,7 +244,7 @@ Step-up MFA is required. The result looks like a direct overwrite to the super a
 - A UTR submitted on several orders, or an evidence file hash reused, raises a high-severity fraud signal.
 - Evidence files are hashed (SHA-256) and perceptually hashed, which catches edited screenshots of the same image.
 
-## D-019 — On-device protection of Owned Things · Proposed (§30, §45)
+## D-019 — On-device protection of Owned Things · **Approved by owner** (P7 prerequisites, 2026-09-29, with the online/offline distinction of **D-071**; the watermark bullet stays deferred, D-048) (§30, §45)
 - Content keys are generated per content session and wrapped by an **Android Keystore** key (hardware-backed where available).
 - The cache lives in app-private storage and is encrypted with AES-GCM.
 - `FLAG_SECURE` is set on viewer screens (blocks screenshots and screen recording).
@@ -275,7 +275,7 @@ PostgreSQL full-text search (`tsvector`) + `pg_trgm`, with indexes on category, 
 - **Public identifiers:** prefix + random Crockford Base32. They are non-sequential, so they cannot be enumerated. **The exact format is set by D-041 (approved):** `PREFIX-` + 12 characters, for example `USR-7F42K91QXM3A`, `ORD-…`, `LIC-…`. The PDF's `USR7F42K91Q` (§3) is an illustrative example ("e.g."), not a format rule.
 - Public IDs are unique-indexed. Internal UUIDs are never needed by the client.
 
-## D-024 — Referral sequencing and accountability evaluation · Proposed (C-007)
+## D-024 — Referral sequencing and accountability evaluation · **Approved by owner** (P7 prerequisites, 2026-09-29, **D-069** item 6; the P8 rule definitions still follow C-007) (C-007)
 - `referrals` has `UNIQUE(referred_user_id)` (one referrer), `CHECK(referrer ≠ referred)`, no update grants (immutable) and `sequence_no` per referrer, assigned under a row lock.
 - A worker re-evaluates the referrer's rules on every qualifying BLOCKED/FROZEN status event of a referred user:
   - `count_distinct_blocked ≥ 10`
@@ -1817,3 +1817,152 @@ Each item is labelled **PDF** (a requirement of `STrading.pdf`), **Owner** (an a
   - **Staff.** Staff acting on a customer's request use the service-layer use case `payments.review.open_review_on_request` (SUPPORT_AGENT or the deciding roles; the P10 endpoint), which opens the case immediately.
   - **Explicit seller statement.** A seller's "payment not received" statement (D-059 e) still records its case, because it is an explicit signal and not a mismatch.
   - **Blocked finalization.** A matched order whose finalization re-check is blocked (for example a suspended account) is held the same way.
+
+## D-069 — Referral attribution by confirmed deep link; Level-B privacy; referral accountability data · Owner decision (P7 prerequisites, 2026-09-29; *the registration field is `referral_confirmation`, D-074*) — resolves Q-019; approves D-024; resolves C-007 in part
+- *PDF:* §19 (one level; "B signs up using code"; attribution established once and immutable; one referrer; no self-referral), §20 (eligible transactions), §21 (commission ledger, reversals), §21A and §0A (referral accountability, "who is referred after whom"), §29 (TEAM tab).
+- *Owner:*
+  1. **No manual referral-code input field at sign-up.** Attribution may come only from an app/deep link shared by a referrer; the link carries the referral identifier automatically.
+  2. **Explicit confirmation.** The app shows the referral attribution the link carries, and the user must explicitly confirm it before the backend records it. Without confirmation nothing is recorded.
+  3. **Once recorded:** immutable; no self-referral; one referrer per user; one-level commission only; the referrer earns **0.5 %** only from eligible purchases of Level-A (direct) referred users; **no Level-B commission** (nor any deeper level).
+  4. **Level-B visibility:** masked username and non-sensitive referral information only. Never phone numbers, never financial amounts, never Level-B commission amounts.
+  5. **Referral accountability keeps every PDF rule:** every direct referral recorded individually, with its serial/order number under the referrer; the relationship preserved permanently; **any 10 distinct direct referrals blocked or frozen** (any order) → the required admin freeze case for the referrer, after which the referral link and the referrer account follow the admin block/freeze process defined by policy (never automatic); **3 referred users in the recorded referral sequence banned** → the PDF's red-flag / referrer-accountability event; every trigger event, block, freeze and admin decision is audited.
+  6. **D-024 approved:** immutable relationship, no self-referral, append-only history, a per-referrer serial number, and enough history to evaluate the 10-blocked/frozen and 3-banned rules; all accountability events auditable.
+- *Implementation (engineering defaults for P7; the P7 engineering D- entry records the specifics):*
+  - **When:** attribution is recorded **only in the account-creation transaction** (PDF §19 "B signs up using code"; DATABASE_MODEL T1). An existing account can never gain a referrer later. The confirmed attribution travels with `POST /v1/auth/register` as `referral: {code, confirmed: true}`; `confirmed` must be literally `true`, otherwise the request is refused.
+  - **Preview before confirmation:** `POST /v1/auth/referral-preview` `{signup_ticket, code}` returns only the referrer's masked username, and needs a valid, unused sign-up ticket (a phone that just passed OTP), so codes cannot be probed anonymously; rate-limited; an unknown or blocked code gets one generic `REFERRAL_UNAVAILABLE`.
+  - **Race:** a code blocked between preview and registration → `409 REFERRAL_UNAVAILABLE` and the ticket stays usable, so the user can continue without a referral (as with `USERNAME_UNAVAILABLE`).
+  - **Link:** a verified Android App Link on an HTTPS host the owner controls, plus the Play Install Referrer for fresh installs (P11). The link never carries auth state (SECURITY_MODEL). P7 builds the backend with the link base URL as configuration; the domain and its `assetlinks.json` are needed before the Android phase, not for P7.
+  - **Code format:** `REF-` + 12 Crockford Base32 characters (D-041 style; the PDF's `REF-A7H3` is an example). There is no typing, so length costs nothing and blocks guessing.
+  - **Serial number:** `sequence_no` per referrer, assigned under a row lock on the referrer's `referral_codes` row, `UNIQUE(referrer_user_id, sequence_no)`; `UNIQUE(referred_user_id)`; `CHECK(referrer_user_id <> referred_user_id)`; no UPDATE or DELETE grants. The attribution row also records `confirmed_at`, the source (`DEEP_LINK`) and the code used.
+  - **Level A** follows PDF §29: the direct referral's username, their eligible-transaction count and the referrer's own commission; never a phone number. **Level B** returns the masked username (for example `su***p`) and counts only.
+  - **Accountability evaluation stays in P8** (IMPLEMENTATION_PLAN): P7 persists the relationship, the serials and the history the rules need; P8 adds `core.user_status_events`, the evaluator and the cases. The remaining rule definitions are listed under C-007.
+
+## D-070 — The first-1000-users promotional bonus · Owner decision (P7 prerequisites, 2026-09-29; *engineering defaults refined by D-074*) — an owner-defined promotion, not a PDF rule; the trigger and the freeze and ban rules are set by **D-073** (resolves Q-052)
+- *Owner:*
+  1. The first **1000** users each receive **exactly one** promotional bonus.
+  2. The backend generates the amount **at random, from ₹300 to ₹500 inclusive** (for example ₹467 for one user and ₹301 for another).
+  3. The remaining allocation is **server-side and concurrency-safe**: 1000 → 999 → … → 0. No user may receive it twice. At 0 the promotion is closed.
+  4. The admin dashboard shows the number of allocations remaining.
+  5. It is **not cash, not a withdrawable wallet and not a generic financial balance.** It is represented in the internal **resale-capacity** model, so it can add to the user's ability to list and sell without ever becoming withdrawable, and it stays **separately identifiable** in the ledger and history as a promotional bonus.
+- *How it fits the existing rules:*
+  - It is a **capacity credit** with its own source, `PROMOTIONAL_BONUS`, next to `SELLER_SALE_REWARD` and `REFERRAL_COMMISSION` (D-065): append-only, once per user, corrected only by an exact compensating entry.
+  - Like every capacity credit, it counts only under `POOLED`. While `FEATURE_FLAG_POOLED_RESALE_CAPACITY` is FALSE (`ITEM_BOUND`, A-004, D-051), the grant is **recorded but raises no listing limit**. It takes effect when the owner and counsel approve POOLED; nothing is granted around the flag.
+  - It never feeds checkout (D-065). It is not part of "Total Reward" (C-014 has exactly two components: purchase rewards and confirmed referral commission). It is not a purchase reward and not a commission.
+  - It is shown only where capacity is already shown (the Sell/listing-price screen) and as its own line, "Promotional bonus", in the history. Never on Home as a balance, and never with the words cash, wallet or balance.
+- *Implementation (engineering defaults for P7):*
+  - **Amount:** whole rupees, uniform over the 201 values ₹300–₹500, drawn with a CSPRNG (`secrets`), stored in paise (30,000–50,000, a multiple of 100, enforced by a `CHECK`). The drawn amount is stored with the grant and never recomputed.
+  - **Allocation:** a campaign row (`FIRST_1000`, 1000 slots, owner-set range) and a grant table with `UNIQUE(campaign_id, user_id)` and `UNIQUE(campaign_id, slot_no)`, `CHECK(slot_no BETWEEN 1 AND 1000)`. Allocation runs under a row lock on the campaign row, in the same transaction as the capacity credit, audit and outbox. Remaining = 1000 − grants. A slot is never returned to the pool, so the count only goes down. Race tests cover concurrent sign-ups at the last slots.
+  - **Admin counter:** a service-layer read in P7; the dashboard endpoint and view come with the admin API in P10.
+  - **Policy:** the slot count and range live in a versioned policy (`promotions.first_1000`) and fail closed when missing (like `uploads.rules`).
+  - **When it is granted** and **what happens after fraud** are owner questions (Q-052). This entry does not choose them. *Answered by D-073: the slot is taken when a new account completes registration (OTP, mandatory terms, the registration transaction); a temporary freeze or block locks the bonus, and a permanent ban revokes it through an audited adjustment. The counter is an explicit atomic column (D-073), not a derived count.*
+
+## D-071 — Owned Things: online authorization, and no offline viewing in V1 · Owner decision (P7 prerequisites, 2026-09-29; *engineering defaults refined by D-074*) — approves D-019; resolves Q-023
+- *PDF:* §30 (in-app use only, online authorization, revocation), §45.
+- *Owner, **online**:*
+  - a short-lived server authorization each time content is opened;
+  - an encrypted app-private cache, with keys backed by the Android Keystore;
+  - normal screenshots and screen recording blocked (`FLAG_SECURE`);
+  - no share, export, save, open-with or external file-manager path;
+  - raw GCS/object-storage URLs are never exposed;
+  - **no device binding** (D-065 resolved D-004); access is tied to the authenticated application session.
+- *Owner, **offline**:*
+  - the Owned Things page or option stays visible;
+  - normal marketplace and discovery content does not load, and no new marketplace content is available;
+  - purchased Owned Things content **cannot be opened or played**, because online authorization is required;
+  - **no offline viewing in V1.** Offline access must never be introduced silently later; any future offline mode needs an explicitly approved policy.
+- *Implementation (engineering defaults for P7):*
+  - The content session (`POST /v1/owned-items/{id}/open-session`) is bound to the caller's user **and** backend session (D-005). It expires quickly and is refused for another user or another session. Log-out, session revocation or refresh-token reuse ends it. A revoked, suspended or transferred licence gets `LICENSE_INACTIVE`.
+  - Offline, the app may show the cached list metadata (title and type, no content). `local_content_cache_metadata` holds metadata only, and `purge_required` is set on revocation and applied on sync.
+  - Watermarking stays deferred (D-048, Q-034).
+
+## D-072 — Reward display (C-014) and licence certificates · Owner decisions (P7 prerequisites, 2026-09-29; *engineering defaults refined by D-074: certificates rendered on request, no worker or bucket*) — resolves C-014; specifies the §30/§58 certificate
+- *Owner, rewards (C-014 confirmed):* "Total Reward Earned Today" and "Total Reward" show their two components, **Purchase Rewards** and **Confirmed Referral Commission**. Both are labelled as rewards, never as cash or a withdrawable wallet balance. The ₹5 sale reward and the promotional bonus (D-070) are separate history lines, not components of these totals.
+- *Owner, licence certificate (approved):* a **server-generated PDF** containing: licence ID; product ID and name; product version; licence type; masked owner identity; issue timestamp; licence status; licence version; product/content hash; platform terms version; licence hash. Access is **authenticated**, uses **short-lived authorization**, and there is **no permanent public certificate URL**.
+- *Implementation (engineering defaults for P7):*
+  - Every field comes from the immutable licence row and its references (`public_id`, `product_version_id`, `licence_type_code`, `licence_version`, `product_file_hash`, `platform_terms_version`, `licence_hash`, `issued_at`) plus the current status.
+  - The owner identity is the masked username. No phone number or internal ID appears.
+  - The `certificates` worker generates the PDF on `licence.issued` and again on every licence status change (for example `TRANSFERRED` after a resale), so the printed status is never stale. Earlier versions are kept for history.
+  - `GET /v1/licenses/{id}/certificate` (grantee only; object-level check; admins through the admin API in P10) returns a short-lived, single-purpose access grant. The PDF is then streamed through the API, never as a bucket URL. It is viewed in the app; there is no share or export path.
+
+## D-073 — The first-1000 promotion: what earns a slot, and freezes and bans · Owner decision (P7 prerequisites, 2026-09-29; *grant timing set by the owner in **D-075**: in the consent transaction itself, no worker*) — resolves Q-052; completes D-070
+- *Owner, what earns a slot:* a slot is consumed when a **new** account is successfully created after (a) successful phone OTP verification, (b) acceptance of the required mandatory terms and (c) successful completion of the registration transaction. No purchase and no referral is required. **No slot** for an existing or duplicate phone account, a failed registration, an abandoned or incomplete registration, or a rejected registration. The remaining counter is updated atomically and concurrency-safely.
+- *Owner, freezes and bans:*
+  - The historical grant is **never silently deleted**.
+  - **Temporarily frozen or blocked account:** the bonus stays recorded; its usable resale-capacity contribution is **locked** while the account is blocked; after a legitimate unblock the preserved bonus may become usable again.
+  - **Permanently banned or restricted account:** the bonus becomes **permanently unusable**; its usable contribution is removed from current resale capacity by an **explicit audited adjustment**; the original bonus ledger record is never rewritten or deleted.
+  - Every grant, lock, unlock and permanent revocation is audited.
+- *Owner, the promotion in full:* exactly one bonus per successfully created eligible account; a backend-generated random amount from ₹300 to ₹500 inclusive; at most 1000 grants; an atomic remaining counter; no duplicate grant for the same user; not cash and not withdrawable; it contributes only under the existing resale-capacity rules (D-065, D-070: counted only under `POOLED`).
+- *Owner, confirmed again:* the referral visibility of D-069: Level A shows the full username, the eligible-purchase count and the referrer's own commission, never a phone number; Level B shows the masked username and counts only, with no amounts or commission.
+- *Implementation (engineering defaults for P7):*
+  - **Where the slot is taken.** Registration (`POST /v1/auth/register`, P3) creates the account and its session; the mandatory terms are accepted afterwards, one document at a time, through `POST /v1/consents` (the capability policy's required documents, Q-040). All three conditions first hold when a newly registered account accepts the **last** required document. The slot is allocated in **that** transaction, once. An account that never completes the terms gate is an incomplete registration and never takes a slot. A later acceptance of a newer terms version takes none either (`UNIQUE(campaign_id, user_id)`). While no consent policy is published, the terms gate cannot complete and no slot is taken (fail closed).
+  - **Atomic counter.** `UPDATE … SET remaining_slots = remaining_slots - 1 WHERE code = 'FIRST_1000' AND remaining_slots > 0 RETURNING remaining_slots`, with `CHECK(remaining_slots >= 0)`. `slot_no = total_slots − remaining_after`. It runs in the same transaction as the grant, the capacity credit, the audit entry and the outbox event, so a failure rolls everything back and consumes nothing. At 0 the campaign is `CLOSED` and later accounts get nothing. Race tests cover concurrent completions at the last slots and the same user completing twice at once.
+  - **Status mapping** (`core.users.status`): `FROZEN`, `BLOCKED` and `SUSPENDED` are temporary and **lock** the bonus; a return to `ACTIVE` **unlocks** it; `PERMANENTLY_RESTRICTED` **revokes** it permanently. Account deletion is not covered by this decision (Q-053).
+  - **Append-only records.** `ledger.promotion_grant_events` records `GRANTED`, `LOCKED`, `UNLOCKED` and `REVOKED`, each with actor, reason and the status event that caused it. The grant row never changes. A database guard allows no event after `REVOKED`, and allows `UNLOCKED` only after `LOCKED`.
+  - **Capacity effect** (append-only, in `ledger.resale_capacity_adjustments`):
+    - the grant writes `PROMOTIONAL_BONUS` (+amount);
+    - a lock writes `PROMOTIONAL_BONUS_LOCK` (−amount);
+    - an unlock writes `PROMOTIONAL_BONUS_UNLOCK` (+amount);
+    - each lock and unlock entry is keyed to its event, so a repeated delivery changes nothing;
+    - a revocation of a usable bonus writes `PROMOTIONAL_BONUS_REVOCATION` (−amount). If the bonus is already locked, the lock's removal becomes permanent and no second deduction is written;
+    - the net contribution is therefore always the full amount or zero.
+    - A deficit this leaves carries forward and is flagged (D-054).
+  - **Callers.** P7 builds the grant and the lock, unlock and revoke service interfaces, with tests. The account-status changes that call them come with `core.user_status_events` (P8) and the admin freeze and ban actions (P10). No status change may bypass them.
+  - **User view.** The history line shows "Promotional bonus" with its state: usable, locked while the account is restricted, or no longer usable. It is never shown as cash or a balance.
+
+## D-074 — Phase 7 engineering specifics · Implementation decision (P7, 2026-09-29) — implements D-069 to D-073; refines the engineering defaults of D-070, D-071, D-072 and D-073 where noted (the owner's decisions are unchanged)
+- **Migration `0009_referrals_promotions_access`** (reversible; the P2 → P3 boundary holds, no applied migration edited):
+  - `core.referral_codes`, `core.referral_attribution_offers`, the append-only `core.referrals`;
+  - `ledger.referral_commissions` (immutable facts) and the append-only `ledger.referral_commission_events`, with the derived view `ledger.referral_commission_statuses`;
+  - `core.promotion_campaigns` (seeded `FIRST_1000`: 1000 slots, ₹300–₹500 in ₹1 steps), the append-only `core.promotion_eligibility`, `ledger.promotion_grants` and `ledger.promotion_grant_events`, with the view `ledger.promotion_grant_states`;
+  - the append-only `core.content_sessions`, `core.owned_item_access_events` and `core.certificate_access_grants`;
+  - the seeded `referrals.commission` policy (`rate_bps` 50, PDF §21; `confirmation_delay_hours` 168, owner D-064; `max_levels` 1).
+  - The capacity adjustment sources gain `PROMOTIONAL_BONUS`, `PROMOTIONAL_BONUS_LOCK`, `PROMOTIONAL_BONUS_UNLOCK` and `PROMOTIONAL_BONUS_REVOCATION`.
+- **Database guards** (defence in depth, every role including the owner):
+  - a referral needs the referrer's active code whose counter was just advanced to exactly its `sequence_no`, an active referrer, and a referred account created in the same transaction (so an existing account can never gain a referrer); `UNIQUE(referred)`, `CHECK(referrer ≠ referred)`;
+  - a commission must be `floor(order amount × rate)` of a `COMPLETED` order bought by the referred user, following the recorded referral; `UNIQUE(source_order_id)`;
+  - commission events: `PENDING` first; `CONFIRMED` only after `confirm_after`; `CONFIRMED` and `CANCELLED` mutually exclusive (a partial unique index); `REVERSED` only after `CONFIRMED`;
+  - the campaign counter only goes down by exactly one and never below zero; the campaign's terms never change; a grant's `slot_no` must equal the counter just released and its amount the campaign range; grant events are strictly sequential (`LOCKED` only when usable, `UNLOCKED` only when locked, nothing after `REVOKED`);
+  - every `REFERRAL_COMMISSION` capacity credit needs its confirmed commission (amount and referrer), every commission reversal its `REVERSED` event, every promotional entry its grant or grant event with the exact amount and user;
+  - eligibility needs every mandatory consent of the recorded consent-policy version and an account created after the campaign started (*D-075: the account status is not an eligibility condition*);
+  - content sessions and certificate grants are bound to the caller's live session, their own licence (and, for content, an active owned item and licence), and last at most 15 minutes.
+- **Privilege split** (as in P6): the consumer API role writes only the relationship and request rows (codes, offers, referrals, eligibility, access grants and events). Every value write (commissions, grants, capacity entries) runs on the admin role, in finalization or the order-jobs worker.
+- **Referral attribution** (D-069): `POST /v1/auth/referral-preview` returns the masked referrer and a single-use `referral_confirmation` token (`ro_…`) bound to the sign-up ticket. `POST /v1/auth/register` accepts only that token, as `referral_confirmation`, instead of D-069's sketched `referral: {code, confirmed: true}`: the client never names a referrer and never sends a trusted "confirmed" flag. Any failure answers `409 REFERRAL_UNAVAILABLE` and rolls the registration back, so the ticket stays usable.
+- **Commissions**: created `PENDING` in the §56 transaction (a missing policy blocks finalization, fail closed). The worker confirms them after 7 days, waiting while the referrer is not `ACTIVE`, the order carries a blocking fraud signal, or the order is no longer `COMPLETED`. `cancel_or_reverse_for_order` is the hook for P9 refunds and P10 decisions. Commission status is the event history, so the commission row itself never changes (IMPLEMENTATION_PLAN: "the original row is unchanged").
+- *(Superseded by **D-075**, owner correction: no worker; the bonus is claimed in the consent transaction itself.)* **First-1000 grant timing** (refines D-073's engineering default): the consent transaction that completes the terms gate records **eligibility**, and the order-jobs worker takes the slot in its own transaction, oldest eligibility first. The consumer role never writes capacity. The owner's rules are unchanged: only a completed registration is eligible, the decrement is atomic and never below zero, and a failed transaction consumes nothing. An account temporarily restricted at grant time is granted and locked at once; a permanently restricted one is skipped. D-070's `promotions.first_1000` policy is replaced by the seeded campaign row, whose terms a guard freezes.
+- **Promotion hooks for P8/P10**: `promotions.first_1000.apply_account_status` (lock, unlock, revoke), `lock_bonus`, `unlock_bonus`, `revoke_bonus` and `campaign_status` (the admin dashboard count). Revoking a locked bonus writes no second deduction: the lock's removal becomes permanent.
+- **Owned Things** (refines D-071's engineering default):
+  - an Owned Thing is addressed by its licence ID;
+  - `open-session` returns API paths `/v1/content-sessions/{id}/files/{n}`, and the API streams the bytes (byte ranges, `Cache-Control: no-store`). No signed or raw storage URL is ever returned. The client generates and wraps its own cache keys with the Keystore (D-019), so the server sends no key;
+  - no `local_content_cache_metadata` table: with no device binding the server keeps no per-device state, and `sync-access` derives `purge_required` from the authoritative status;
+  - locally the API reads the storage emulator (`STRADING_STORAGE_EMULATOR_HOST`); in the cloud content answers `503` until the service identity arrives in P12.
+- **Certificates** (refines D-072's engineering default): rendered **on request** from the licence row and its current status (a small deterministic PDF writer, no new dependency), behind a 5-minute grant bound to the user and backend session. Nothing is stored in a bucket, so there is no certificates worker. Each view is audited with the document's SHA-256. Characters outside WinAnsi print as `?`; the product ID beside the title always identifies the product. New licences record `platform_terms_version` (the TERMS version of the order's consent policy) and `licence_version` 1, both inside the licence hash.
+- **Reward display**: `GET /v1/rewards/summary` (today in India Standard Time, and total), `GET /v1/rewards/history` (the promotional bonus as its own line) and `GET /v1/balance-history` (BUY, SELL, REWARD, COMMISSION). The proposed `/v1/earnings/summary` is covered by `/v1/rewards/summary` and not built.
+- **Referral reads**: `GET /v1/referral/code`, `/dashboard`, `/level-a`, `/level-b`, `/commission-history` and `/v1/team`. There is no referral write endpoint.
+- **Test isolation**: P6 test environments close the campaign by default (test-only owner path), so the random bonus never changes their capacity figures. The promotion tests opt in.
+
+## D-075 — The first-1000 bonus is granted in the transaction that accepts the final terms document · Owner correction (P7, 2026-09-29) — supersedes D-074's grant-timing and "Promotion hooks" worker details; confirms D-070 and D-073
+- *Owner:* there is **no worker** for the first-1000 bonus. The bonus happens automatically, in the **same backend and database transaction** in which the newly created user accepts their final required terms document:
+  1. the final required terms document is accepted;
+  2. one remaining slot is claimed atomically;
+  3. a random ₹300–₹500 bonus is generated;
+  4. the immutable promotion grant is created;
+  5. the audit event is created;
+  6. the corresponding resale-capacity entry is added;
+  7. the transaction commits.
+- No background worker, no delayed grant, no polling, no queue. If any part fails, the entire transaction rolls back and the slot stays available.
+- The consumer/client never writes the financial or capacity ledger directly; the grant uses the trusted backend and database transaction pattern.
+- Every earlier rule stands: at most 1000 grants; exactly one per eligible user; none for duplicate or existing accounts, or for failed, abandoned or rejected registrations; atomic last-slot concurrency protection; ₹300–₹500 inclusive; the original grant immutable; complete audit history; a freeze locks the usable listing value; a legitimate unblock restores it; a permanent ban creates an audited removal; no cash, withdrawal or wallet.
+- **Account status and the bonus** (*owner, 2026-09-29, before the P7 commit*): the account status affects only the bonus's **usable capacity state**, never the **eligibility to receive the grant**. Once the D-073 registration and terms conditions are met, the account receives the grant whatever its status: the slot is claimed and the immutable grant, its history and audit records and its capacity entry are created. If the account is already frozen, blocked or suspended at that moment, the same transaction immediately records the bonus as `LOCKED` (a `LOCKED` event and a `PROMOTIONAL_BONUS_LOCK` entry, so nothing is usable), and a legitimate unblock restores it. If it is already permanently restricted, the same transaction records the audited removal (`REVOKED` and a `PROMOTIONAL_BONUS_REVOCATION` entry). The result is exactly what a status change right after the grant would produce. A brand-new account is normally never restricted; this only keeps the rule consistent if it ever is.
+- *Implementation:*
+  - **The trusted function.** `ledger.claim_first_1000_bonus(user, consent_policy_version, actor)` is `SECURITY DEFINER`, owned by the migrator role, with a fixed `search_path` (the same pattern as the audit-log trigger, D-025). The consumer API role has EXECUTE on it and **no** INSERT or UPDATE on the eligibility, grant, grant-event, campaign or capacity tables (its former INSERT on `promotion_eligibility` is removed).
+  - **What the function does.** It re-checks eligibility itself: a campaign `OPEN`; an account created after the campaign started (whatever its status); every mandatory document of that consent-policy version accepted; no earlier grant, under a per-user advisory lock. It reads the account row `FOR SHARE`, so a concurrent status change waits for the claim to commit (and then locks the new grant through `apply_account_status`), or the claim waits for the status change and sees it. It then:
+    - writes the eligibility row;
+    - claims the slot with `UPDATE … SET remaining_slots = remaining_slots - 1 … WHERE remaining_slots > 0` (the row lock serializes concurrent claims; `CLOSED` at zero);
+    - draws the amount from `gen_random_uuid()` (PostgreSQL's strong random source), by rejection sampling over the 201 whole-rupee values, so there is no modulo bias;
+    - writes the grant, the `GRANTED` event and the `PROMOTIONAL_BONUS` capacity credit, under the same per-user capacity lock as the application;
+    - for an account already `FROZEN`, `BLOCKED` or `SUSPENDED`, writes the `LOCKED` event (cause `ACCOUNT_<status>`) and the `PROMOTIONAL_BONUS_LOCK` entry; for one already `PERMANENTLY_RESTRICTED`, the `REVOKED` event and the `PROMOTIONAL_BONUS_REVOCATION` entry.
+  - When the account is not eligible, the user already has a grant, or the campaign is closed, it grants nothing and raises nothing, so the consent itself still succeeds. Every table guard of D-074 still checks each write.
+  - **The caller.** `POST /v1/consents`: when the acceptance completes the terms gate, `promotions.first_1000.claim_on_terms_completed` calls the function and then adds the audit entry (`promotion.bonus_granted`, plus `promotion.bonus_locked` or `promotion.bonus_revoked` when the account was already restricted) and the outbox events, all in the consent's transaction. Any failure rolls back the consent, the slot, the grant and the credit together.
+  - **Removed:** the worker job (`grant_pending`, `grant_one`) and the Python amount draw. The order-jobs worker no longer touches the promotion.
+  - **Restricted accounts:** *(an earlier draft of this correction made a non-`ACTIVE` account ineligible; the owner rejected that before the commit.)* The status never blocks the grant; it sets the starting state as described above. The eligibility guard no longer checks the status either. Later locks, unlocks and revocations are unchanged (`apply_account_status`, admin role). Accounts in `DELETION_PENDING` are treated like `ACTIVE` here; the bonus on account deletion stays open (Q-053).
+  - **Tests:** the test template database starts with the campaign closed, so tests about other things never receive the random credit; the promotion tests reopen it.

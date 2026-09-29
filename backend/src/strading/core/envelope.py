@@ -16,6 +16,7 @@ from starlette.responses import JSONResponse
 
 from strading.core.ids import new_request_id
 from strading.core.request_context import get_request_id
+from strading.domain.money import money_json
 
 
 class StrictModel(BaseModel):
@@ -36,6 +37,10 @@ class MoneyOut(StrictModel):
 
     amount_paise: int
     display: str
+
+
+def money_out(amount_paise: int) -> MoneyOut:
+    return MoneyOut(**money_json(amount_paise))
 
 
 class ErrorBody(StrictModel):

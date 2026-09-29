@@ -4,7 +4,8 @@
     python -m strading.jobs.worker --once     # run every job once, then exit
 
 Each pass runs, in order: order expiry (29-minute lock), evidence acceptance, the seller
-evidence timers and automatic verification (``strading.payments.jobs``). Every job is
+evidence timers, automatic verification and commission confirmation
+(``strading.payments.jobs``). The first-1000 bonus is never a job (D-074). Every job is
 idempotent and uses row locks, so several workers (or a retried pass) never double-apply.
 """
 

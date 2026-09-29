@@ -16,8 +16,10 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
+from strading.audit.writer import Actor
 from strading.core.ids import new_public_id, uuid7
 from strading.listings import capacity
+from strading.referrals import commissions
 from tests.integration.auth_helpers import Account, bearer
 from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import PERMISSION_DENIED, database, execute, expect_sqlstate
@@ -33,6 +35,7 @@ from tests.integration.order_helpers import (
     scalar,
     submit_evidence,
 )
+from tests.integration.referral_helpers import seed_confirmed_commission
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -103,8 +106,9 @@ async def test_the_owner_formula_purchase_reward_commission_and_sale_reward(
         # The seller's ₹5 successful-sale reward: a reward-ledger entry and a capacity credit.
         assert await _credits(env, source_ref=order_uuid) == [("SELLER_SALE_REWARD", 500, "SYSTEM")]
         # A confirmed ₹20 commission (P7 calls this on CONFIRMED) and the buyer's own ₹5 from a
-        # later successful sale, through the same interface.
-        commission = uuid7()
+        # later successful sale, through the same interface. The commission is a real,
+        # confirmed one: a database guard refuses a credit without it (D-074).
+        commission, commission_order = await seed_confirmed_commission(db_urls, buyer_id, 2_000)
         await _admin(
             env,
             lambda s: capacity.credit_capacity(
@@ -130,14 +134,15 @@ async def test_the_owner_formula_purchase_reward_commission_and_sale_reward(
         # ₹2,000 + ₹129 + ₹20 + ₹5 = ₹2,154, shown only as the listing limit.
         limit = await _listing_limit(env, buyer)
         assert limit["max_allowed"] == {"amount_paise": 215_400, "display": "₹2,154"}
-        # A commission reversal is a compensating entry; the original row is untouched.
+        # A commission reversal is a compensating entry; the original row is untouched. P7
+        # reverses through the commission (a REVERSED event first, then the capacity entry).
         reversal = await _admin(
             env,
-            lambda s: capacity.reverse_capacity_credit(
-                s, source="REFERRAL_COMMISSION", source_ref=commission, reason="refund"
+            lambda s: commissions.cancel_or_reverse_for_order(
+                s, order_id=commission_order, reason="refund", actor=Actor.system("test")
             ),
         )
-        assert reversal is not None
+        assert reversal == "REVERSED"
         assert await _credits(env, source_ref=commission) == [
             ("REFERRAL_COMMISSION", 2_000, "SYSTEM"),
             ("REFERRAL_COMMISSION_REVERSAL", -2_000, "SYSTEM"),
@@ -201,7 +206,7 @@ async def test_concurrent_credits_for_one_source_record_one(db_urls: DbUrls) -> 
     async with p6_env(db_urls) as env:
         member = await env.member("racecredit")
         member_id = await user_id(db_urls, member.public_id)
-        source = uuid7()
+        source, _ = await seed_confirmed_commission(db_urls, member_id, 1_000)
 
         async def credit() -> str | None:
             result: str | None = await _admin(
@@ -235,7 +240,7 @@ async def test_the_database_guards_capacity_credits(db_urls: DbUrls) -> None:
                 f"{amount}, 'DELTA', 'probe', 'SYSTEM', '{source}', '{ref}')"
             )
 
-        ref = uuid7()
+        ref, _ = await seed_confirmed_commission(db_urls, member_id, 100)
         # A credit is positive; a reversal needs its credit and must negate it exactly.
         await expect_sqlstate(
             db_urls.admin, insert("REFERRAL_COMMISSION", -100, ref), CHECK_VIOLATION

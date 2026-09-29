@@ -29,6 +29,8 @@ IntegrityMode = Literal["stub", "play"]
 # GCS bucket names: 3-63 lowercase letters, digits, dashes, dots or underscores.
 _BUCKET_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$"
 _ENDPOINT_PATTERN = r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+# An HTTPS origin with an optional path, no query or fragment (referral App Links, D-069).
+_HTTPS_BASE_PATTERN = r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$"
 
 
 class Settings(BaseSettings):
@@ -111,6 +113,21 @@ class Settings(BaseSettings):
     qr_url_ttl_seconds: int = Field(default=300, ge=60, le=1800)
     # The worker's ceiling: an uploads.rules limit above it makes the policy invalid.
     media_max_file_bytes: int = Field(default=2 * 1024**3, ge=1024, le=2 * 1024**3)
+    # ---- referrals, Owned Things and certificates (P7: D-069, D-071, D-072, D-074) ----
+    # HTTPS base of the verified App Link that carries a referral code (D-069). The owner's
+    # domain is needed before the Android phase; until it is set, no share link is offered.
+    referral_link_base_url: str | None = Field(default=None, pattern=_HTTPS_BASE_PATTERN)
+    # A referral confirmation token lives at most this long (and never beyond its ticket).
+    referral_offer_ttl_seconds: int = Field(default=600, ge=60, le=1800)
+    # Short-lived authorizations (the database refuses anything over 15 minutes).
+    content_session_ttl_seconds: int = Field(default=300, ge=60, le=900)
+    certificate_grant_ttl_seconds: int = Field(default=300, ge=60, le=900)
+    # Local/test only: the storage emulator the API reads Owned Things content from. The
+    # cloud reads through the service identity (P12); until then content is unavailable there.
+    storage_emulator_host: str | None = Field(default=None, pattern=_ENDPOINT_PATTERN)
+    # Engineering abuse limits (not business limits).
+    content_open_limit_per_user_per_hour: int = Field(default=240, ge=1, le=100_000)
+    certificate_limit_per_user_per_hour: int = Field(default=60, ge=1, le=10_000)
 
     @model_validator(mode="after")
     def _enforce_environment_rules(self) -> Settings:
@@ -127,7 +144,7 @@ class Settings(BaseSettings):
             # FIREBASE_AUTH_EMULATOR_HOST makes Google SDKs accept unsigned tokens (D-038).
             raise ValueError("The Firebase Auth emulator is only allowed in local and test.")
         if self.env not in _EMULATOR_ENVIRONMENTS and (
-            self.storage_public_endpoint or self.storage_signing_key
+            self.storage_public_endpoint or self.storage_signing_key or self.storage_emulator_host
         ):
             # Local signing keys and the storage emulator never reach the cloud (D-047).
             raise ValueError("The storage emulator and local signing are only for local and test.")

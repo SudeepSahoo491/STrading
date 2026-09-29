@@ -35,7 +35,7 @@ Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62
 ## 2. App entry and authentication (§3)
 ```
 Splash → (session valid?) → Home
-          └─ no → Phone entry → OTP entry → [new user: choose username (required, D-043) + referral code (optional?, Q-019)]
+          └─ no → Phone entry → OTP entry → [new user: choose username (required, D-043); if opened from a referral link: confirm the referral (D-069)]
                   → Mandatory terms & behaviour rules acceptance (§0A) → Home
 ```
 - **Phone entry:** country fixed to +91 (A-001); number validation; "Send OTP". Errors: invalid number, rate limited ("Too many attempts, try again in N min"), integrity failure ("This device can't be verified").
@@ -45,13 +45,14 @@ Splash → (session valid?) → Home
   - Hint: "3–30 characters: letters, numbers and _. Must start with a letter. You can't change it later."
   - Errors: invalid format; "This username is not available" (a case-insensitive match, or a name reserved against staff/system/platform impersonation; the app never shows why, Q-039/D-067).
   - There is no username-change option anywhere in the consumer app.
+- **Referral (D-069):** there is **no referral-code field**. Only when the app was opened from a referrer's link, a card shows "You were invited by su***p" with **Confirm referral** and **Continue without referral**. Nothing is recorded unless the user taps Confirm. A referral cannot be added after the account exists.
 - **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. Declining blocks marketplace features (§0A).
 - **Account restricted states:** FROZEN / BLOCKED / SUSPENDED screens with the reason category and a Customer Care entry.
 
 ## 3. Navigation (§23)
 Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 - **Top-right message box icon (§24)** on Home, and proposed on all tabs, with an unread badge. It opens the inbox with sections: *All · Orders · Reports · Support · Security*.
-- **Offline (§30):** a banner "You're offline". BUY, SELL and TEAM show an offline state. In MY, only **Owned Things** stays available: the list is visible, but opening an item needs a connection unless an offline policy is added later.
+- **Offline (§30):** a banner "You're offline". BUY, SELL and TEAM show an offline state. In MY, only **Owned Things** stays visible: the list may show cached titles, but no item opens or plays offline ("Connect to the internet to open this item"). Discovery and new marketplace content do not load. V1 has no offline viewing, and it is never added without an explicitly approved policy (D-071).
 - **Maintenance mode** (remote config) shows a full-screen notice.
 
 ## 4. HOME (§24)
@@ -139,19 +140,21 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 ## 8. TEAM (§19, §29)
 - **Top:** referral code, Copy, Share referral link.
 - **Cards:** Total Direct Referrals · Level A Transactions · Commission Earned (**Daily** + **Total**).
-- **LEVEL A list:** user (masked), eligible transactions, commission.
-- **LEVEL B list:** users referred by Level A, display only, with the label "Commission: ₹0 from Level B".
+- **LEVEL A list:** username, eligible transactions, commission (PDF §29, D-069). Never a phone number.
+- **LEVEL B list:** users referred by Level A, display only: masked usernames and counts, with the label "Commission: ₹0 from Level B". Never phone numbers or amounts (D-069).
 - **Referral dashboard:** total referrals, active direct referrals, eligible transaction volume, commission earned, pending commission, reversed commission.
 - Commission wording: "Referral commission (platform credit)". Never "cash".
 
 ## 9. MY (§21A, §30, §31, §32)
 - **Header:** username, UID, `•••1234`.
-- **Total Reward Earned Today** = Purchase Rewards + Confirmed Referral Commission, with both components shown underneath (C-014). **Total Earned** follows the same separation.
+- **Total Reward Earned Today** and **Total Reward** = Purchase Rewards + Confirmed Referral Commission, with both components shown underneath and labelled as rewards, never cash or a wallet balance (C-014, D-072).
+- **Promotional bonus (D-070):** if the user received one, a single line "Promotional bonus ₹467 — adds to the price you can set when listing. Not cash." in the history, and its effect appears only in the Sell screen's maximum price. Never on Home as a balance. The line shows its state (D-073): usable; "Locked while your account is restricted"; or "No longer usable" after a permanent restriction.
 - **Behaviour Points:** "8.0 / 10". Tapping opens the history (each event: date, rule, change, before→after, related order) and the applicable rules text.
 - **Sections:** **Owned Things** · Balance History · Purchases · Sales · Reward History · Commission History · Security (sessions list/revoke, step-up) · Privacy · Account Settings · Log Out · Terms · Privacy Policy. **Customer Care** is an icon at the bottom.
 - **Owned Things (§30):**
   - A library grid showing type icon, title, licence status (Active / Revoked / Transferred) and the last sync time.
-  - Open → `open-session` → in-app viewer: photo viewer, PDF/eBook reader, video/audio player. Watermark overlay, `FLAG_SECURE`.
+  - Open → `open-session` → in-app viewer: photo viewer, PDF/eBook reader, video/audio player. `FLAG_SECURE` (watermarking deferred, D-048).
+  - Licence certificate (D-072): "View certificate" opens the server-generated PDF in the in-app viewer; no download, share or export.
   - **No** download, save-as, share, "open with" or export controls.
   - Errors: "Licence no longer active", "Connect to the internet to open this item", "Access suspended — contact support".
 - **Balance History (§31):**
