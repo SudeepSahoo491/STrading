@@ -486,7 +486,7 @@ Built to D-069 to D-073 and D-075, with the engineering specifics in D-074.
 - No automatic punishment comes from a single heuristic. Signals create cases only.
 
 
-### P8 status (2026-09-29): IMPLEMENTED on `feature/p8-behaviour-fraud`, verification in the phase report; NOT committed
+### P8 status (2026-09-29): COMPLETE and merged into `develop` (`feature/p8-behaviour-fraud`, commit `44d7a09`, merge commit `c99f76b`; CI green on the feature branch)
 Built to the owner's D-076, with the engineering specifics in D-077.
 - **Migration `0010_behaviour_fraud_controls`** (reversible): status history and the trusted status function, restrictions, behaviour accounts, help requests, referral-accountability cases and items, false-UTR incidents, the account penalty ledger, risk review cases, listing risk assessments, product reports, session security events, blocked phones; one active session per account; the retired `PERMANENTLY_RESTRICTED`.
 - **APIs:** `GET /v1/behaviour/summary`, `GET /v1/behaviour/history`, `POST /v1/behaviour/help-request`, `POST /v1/products/{id}/report`; `/v1/me` gains `behaviour_points_display`; orders show the buyer's `outstanding_penalty`; refresh and step-up revoke on a failed integrity verdict.

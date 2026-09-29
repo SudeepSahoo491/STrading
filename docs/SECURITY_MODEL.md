@@ -104,10 +104,11 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 | Lower reward rate override (D-064 item 3) | — | — | — | 🔐 only with the capability SUPER_ADMIN delegated | 🔐 |
 | Delegate the reward-override capability to an ADMIN (D-064 item 3) | — | — | — | — | 🔐 |
 | Exceed global reward maximum (D-030; ceiling and second approval still open, C-004) | — | — | — | — | 🔐 |
-| Behaviour adjustments / restore to 4 | — | — | — | 🔐 | 🔐 |
+| Behaviour restoration (first +0.5, later the admin's amount; D-076) and keep-restricted decisions | — | — | — | 🔐 | 🔐 |
 | Freeze/block/unblock users, referrer freeze | — | — | — | 🔐 | 🔐 |
 | Rename a consumer username (D-043; audited, reason required; whether step-up is needed is decided in P10) | — | — | — | ✅ | ✅ |
-| Buyer false-UTR penalty | — | — | 🔐 | 🔐 | 🔐 |
+| Mark a false-UTR incident (payment-review deciders) | — | — | 🔐 | 🔐 | 🔐 |
+| Set the false-UTR penalty amount on the penalty case (owner Q-054, D-076) | — | — | — | 🔐 | 🔐 |
 | ~~Approve seller payment destinations~~ (withdrawn: D-062 item 2 has no approval system) | — | — | — | — | — |
 | Remote UI config | — | — | — | ✅ | ✅ |
 | Economic policy change (D-032) | — | — | propose | propose | 🔐 approve |
