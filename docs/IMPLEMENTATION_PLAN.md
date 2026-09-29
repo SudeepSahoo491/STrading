@@ -427,8 +427,8 @@ Implementation starts only when the owner gives the explicit command **`START IM
   - a lock and an unlock net to zero, a repeated delivery changes nothing, and nothing follows a revocation;
   - the grant row is never updated or deleted.
 
-### P7 status (2026-09-29): IMPLEMENTED and verified on `feature/p7-referrals-owned-things`, NOT committed
-Built to D-069 to D-073, with the engineering specifics in D-074.
+### P7 status (2026-09-29): COMPLETE and merged into `develop` (`feature/p7-referrals-owned-things`, commits `9d6a6a6` and `f83f37d`, merge commit `1c0d969`; CI green on the feature branch)
+Built to D-069 to D-073 and D-075, with the engineering specifics in D-074.
 - **Migration `0009_referrals_promotions_access`** (reversible): referral codes, attribution offers and referrals; immutable commissions with append-only status events; the first-1000 campaign, eligibility, grants and grant events; content sessions, access events and certificate grants. Database guards, grants and seeds as listed in D-074.
 - **APIs:**
   - `POST /v1/auth/referral-preview`, and `referral_confirmation` on `POST /v1/auth/register`;
@@ -443,11 +443,11 @@ Built to D-069 to D-073, with the engineering specifics in D-074.
   - `referrals.commissions.cancel_or_reverse_for_order`;
   - `promotions.first_1000.apply_account_status`, `lock_bonus`, `unlock_bonus`, `revoke_bonus` and `campaign_status` (the claim itself is `claim_on_terms_completed`, called by `/v1/consents`).
 - **Not built, by decision:** `/v1/earnings/summary` (covered by `/v1/rewards/summary`), `local_content_cache_metadata` (no device state), the certificates worker and bucket (rendered on request), any offline access, any referral write endpoint, and any licence-transfer endpoint.
-- **Tests added:** 13 unit tests (`test_p7_units.py`, including a Hypothesis property on the bonus draw) and 39 PostgreSQL integration tests: attribution 9, commissions 9, promotion 11, Owned Things 8, licences and rewards 2. They include the race tests (concurrent sign-ups under one referrer, concurrent commission confirmations, concurrent grants at the last slots) and the 1,000-grant ceiling.
+- **Tests added:** 29 unit test cases (`test_p7_units.py`) and 39 PostgreSQL integration tests: attribution 9, commissions 9, promotion 11, Owned Things 8, licences and rewards 2. They include the race tests (concurrent sign-ups under one referrer, concurrent commission confirmations, concurrent grants at the last slots) and the 1,000-grant ceiling.
 - **Existing tests adjusted for P7:**
   - capacity credits now reference real confirmed commissions (a new guard requires them);
   - the test template starts with the promotion closed so the random bonus never changes other tests' figures, and the promotion tests reopen it;
-  - the seed audit count (22) and the public-route list include P7;
+  - the seed audit counts (22, in the permissions and audit-chain tests) and the public-route list include P7;
   - the OpenAPI test lists the P7 paths and forbids transfer, withdrawal, wallet, download, share, export and offline endpoints.
 - **Still open, not blocking:**
   - the rest of C-007 (P8);
