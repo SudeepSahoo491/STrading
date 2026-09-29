@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from strading.db.models.conduct import AccountRestriction
 from strading.db.models.identity import CONSENT_DOCUMENTS, ConsentRecord
 from strading.runtime_config import get_current_policy
 
@@ -96,13 +97,21 @@ async def load_policy(session: AsyncSession) -> ConsentPolicy | None:
 
 
 async def restricted_capabilities(session: AsyncSession, user_id: uuid.UUID) -> frozenset[str]:
-    """Capabilities removed by behaviour restrictions or open blocking cases (P8).
+    """Capabilities removed by account restrictions (P8, owner D-076).
 
-    P3 has no restriction sources yet, so nothing is removed here; account status and
-    terms still apply.
+    An active restriction (behaviour floor, referral accountability or an admin decision)
+    removes every marketplace capability. The restriction also freezes the account's status,
+    which already removes them; this is the second line of defence. A restricted account keeps
+    sign-in, history, rewards, commission and help, which need no capability.
     """
-    del session, user_id
-    return frozenset()
+    restricted = (
+        await session.execute(
+            select(AccountRestriction.id).where(
+                AccountRestriction.user_id == user_id, AccountRestriction.lifted_at.is_(None)
+            )
+        )
+    ).first()
+    return frozenset(CAPABILITIES) if restricted is not None else frozenset()
 
 
 async def accepted_documents(session: AsyncSession, user_id: uuid.UUID) -> set[tuple[str, str]]:

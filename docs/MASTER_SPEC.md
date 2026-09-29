@@ -431,13 +431,13 @@ All authoritative changes are **transactional and idempotent**.
 - **Intervention threshold.** At **4 points or below**, create an `ADMIN_INTERVENTION` case. The admin may warn, freeze specific transactions, freeze account activity, block the account, or permanently restrict/freeze it where policy permits. The decision and reason are audited.
 - **Buyer false-UTR rule.**
   - After **3 incidents** of a wrong or fake UTR submitted without a genuine transaction, where the buyer cannot provide verified proof, create a penalty case.
-  - The penalty amount/range comes from **versioned policy config** and may be linked to the attempted product amount. Alternatively the admin may **block the account, and can unblock later**.
+  - The penalty amount/range comes from **versioned policy config** and may be linked to the attempted product amount. Alternatively the admin may **block the account, and can unblock later**. ✅ *Owner (Q-054, D-076 item 4): no formula or policy; the third qualifying incident opens a penalty case and the admin enters the exact amount.*
   - Historical financial records are never silently debited; create an auditable penalty/adjustment entry.
   - Keep a distinct incident history and **never erase it**, even if the account is later reactivated.
 - **Recovery.** Getting points back needs **admin intervention to bring the user up to 4** (to unfreeze). After that, points rise toward 10 by **+0.1 per successful buy** and **+0.1 per successful seller UTR submission**. ❓ Q-006 / Q-007.
 - **Referral accountability (§0A, §21A):**
   - If **≥10 distinct direct referrals** of a user receive a qualifying BLOCKED or FROZEN status event, **in any order** (not the first ten chronologically), create a referrer-accountability / admin freeze case. Both the **referral link and the referrer** are blocked through the admin.
-  - **Also a red flag:** "train-row wise **3** referred users got banned" (§0A). **Also:** "the first **4** referred people #1–#4 blocked → the same condition as 10 applies; admin controls from there" (§21A). ⚠ CONFLICT C-007.
+  - **Also a red flag:** "train-row wise **3** referred users got banned" (§0A). **Also:** "the first **4** referred people #1–#4 blocked → the same condition as 10 applies; admin controls from there" (§21A). ✅ C-007 resolved by the owner (D-076 item 1): 10 distinct, or #1–#4 all restricted or frozen (the "3" wording is superseded); either opens a case and freezes the referrer and the link automatically, reversibly; the admin decides.
   - Every referral is recorded with its **sequence** (who was referred after whom from a single referrer).
   - **Store:** referrer_user_id, affected_referral_user_id, referral relationship, qualifying status event, threshold count at the time, case_id, admin decision, timestamp.
   - Restoring a referred account never deletes historical behaviour events.

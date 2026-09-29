@@ -21,7 +21,7 @@ from strading.core.envelope import SuccessEnvelope, success
 from strading.runtime_config import publish_policy_version
 from tests.integration.auth_helpers import Account, AuthApi, api_client, bearer, build_app
 from tests.integration.conftest import DbUrls
-from tests.integration.db_helpers import database, execute
+from tests.integration.db_helpers import database, execute, set_user_status
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -172,7 +172,8 @@ async def test_a_new_terms_version_requires_acceptance_again(api: AuthApi, db_ur
     assert me["terms_required"] == [{"document_type": "TERMS", "version": "t-2"}]
 
 
-@pytest.mark.parametrize("status", ["FROZEN", "BLOCKED", "SUSPENDED", "PERMANENTLY_RESTRICTED"])
+# PERMANENTLY_RESTRICTED is retired: there is no permanent restriction (D-076 item 2).
+@pytest.mark.parametrize("status", ["FROZEN", "BLOCKED", "SUSPENDED"])
 async def test_restricted_accounts_have_no_capabilities(
     api: AuthApi, db_urls: DbUrls, status: str
 ) -> None:
@@ -180,7 +181,7 @@ async def test_restricted_accounts_have_no_capabilities(
     alice = await api.sign_up(ALICE, "alice")
     for document, version in POLICY["documents"].items():
         await _accept(api, alice, document, version)
-    await execute(db_urls.migrator, f"UPDATE core.users SET status = '{status}'")
+    await set_user_status(db_urls.migrator, status)
 
     me = await _me(api, alice)
     buy = await api.client.post("/v1/__test__/buy", headers=bearer(alice.access_token))

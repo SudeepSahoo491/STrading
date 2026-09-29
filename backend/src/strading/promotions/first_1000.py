@@ -1,4 +1,5 @@
-"""The first-1000-users promotional bonus (owner decisions D-070, D-073 and D-075; D-074).
+"""The first-1000-users promotional bonus (owner decisions D-070, D-073, D-075 and D-076;
+D-074).
 
 **Granted in the same transaction as the final terms acceptance. No worker, no queue, no
 delay.** Registration creates the account first and the mandatory terms are accepted
@@ -16,9 +17,9 @@ afterwards through ``/v1/consents``. When that consent completes the terms gate,
    whole rupees (201 values, no modulo bias), and writes the eligibility row, the immutable
    grant, the ``GRANTED`` event and the ``PROMOTIONAL_BONUS`` capacity credit;
 4. the status sets only the bonus's usable state: an account already under a temporary
-   restriction gets the grant ``LOCKED`` at once, one already permanently restricted gets it
-   ``REVOKED`` at once, each with its event and capacity entry (an unblock later restores a
-   locked bonus through ``apply_account_status``);
+   restriction gets the grant ``LOCKED`` at once, with its event and capacity entry (an unblock
+   later restores it through ``apply_account_status``). The function's ``REVOKED`` branch for
+   ``PERMANENTLY_RESTRICTED`` can no longer run: that status is retired (D-076 item 2);
 5. back here, the audit entries and the outbox events are added; then the consent commits.
 
 Any failure anywhere rolls the whole transaction back, consent included, so the slot stays
@@ -31,13 +32,13 @@ rejected registration never completes the gate; newer terms accepted later grant
 a wallet, never used at checkout, and counted only under ``POOLED`` like every capacity credit
 (D-065). It is not part of "Total Reward" (C-014, D-072).
 
-**Freezes and bans** (owner D-073; the callers arrive with P8 status events and P10 staff
-actions, on the admin role): ``apply_account_status`` maps a temporary restriction (``FROZEN``,
-``BLOCKED``, ``SUSPENDED``) to ``lock``, a return to ``ACTIVE`` to ``unlock`` and
-``PERMANENTLY_RESTRICTED`` to ``revoke``. A lock removes the usable contribution with a
-``PROMOTIONAL_BONUS_LOCK`` entry, an unlock restores it, a revocation removes it for good (or
-makes a lock's removal permanent). The grant row never changes; every step is an append-only
-event and an audit entry. Account deletion is not covered (Q-053).
+**Freezes** (owner D-073, D-076; called by ``accounts.status.change_status`` for every
+status change, on the admin role): ``apply_account_status`` maps a restriction (``FROZEN``,
+``BLOCKED``, ``SUSPENDED``) to ``lock`` and a return to ``ACTIVE`` to ``unlock``. A lock removes
+the usable contribution with a ``PROMOTIONAL_BONUS_LOCK`` entry and an unlock restores it.
+There is no permanent restriction, so a bonus is never revoked (D-076 item 2 supersedes D-073's
+removal on a permanent ban). The grant row never changes; every step is an append-only event
+and an audit entry. Account deletion is not covered (Q-053).
 """
 
 from __future__ import annotations
@@ -63,12 +64,11 @@ logger = logging.getLogger(__name__)
 
 CAMPAIGN_CODE: Final = "FIRST_1000"
 CLAIM_ACTOR: Final = Actor.system("promotion")
-# Owner D-073: a temporary restriction locks the bonus; a permanent one revokes it.
+# Owner D-073, D-076: a restriction locks the bonus; every restriction is reversible.
 TEMPORARY_RESTRICTIONS: Final = frozenset({"FROZEN", "BLOCKED", "SUSPENDED"})
-PERMANENT_RESTRICTIONS: Final = frozenset({"PERMANENTLY_RESTRICTED"})
 
 GrantState = Literal["USABLE", "LOCKED", "REVOKED"]
-GrantAction = Literal["LOCKED", "UNLOCKED", "REVOKED"]
+GrantAction = Literal["LOCKED", "UNLOCKED"]
 
 _CLAIM = text(
     "SELECT o_grant_id, o_grant_public_id, o_slot_no, o_amount_paise, o_remaining_slots, "
@@ -227,7 +227,7 @@ async def _event(
     return event_id
 
 
-# ---- lock, unlock and revoke (hooks for P8 status events and P10 staff actions) ------------
+# ---- lock and unlock (called for every account status change) -------------------------------
 async def _grant_for(session: AsyncSession, user_id: uuid.UUID) -> PromotionGrant | None:
     return (
         await session.execute(
@@ -280,7 +280,7 @@ async def _apply(
         or (action == "LOCKED" and state != "USABLE")
         or (action == "UNLOCKED" and state != "LOCKED")
     ):
-        return False  # already in the requested state, or revoked for good
+        return False  # already in the requested state (a revoked grant stays revoked)
     event_id = await _event(
         session,
         grant_id,
@@ -291,25 +291,19 @@ async def _apply(
         reason=reason,
         cause_ref=cause_ref,
     )
-    source: capacity.PromotionSource | None
+    source: capacity.PromotionSource
     if action == "LOCKED":
         source, amount = "PROMOTIONAL_BONUS_LOCK", -grant.amount_paise
-    elif action == "UNLOCKED":
-        source, amount = "PROMOTIONAL_BONUS_UNLOCK", grant.amount_paise
-    elif state == "USABLE":
-        source, amount = "PROMOTIONAL_BONUS_REVOCATION", -grant.amount_paise
     else:
-        source, amount = None, 0  # revoking a locked bonus: its removal becomes permanent
-    if source is not None:
-        await capacity.record_promotion_entry(
-            session,
-            user_id=grant.user_id,
-            source=source,
-            source_ref=event_id,
-            amount_paise=amount,
-            reason=f"{reason} ({grant.public_id})",
-            flag_deficit=action == "REVOKED",
-        )
+        source, amount = "PROMOTIONAL_BONUS_UNLOCK", grant.amount_paise
+    await capacity.record_promotion_entry(
+        session,
+        user_id=grant.user_id,
+        source=source,
+        source_ref=event_id,
+        amount_paise=amount,
+        reason=f"{reason} ({grant.public_id})",
+    )
     await record_audit(
         session,
         actor=actor,
@@ -366,22 +360,6 @@ async def unlock_bonus(
     )
 
 
-async def revoke_bonus(
-    session: AsyncSession,
-    *,
-    user_id: uuid.UUID,
-    actor: Actor,
-    cause: str,
-    reason: str,
-    cause_ref: uuid.UUID | None = None,
-) -> bool:
-    """Make the bonus permanently unusable after a permanent ban (an audited removal)."""
-    grant = await _grant_for(session, user_id)
-    return grant is not None and await _apply(
-        session, grant.id, "REVOKED", actor=actor, cause=cause, reason=reason, cause_ref=cause_ref
-    )
-
-
 async def apply_account_status(
     session: AsyncSession,
     *,
@@ -391,9 +369,9 @@ async def apply_account_status(
     reason: str,
     cause_ref: uuid.UUID | None = None,
 ) -> GrantAction | None:
-    """The one entry point for account-status changes (P8 status events, P10 staff actions):
-    a temporary restriction locks, ``ACTIVE`` unlocks, a permanent restriction revokes. Other
-    statuses (account deletion, Q-053) change nothing. Returns the action taken, if any."""
+    """The one entry point for account-status changes (``accounts.status.change_status``):
+    a restriction locks and ``ACTIVE`` unlocks. Other statuses (account deletion, Q-053)
+    change nothing. Returns the action taken, if any."""
     cause = f"ACCOUNT_{new_status}"
     if new_status in TEMPORARY_RESTRICTIONS:
         done = await lock_bonus(
@@ -405,11 +383,6 @@ async def apply_account_status(
             session, user_id=user_id, actor=actor, cause=cause, reason=reason, cause_ref=cause_ref
         )
         return "UNLOCKED" if done else None
-    if new_status in PERMANENT_RESTRICTIONS:
-        done = await revoke_bonus(
-            session, user_id=user_id, actor=actor, cause=cause, reason=reason, cause_ref=cause_ref
-        )
-        return "REVOKED" if done else None
     return None
 
 

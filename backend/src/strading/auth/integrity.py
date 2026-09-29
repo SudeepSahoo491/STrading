@@ -16,6 +16,7 @@ import hmac
 from dataclasses import dataclass
 from typing import Final, Protocol
 
+MISSING_VERDICT: Final = "MISSING"  # no token was presented
 STUB_PASS_TOKEN: Final = "stub-pass"  # noqa: S105 - public dev-stub marker, not a secret
 _MAX_TOKEN_LENGTH: Final = 8192
 
@@ -40,7 +41,7 @@ class StubIntegrityVerifier:
     async def verify(self, token: str | None, *, binding: str) -> IntegrityVerdict:
         del binding  # a real verifier checks the request hash bound into the token
         if token is None or len(token) > _MAX_TOKEN_LENGTH:
-            return IntegrityVerdict(passed=False, label="MISSING")
+            return IntegrityVerdict(passed=False, label=MISSING_VERDICT)
         if hmac.compare_digest(token.encode(), STUB_PASS_TOKEN.encode()):
             return IntegrityVerdict(passed=True, label="STUB_PASS")
         return IntegrityVerdict(passed=False, label="STUB_FAIL")

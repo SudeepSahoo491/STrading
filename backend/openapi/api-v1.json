@@ -67,6 +67,10 @@
       "AccountOut": {
         "additionalProperties": false,
         "properties": {
+          "behaviour_points_display": {
+            "title": "Behaviour Points Display",
+            "type": "string"
+          },
           "capabilities": {
             "$ref": "#/components/schemas/CapabilitiesOut"
           },
@@ -100,7 +104,8 @@
           "phone_last4",
           "status",
           "capabilities",
-          "terms_required"
+          "terms_required",
+          "behaviour_points_display"
         ],
         "title": "AccountOut",
         "type": "object"
@@ -226,6 +231,142 @@
           "next_cursor"
         ],
         "title": "BalanceHistoryOut",
+        "type": "object"
+      },
+      "BehaviourEventOut": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "points_after": {
+            "title": "Points After",
+            "type": "string"
+          },
+          "points_before": {
+            "title": "Points Before",
+            "type": "string"
+          },
+          "rule_code": {
+            "title": "Rule Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_code",
+          "description",
+          "change",
+          "points_before",
+          "points_after",
+          "order_id",
+          "created_at"
+        ],
+        "title": "BehaviourEventOut",
+        "type": "object"
+      },
+      "BehaviourHistoryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviourEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BehaviourHistoryOut",
+        "type": "object"
+      },
+      "BehaviourSummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "open_cases": {
+            "items": {
+              "$ref": "#/components/schemas/OpenCaseOut"
+            },
+            "title": "Open Cases",
+            "type": "array"
+          },
+          "points": {
+            "title": "Points",
+            "type": "string"
+          },
+          "points_display": {
+            "title": "Points Display",
+            "type": "string"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "restrictions": {
+            "items": {
+              "enum": [
+                "BEHAVIOUR_FLOOR",
+                "REFERRAL_ACCOUNTABILITY",
+                "ADMIN_DECISION"
+              ],
+              "type": "string"
+            },
+            "title": "Restrictions",
+            "type": "array"
+          },
+          "rules_text": {
+            "default": "Everyone starts at 10.0 points. If the seller's payment evidence is overdue, 2.0 points are deducted at 12 hours, 48 hours and every further 24 hours. Points never go below 4.0; at 4.0 the account is restricted and reviewed by an admin, and you can still sign in, see your history and rewards, and ask for help. Each completed purchase or sale can recover 0.1 points, up to 10.0.",
+            "title": "Rules Text",
+            "type": "string"
+          },
+          "rules_version": {
+            "title": "Rules Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "points_display",
+          "points",
+          "restricted",
+          "restrictions",
+          "open_cases",
+          "rules_version"
+        ],
+        "title": "BehaviourSummaryOut",
         "type": "object"
       },
       "CancelIn": {
@@ -1392,6 +1533,23 @@
         "title": "FingerprintsOut",
         "type": "object"
       },
+      "HelpRequestOut": {
+        "additionalProperties": false,
+        "properties": {
+          "requested": {
+            "items": {
+              "$ref": "#/components/schemas/OpenCaseOut"
+            },
+            "title": "Requested",
+            "type": "array"
+          }
+        },
+        "required": [
+          "requested"
+        ],
+        "title": "HelpRequestOut",
+        "type": "object"
+      },
       "InstructionOut": {
         "additionalProperties": false,
         "description": "The exact payment instruction frozen for this order (§13, §14).",
@@ -2370,6 +2528,34 @@
         "title": "NotReceivedIn",
         "type": "object"
       },
+      "OpenCaseOut": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "case_type": {
+            "enum": [
+              "INTERVENTION",
+              "REFERRAL_ACCOUNTABILITY"
+            ],
+            "title": "Case Type",
+            "type": "string"
+          },
+          "help_requested": {
+            "title": "Help Requested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "case_id",
+          "case_type",
+          "help_requested"
+        ],
+        "title": "OpenCaseOut",
+        "type": "object"
+      },
       "OrderCreateIn": {
         "additionalProperties": false,
         "description": "Only the listing and the buyer's route choice (§0A); everything else is the server's.",
@@ -2525,6 +2711,16 @@
             "title": "Order Id",
             "type": "string"
           },
+          "outstanding_penalty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutstandingPenaltyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payment_route": {
             "enum": [
               "BANK",
@@ -2624,6 +2820,7 @@
           "payment_route",
           "purchase_reward",
           "seller_bonus",
+          "outstanding_penalty",
           "pending",
           "buyer_evidence_status",
           "seller_evidence_status",
@@ -2690,6 +2887,33 @@
           "created_at"
         ],
         "title": "OrderSummaryOut",
+        "type": "object"
+      },
+      "OutstandingPenaltyOut": {
+        "additionalProperties": false,
+        "description": "The buyer's outstanding penalty when this order was created (owner D-076 item 4).",
+        "properties": {
+          "note": {
+            "default": "Pay the seller only the order amount. The outstanding penalty on your account is separate: it is never paid to the seller and is settled with STrading support.",
+            "title": "Note",
+            "type": "string"
+          },
+          "payable_to_seller": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "penalty": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "total_obligation": {
+            "$ref": "#/components/schemas/MoneyOut"
+          }
+        },
+        "required": [
+          "penalty",
+          "total_obligation",
+          "payable_to_seller"
+        ],
+        "title": "OutstandingPenaltyOut",
         "type": "object"
       },
       "OwnedItemListOut": {
@@ -3562,6 +3786,78 @@
         "title": "RegistrationRequiredOut",
         "type": "object"
       },
+      "ReportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "UNUSUALLY_HIGH_PRICE",
+              "MISLEADING_PRODUCT",
+              "POOR_QUALITY",
+              "STOLEN_CONTENT",
+              "COPYRIGHT_INFRINGEMENT",
+              "UNAUTHORIZED_RESALE",
+              "FAKE_OWNERSHIP",
+              "PIRACY",
+              "PROHIBITED_CONTENT",
+              "ILLEGAL_CONTENT",
+              "DUPLICATE_PRODUCT",
+              "FRAUD",
+              "OTHER"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "listing_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Id"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "reason"
+        ],
+        "title": "ReportIn",
+        "type": "object"
+      },
+      "ReportOut": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "default": "Thank you. The report was sent for review. It does not mean the product is illegal.",
+            "title": "Message",
+            "type": "string"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "status"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
       "ReviewEvidenceOut": {
         "additionalProperties": false,
         "properties": {
@@ -4087,6 +4383,54 @@
         "title": "SuccessEnvelope[BalanceHistoryOut]",
         "type": "object"
       },
+      "SuccessEnvelope_BehaviourHistoryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BehaviourHistoryOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[BehaviourHistoryOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_BehaviourSummaryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BehaviourSummaryOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[BehaviourSummaryOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_CertificateGrantOut_": {
         "additionalProperties": false,
         "properties": {
@@ -4325,6 +4669,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[FingerprintsOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_HelpRequestOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HelpRequestOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[HelpRequestOut]",
         "type": "object"
       },
       "SuccessEnvelope_LevelAListOut_": {
@@ -4805,6 +5173,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[ReferralPreviewOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ReportOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReportOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ReportOut]",
         "type": "object"
       },
       "SuccessEnvelope_ReviewEvidenceOut_": {
@@ -6171,7 +6563,7 @@
     },
     "/v1/auth/refresh": {
       "post": {
-        "description": "Rotate the refresh token (30 days from each rotation). Reusing an old one ends the\nwhole session.",
+        "description": "Rotate the refresh token (30 days from each rotation). Reusing an old one ends the\nwhole session; a failed integrity verdict revokes it (B5).",
         "operationId": "refresh_v1_auth_refresh_post",
         "parameters": [
           {
@@ -6700,7 +7092,7 @@
     },
     "/v1/auth/step-up": {
       "post": {
-        "description": "Prove a fresh OTP for sensitive actions (§48). Valid for a few minutes on this session.",
+        "description": "Prove a fresh OTP for sensitive actions (§48). Valid for a few minutes on this session.\nA failed integrity verdict revokes the session (B5).",
         "operationId": "step_up_v1_auth_step_up_post",
         "parameters": [
           {
@@ -7048,6 +7440,246 @@
         "summary": "Balance History",
         "tags": [
           "rewards"
+        ]
+      }
+    },
+    "/v1/behaviour/help-request": {
+      "post": {
+        "description": "Idempotent: asking again changes nothing.",
+        "operationId": "behaviour_help_request_v1_behaviour_help_request_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_HelpRequestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Behaviour Help Request",
+        "tags": [
+          "behaviour"
+        ]
+      }
+    },
+    "/v1/behaviour/history": {
+      "get": {
+        "operationId": "behaviour_history_v1_behaviour_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_BehaviourHistoryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Behaviour History",
+        "tags": [
+          "behaviour"
+        ]
+      }
+    },
+    "/v1/behaviour/summary": {
+      "get": {
+        "operationId": "behaviour_summary_v1_behaviour_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_BehaviourSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Behaviour Summary",
+        "tags": [
+          "behaviour"
         ]
       }
     },
@@ -11803,6 +12435,134 @@
         "summary": "Get Provenance",
         "tags": [
           "products"
+        ]
+      }
+    },
+    "/v1/products/{product_id}/report": {
+      "post": {
+        "operationId": "report_product_v1_products__product_id__report_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReportOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Report Product",
+        "tags": [
+          "reports"
         ]
       }
     },

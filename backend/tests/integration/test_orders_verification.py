@@ -28,7 +28,7 @@ from strading.payments import jobs, review
 from strading.payments.verification import TransactionVerificationService
 from tests.integration.auth_helpers import Account
 from tests.integration.conftest import DbUrls
-from tests.integration.db_helpers import database, execute
+from tests.integration.db_helpers import database, execute, set_user_status
 from tests.integration.listing_helpers import user_id
 from tests.integration.order_helpers import (
     RUPEE,
@@ -38,7 +38,6 @@ from tests.integration.order_helpers import (
     create_order,
     listing_for_sale,
     order_row,
-    owner_sql,
     p6_env,
     run_jobs,
     scalar,
@@ -666,9 +665,7 @@ async def test_a_blocked_account_cannot_complete_automatically(db_urls: DbUrls) 
         await submit_evidence(env, buyer, order_id, "BUYER", amount_paise=PRICE)
         await submit_evidence(env, seller, order_id, "SELLER", amount_paise=PRICE, accept=False)
         seller_id = await user_id(db_urls, seller.public_id)
-        await owner_sql(
-            db_urls, "UPDATE core.users SET status = 'SUSPENDED' WHERE id = :u", {"u": seller_id}
-        )
+        await set_user_status(db_urls.migrator, "SUSPENDED", user_id=seller_id)
         await run_jobs(db_urls)
         row = await order_row(env, order_id)
         await _assert_held(env, row["id"])

@@ -78,6 +78,21 @@ class PendingOut(StrictModel):
     resale_capacity: bool
 
 
+PENALTY_NOTE = (
+    "Pay the seller only the order amount. The outstanding penalty on your account is separate: "
+    "it is never paid to the seller and is settled with STrading support."
+)
+
+
+class OutstandingPenaltyOut(StrictModel):
+    """The buyer's outstanding penalty when this order was created (owner D-076 item 4)."""
+
+    penalty: MoneyOut
+    total_obligation: MoneyOut  # the order amount plus the separate penalty
+    payable_to_seller: MoneyOut  # always exactly the order amount
+    note: str = PENALTY_NOTE
+
+
 class OrderOut(StrictModel):
     order_id: str
     role: Role
@@ -91,6 +106,7 @@ class OrderOut(StrictModel):
     payment_route: Route
     purchase_reward: MoneyOut | None  # buyer: shown as pending until COMPLETED (§62)
     seller_bonus: MoneyOut | None  # seller: the ₹5 for genuine evidence (D-062 item 1)
+    outstanding_penalty: OutstandingPenaltyOut | None  # buyer only, when one was outstanding
     pending: PendingOut
     buyer_evidence_status: EvidenceState
     seller_evidence_status: EvidenceState

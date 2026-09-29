@@ -18,7 +18,13 @@ from strading.db.engine import Database
 from strading.referrals import commissions
 from tests.integration.auth_helpers import Account, bearer
 from tests.integration.conftest import DbUrls
-from tests.integration.db_helpers import PERMISSION_DENIED, database, execute, expect_sqlstate
+from tests.integration.db_helpers import (
+    PERMISSION_DENIED,
+    database,
+    execute,
+    expect_sqlstate,
+    set_user_status,
+)
 from tests.integration.listing_helpers import user_id
 from tests.integration.order_helpers import RUPEE, P6Env, owner_sql, p6_env, run_jobs, scalar
 from tests.integration.referral_helpers import completed_purchase, referred_member
@@ -140,13 +146,9 @@ async def test_confirmation_waits_for_an_active_referrer_and_a_clean_order(
         _, order_uuid = await completed_purchase(env, seller, buyer, price=PRICE)
         await _make_due(env)
         referrer_id = await user_id(db_urls, referrer.public_id)
-        await owner_sql(
-            db_urls, "UPDATE core.users SET status = 'FROZEN' WHERE id = :u", {"u": referrer_id}
-        )
+        await set_user_status(db_urls.migrator, "FROZEN", user_id=referrer_id)
         assert await _confirm(db_urls) == 0
-        await owner_sql(
-            db_urls, "UPDATE core.users SET status = 'ACTIVE' WHERE id = :u", {"u": referrer_id}
-        )
+        await set_user_status(db_urls.migrator, "ACTIVE", user_id=referrer_id)
         await owner_sql(
             db_urls,
             "INSERT INTO core.fraud_signals (id, order_id, user_id, signal_code, severity, "

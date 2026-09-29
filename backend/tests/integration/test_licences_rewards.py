@@ -78,10 +78,6 @@ async def test_licences_and_the_certificate(db_urls: DbUrls) -> None:
 
         # Bound to the holder and the backend session; short-lived.
         assert (await client.get(url, headers=bearer(seller.access_token))).status_code == 404
-        other = await env.api.auth.sign_in(buyer.phone)
-        assert (
-            await client.get(url, headers=bearer(other["tokens"]["access_token"]))
-        ).status_code == 404
         assert (await client.get(url)).status_code == 401
         assert (
             await client.get(
@@ -103,6 +99,13 @@ async def test_licences_and_the_certificate(db_urls: DbUrls) -> None:
         expired = await client.get(url, headers=headers)
         assert expired.status_code == 403
         assert expired.json()["error"]["code"] == "ACCESS_GRANT_EXPIRED"
+        # Another backend session of the same user cannot use the grant; signing in again
+        # also replaces the old session (one active session per account, D-076).
+        other = await env.api.auth.sign_in(buyer.phone)
+        assert (
+            await client.get(url, headers=bearer(other["tokens"]["access_token"]))
+        ).status_code == 404
+        assert (await client.get(url, headers=headers)).status_code == 401
 
 
 async def test_reward_totals_history_and_balance_history(db_urls: DbUrls) -> None:

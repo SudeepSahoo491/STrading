@@ -29,6 +29,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import CITEXT, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -40,14 +41,22 @@ USER_STATUSES = (
     "FROZEN",
     "BLOCKED",
     "SUSPENDED",
-    "PERMANENTLY_RESTRICTED",
+    "PERMANENTLY_RESTRICTED",  # retired (D-076): no account may enter it (status guard)
     "DELETION_PENDING",
     "DELETED",
 )
 USERNAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_]{2,29}$"  # D-043
 AUTH_PROVIDERS = ("FIREBASE_PHONE",)
 DEVICE_PLATFORMS = ("ANDROID",)
-REVOKE_REASONS = ("LOGOUT", "USER_REVOKED", "REFRESH_REUSE", "ACCOUNT_DELETED", "SUSPICIOUS")
+REVOKE_REASONS = (
+    "LOGOUT",
+    "USER_REVOKED",
+    "REFRESH_REUSE",
+    "ACCOUNT_DELETED",
+    "SUSPICIOUS",
+    "REPLACED",  # P8: a new login replaced this session (one per account, D-076)
+    "PHONE_CHANGED",  # P8: the account phone changed (B5)
+)
 CHALLENGE_KINDS = ("LOGIN_NONCE", "SIGNUP_TICKET")
 CONSENT_DOCUMENTS = ("TERMS", "PRIVACY", "BEHAVIOUR_RULES", "SELLER_TERMS", "LICENCE_TERMS")
 
@@ -80,6 +89,10 @@ class User(Base):
     phone_hmac_key_version: Mapped[int] = mapped_column(SmallInteger)
     phone_last4: Mapped[str] = mapped_column(String(4))
     status: Mapped[str] = mapped_column(String(32), server_default="ACTIVE")
+    # P8: the status event that produced the current status (core.change_user_status).
+    status_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.user_status_events.id", use_alter=True)
+    )
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 
@@ -124,6 +137,13 @@ class UserSession(Base):
             "(revoked_at IS NULL) = (revoke_reason IS NULL)", name="revocation_complete"
         ),
         Index("ix_user_sessions_user_id_revoked_at", "user_id", "revoked_at"),
+        # P8: one active session per account (owner, D-076 item 6).
+        Index(
+            "uq_user_sessions_user_id_active",
+            "user_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
         {"schema": "core"},
     )
 

@@ -33,10 +33,10 @@ Derived from `STrading.pdf` §3, §5, §6, §12, §17, §18, §19–§21A, §30,
 | phone_lookup_hash BYTEA | HMAC-SHA256; **UNIQUE** (§3) |
 | phone_hmac_key_version | supports key rotation |
 | phone_last4 CHAR(4) | UI display only |
-| status | `ACTIVE`, `FROZEN`, `BLOCKED`, `SUSPENDED`, `PERMANENTLY_RESTRICTED`, `DELETION_PENDING`, `DELETED` |
+| status | `ACTIVE`, `FROZEN`, `BLOCKED`, `SUSPENDED`, `DELETION_PENDING`, `DELETED` (`PERMANENTLY_RESTRICTED` is retired by D-076: no account may enter it) |
 | created_at, updated_at | |
 
-Status changes are recorded in `core.user_status_events` (proposed, **not built in P3**, because P3 changes no status). §21A needs "qualifying BLOCKED or FROZEN status events" and the history must survive restoration. Columns: user_id, from_status, to_status, reason, case_id, actor, created_at. Append-only. **Owner of the follow-up: P8** (behaviour freezes are the first status changes), built before any code changes `users.status`; P10 admin actions use it too. The admin role's P3 grant `UPDATE (status)` must not be used until this table exists and every status change writes an event in the same transaction (D-046).
+**Built in P8 (D-076, D-077):** status changes are recorded in `core.user_status_events` (append-only: user_id, from_status, to_status, reason_code, reason, case_ref, actor_type, actor_id, created_at). `users.status` changes **only** through the `SECURITY DEFINER` function `core.change_user_status`, which writes the event and sets `users.status_event_id` in the same statement; a trigger rejects any other status change for every role, and the admin role has no direct `UPDATE (status)`. `PERMANENTLY_RESTRICTED` can never be entered (no permanent restriction, D-076 item 2). A change of `phone_lookup_hash` revokes every session in the database (B5).
 
 ### `core.user_auth_identities` (PDF)
 id, user_id, provider (`FIREBASE_PHONE`), provider_subject (Firebase UID), created_at. `UNIQUE(provider, provider_subject)`. A UID linked to another account is refused.
@@ -45,8 +45,9 @@ id, user_id, provider (`FIREBASE_PHONE`), provider_subject (Firebase UID), creat
 id, user_id, device_fingerprint_hash (SHA-256 of the app installation ID), platform (`ANDROID`), app_version, first_seen_at, last_seen_at. `UNIQUE(user_id, device_fingerprint_hash)`.
 
 ### `core.user_sessions` (PDF; built in P3, D-042, D-045)
-id, public_id (`SES-…`), user_id, device_id, created_at, last_seen_at, step_up_at, revoked_at, revoke_reason (`LOGOUT`, `USER_REVOKED`, `REFRESH_REUSE`, `ACCOUNT_DELETED`, `SUSPICIOUS`), ip_coarse (/24 or /48), integrity_verdict.
-- One row per signed-in device session (the refresh-token family). Index `(user_id, revoked_at)`.
+id, public_id (`SES-…`), user_id, device_id, created_at, last_seen_at, step_up_at, revoked_at, revoke_reason (`LOGOUT`, `USER_REVOKED`, `REFRESH_REUSE`, `ACCOUNT_DELETED`, `SUSPICIOUS`, and from P8 `REPLACED`, `PHONE_CHANGED`), ip_coarse (/24 or /48), integrity_verdict.
+- One row per signed-in device session (the refresh-token family). Index `(user_id, revoked_at)`. **P8 (D-076 item 6):** at most one active session per account (partial unique index on `user_id` where `revoked_at IS NULL`); a new sign-in revokes the previous one (`REPLACED`).
+- `core.session_security_events` (append-only, P8): user_id, session_id, event_type (`INTEGRITY_FAILED`, `NETWORK_CHANGED`, `SESSION_REPLACED`, `PHONE_CHANGED`, `IMPOSSIBLE_TRAVEL`, `ASN_CHANGED`), from_network, to_network, detail. `core.blocked_phones` (P8, B4): phone_lookup_hash (one active block per hash), reason, blocked_by, lifted_at, lifted_by, lift_reason; lifted, never deleted.
 - `revoked_at` and `revoke_reason` are set together (CHECK).
 - No `device_public_key`: device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). Adding it later would be an additive migration.
 
@@ -97,7 +98,7 @@ id, signup_challenge_id (the sign-up ticket), referral_code_id, offer_hash (SHA-
 - Constraints: `CHECK(referrer_user_id <> referred_user_id)` (no self-referral). Append-only for every role (grants and forbid-mutation triggers): no update, no delete.
 - A guard requires the referrer's active code with the matching serial, an active referrer, and a referred account created **in the same transaction** (so an existing account never gains a referrer).
 - One level only: the table has no level column because every row is level 1. Level B is **derived** by a query (referrals of my referrals, for display only).
-- The permanent serial history is what P8's accountability rules evaluate (10 distinct blocked or frozen; #1–#4; 3 banned in sequence).
+- The permanent serial history is what P8's accountability rules evaluate (10 distinct restricted or frozen; #1–#4 all restricted or frozen; owner D-076 item 1).
 
 ---
 
@@ -215,7 +216,7 @@ id, public_id (`VER-…`), product_id, version_no, upload_id (unique), status (`
 | (new) | `DRAFT` | seller `POST /v1/listings` | `can_sell`; the rights gate (§28); ORIGINAL: moderation eligibility (the product is `APPROVED` and its rights are `ACCEPTED`); RESALE: the 7-condition check (§6) on the seller's licence, with no second content moderation (D-049 item 6); price limits. No reservation yet. |
 | `DRAFT` | `PUBLISHED` | seller publish | Every gate re-checked in one transaction; price ≤ the effective maximum; **capacity reserved**; every required control `PASSED`. |
 | `DRAFT` | `PENDING_CONTROLS` | seller publish | As above, but at least one required control is `PENDING_CONTROL` (D-049 item 9). Capacity reserved. **Never final approval, never discoverable** (D-051 item 3). |
-| `PENDING_CONTROLS` | `PUBLISHED` | P8 records every pending control as `PASSED` | Never before P8 decides. |
+| `PENDING_CONTROLS` | `PUBLISHED` | the P8 listing checks record every control as `PASSED` (the order-jobs worker, D-077) | Never before the checks decide. |
 | `PENDING_CONTROLS` | `FROZEN` | a control fails | P8/P10 then decide. |
 | `PUBLISHED` (or `LOCKED` with an expired hold) | `LOCKED` | buyer hold (P6 order creation calls `hold_listing`) | The listing row is locked and availability re-checked (seller, product and licence still eligible, buyer is not the seller): exactly one concurrent buyer succeeds; the others get `LISTING_UNAVAILABLE`. A new hold token is issued. Leaves discovery at once. |
 | `LOCKED` | `PUBLISHED` | the order is cancelled or expires (P6; the 29-minute lock, D-056), with the current hold token; or `expire_holds` | The seller's reservation stays `ACTIVE` (D-052). Buyers see the listing again only while it is still eligible (checked live). A stale token changes nothing. |
@@ -483,27 +484,31 @@ id, commission_id, to_status (`PENDING`, `CONFIRMED`, `CANCELLED`, `REVERSED`), 
 
 ---
 
-## 11. Behaviour and accountability
+## 11. Behaviour and accountability (built in P8, migration 0010, D-076, D-077)
 
-### `ledger.behaviour_accounts` (PDF)
-user_id PK, current_points_tenths (projection; initial 100 = 10.0), restriction_state, updated_at. Locked `FOR UPDATE` when events are appended.
+### `ledger.behaviour_accounts`
+user_id PK, points_tenths (starts at 100 = 10.0; CHECK 40–100), created_at, updated_at. Moved **only** by the behaviour-event guard (`SECURITY DEFINER`), which checks that each event starts from the current score. Created at sign-up (existing users were backfilled at their current score).
 
-### `ledger.behaviour_events` (PDF §21A)
-behaviour_event_id (id), user_id, order_id, rule_code (`SELLER_EVIDENCE_12H`, `SELLER_EVIDENCE_48H`, `SELLER_EVIDENCE_24H_STEP`, `ADMIN_RESTORE`, `RECOVERY_BUY`, `RECOVERY_SELLER_UTR`, `ADMIN_ADJUSTMENT`, …), step_no, points_before_tenths, points_change_tenths, points_after_tenths, evidence_case_ref, actor_type, actor_id, created_at.
-- **Idempotency:** `UNIQUE(order_id, rule_code, step_no)` for timer-generated rules.
+### `ledger.behaviour_events` (PDF §21A; built in P6, extended in P8)
+id, user_id, order_id, rule_code (`SELLER_EVIDENCE_12H`, `SELLER_EVIDENCE_48H`, `SELLER_EVIDENCE_24H_STEP`, `RECOVERY_PURCHASE`, `RECOVERY_SALE`, `ADMIN_RESTORE`), step_no, points_before_tenths, points_change_tenths, points_after_tenths (both CHECK 40–100), floor_applied, actor_type, actor_id, case_ref, created_at. Append-only.
+- **Idempotency:** `UNIQUE(order_id, rule_code, step_no)` for timer and recovery rules; `ADMIN_RESTORE` once per case (partial unique index on `case_ref`).
+- Recovery rules need the user's own `COMPLETED` order; `ADMIN_RESTORE` needs an admin and the user's intervention case; a timer step never adds points.
 
-### `ledger.buyer_false_utr_incidents` (proposed; §21A "maintain a distinct history … do not erase")
-id, buyer_user_id, order_id UNIQUE, determination_case_id, determined_by_admin_id, created_at.
+### `core.account_restrictions`
+id, user_id, source (`BEHAVIOUR_FLOOR`, `REFERRAL_ACCOUNTABILITY`, `ADMIN_DECISION`), case_type, case_id, reason, actor_type, actor_id, created_at, lifted_at, lifted_by, lift_reason. One active restriction per source; lifted once, never edited or deleted.
 
-### `core.behaviour_penalty_cases` (PDF)
-id, public_id, user_id, trigger (`FALSE_UTR_3_INCIDENTS`, …), incident_ids, proposed_penalty_paise, policy_version, status, admin_decision, decided_by, decided_at.
+### `core.admin_intervention_cases` (built in P6; decisions changed in P8)
+id, public_id, user_id, trigger_event_id, points_at_trigger_tenths, status (`OPEN`, `DECIDED`), decision (`WARN`, `FREEZE_TRANSACTIONS`, `FREEZE_ACCOUNT`, `BLOCK`, `NO_ACTION`, `RESTORE_POINTS`, `KEEP_RESTRICTED`; `PERMANENT_RESTRICTION` removed, D-076), reason, decided_by, decided_at. One open case per user.
+- `core.case_help_requests` (append-only): user_id, case_type (`INTERVENTION`, `REFERRAL_ACCOUNTABILITY`), case_id; `UNIQUE(case_type, case_id)`; the user's own open case only.
 
-### `core.admin_intervention_cases` (proposed; §21A `ADMIN_INTERVENTION`)
-id, public_id, user_id, trigger_event_id, points_at_trigger_tenths, status, decision (`WARN`, `FREEZE_TRANSACTIONS`, `FREEZE_ACCOUNT`, `BLOCK`, `PERMANENT_RESTRICTION`, `NO_ACTION`), reason, decided_by, decided_at.
+### `core.false_utr_incidents` (§21A "maintain a distinct history … do not erase")
+id, public_id (`FUI-…`), user_id (the buyer), order_id UNIQUE, review_case_id, incident_no (sequential per buyer, `UNIQUE(user_id, incident_no)`), attempted_amount_paise (the order amount), marked_by, reason, created_at. Append-only.
 
-### `core.referral_accountability_cases` (PDF §21A)
-id, public_id (`case_id`), referrer_user_id, rule_code (`TEN_DISTINCT`, `FIRST_N`, `CONSECUTIVE_N`, per C-007), threshold_count_at_time, status, admin_decision, decided_by, decided_at, created_at.
-- `core.referral_accountability_case_items` (proposed): case_id, affected_referral_user_id, referral_id, qualifying_status_event_id.
+### `ledger.account_penalty_entries` and `ledger.account_penalty_balances` (owner D-076 item 4)
+id, public_id (`PEN-…`), user_id, entry_type (`FALSE_UTR_PENALTY` negative; `SETTLEMENT`, `REVERSAL` positive), amount_paise (for a penalty, the exact amount the admin entered: no formula, Q-054), incident_id UNIQUE, reverses_entry_id UNIQUE, case_id (the buyer's `FALSE_UTR_PENALTY` review case), basis_amount_paise (the attempted order amount, for context), actor_type (`ADMIN` only), actor_id, reason, created_at. Append-only. A penalty needs the buyer's third or later incident and the buyer's penalty case; a settlement or reversal never makes the balance positive. The balance view sums the entries; it may be negative (an outstanding obligation). It is separate from rewards, commission and capacity. `core.orders.outstanding_penalty_paise` snapshots the buyer's outstanding obligation at order creation (set by a trigger, never changed).
+
+### `core.referral_accountability_cases` and `core.referral_accountability_case_items` (PDF §21A)
+Cases: id, public_id (`CASE-…`), referrer_user_id, rule_code (`TEN_DISTINCT_RESTRICTED`, `FIRST_FOUR_RESTRICTED`), qualifying_count, status (`OPEN`, `DECIDED`), decision (`LIFT_RESTRICTION`, `KEEP_RESTRICTED`), unblock_link, decision_reason, decided_by, decided_at, created_at; `UNIQUE(referrer_user_id, rule_code)`; decided once. Items (append-only): case_id, referral_id, referred_user_id, sequence_no, status_event_id (the first qualifying status event), qualifying_count_at_time; `UNIQUE(case_id, referral_id)`.
 
 ---
 
@@ -525,7 +530,7 @@ id, public_id (`CASE-…`), order_id, opened_by, status, findings, resolution, c
 
 ## 13. Reports, reviews, support, notifications
 
-- **`core.content_reports` (PDF §11/§33):** report_id, product_id, listing_id, reporter_id, category (value categories + copyright categories), reason, evidence_file_ids, status (`OPEN`, `UNDER_REVIEW`, `ACTION_REQUIRED`, `RESOLVED`, `REJECTED`), action_taken, created_at.
+- **`core.content_reports` (PDF §11/§33; built in P8):** id, public_id (`RPT-…`), product_id, listing_id, reporter_user_id, category (the §11 and §33 categories, merged), reason (the written evidence; files arrive in P9), status (`OPEN`, `UNDER_REVIEW`, `ACTION_REQUIRED`, `RESOLVED`, `REJECTED`), review_case_id, created_at, updated_at. One open report per reporter and product; a creator cannot report their own product.
 - **`core.reviews` (PDF §74):** id, product_id, order_id UNIQUE (one review per purchase), reviewer_user_id, rating SMALLINT CHECK 1–5, text, status (`VISIBLE`, `HIDDEN_BY_MODERATION`), created_at. Eligibility means a COMPLETED order held by the reviewer who is not the seller.
 - **`core.support_tickets` (PDF §32):** ticket_id (`TKT-…`), user_id, category (Payment, Purchase, Sale, Reward, Commission, Licence, Copyright, Fraud, Account, Other), priority, status, related_order_id, related_case_id, created_at, updated_at.
 - **`core.support_messages` (PDF):** id, ticket_id, author_type (`USER`, `ADMIN`), author_id, body, attachment_file_ids, created_at. Immutable.
@@ -536,10 +541,11 @@ id, public_id (`CASE-…`), order_id, opened_by, status, findings, resolution, c
 
 ---
 
-## 14. Fraud
+## 14. Fraud (built in P6 and P8)
 
-- **`core.fraud_signals` (PDF):** id, subject_type (`USER`, `ORDER`, `LISTING`, `REFERRAL_CLUSTER`), subject_id, signal_code, severity (`LOW`, `MEDIUM`, `HIGH`), score, details_ref (internal), created_at.
-- **`core.fraud_cases` (PDF):** id, public_id, subject refs, status, assigned_admin_id, decision, decided_at.
+- **`core.fraud_signals`:** id, order_id, user_id, related_user_id, listing_id, product_id, signal_code, severity (`LOW`, `MEDIUM`, `HIGH`), blocking, score (0–100), detail, dedupe_key, created_at. `UNIQUE(order_id, signal_code)` for order signals (P6) and `UNIQUE(dedupe_key)` for account and listing signals (P8).
+- **`core.risk_review_cases` (P8, the fraud and review cases):** id, public_id (`CASE-…`), subject_type (`LISTING`, `PRODUCT`, `USER`), subject_id, reason_code (`FRAUD_RISK_HIGH`, `PRODUCT_REPORT`, `COMMISSION_REVIEW`, …), risk_class, blocking, status (`OPEN`, `UNDER_REVIEW`, `ACTION_REQUIRED`, `RESOLVED`, `REJECTED`), decision, decision_reason, decided_by, decided_at, detail, created_at, updated_at. One open case per subject and reason; the consumer API may only open non-blocking product-report cases.
+- **`core.listing_risk_assessments` (P8, append-only):** listing_id, product_type, price_paise, price_anomaly (`LOW`, `MEDIUM`, `HIGH`, `INSUFFICIENT_DATA`), sample_size, robust_z_x100, price_jump (`LOW`, `MEDIUM`, `HIGH`, `NOT_APPLICABLE`), jump_ratio_bps, signal_class, classification, components, policy_version, review_case_id.
 
 Never exposed through consumer APIs (§41).
 

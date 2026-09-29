@@ -36,6 +36,19 @@ async def execute(url: str, sql: str, params: dict[str, Any] | None = None) -> l
         await engine.dispose()
 
 
+async def set_user_status(url: str, status: str, *, user_id: object | None = None) -> None:
+    """Change account statuses the only allowed way: ``core.change_user_status`` writes the
+    status event with the status (P8, D-076). Runs no application hooks. ``url`` is the
+    migrator URL; without ``user_id`` every account changes."""
+    where = "WHERE id = :u" if user_id is not None else ""
+    await execute(
+        url,
+        "SELECT core.change_user_status(id, :s, 'TEST_STATUS', 'Set by a test', 'SYSTEM', "
+        f"'system:test', NULL) FROM core.users {where}",
+        {"s": status, "u": user_id},
+    )
+
+
 async def expect_sqlstate(url: str, sql: str, sqlstate: str) -> str:
     """Run ``sql`` and assert it fails with ``sqlstate``; returns the error message."""
     with pytest.raises(DBAPIError) as caught:

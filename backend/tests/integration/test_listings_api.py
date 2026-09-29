@@ -13,7 +13,7 @@ from strading.domain.money import purchase_reward_paise
 from strading.listings import lifecycle
 from strading.listings.staff import freeze_listing
 from tests.integration.conftest import DbUrls
-from tests.integration.db_helpers import database, execute
+from tests.integration.db_helpers import database, execute, set_user_status
 from tests.integration.listing_helpers import (
     ADMIN_ACTOR,
     MODERATOR,
@@ -446,11 +446,7 @@ async def test_discovery_bands_sorting_paging_and_availability(db_urls: DbUrls) 
         )
         assert await listed("?sort=price_asc") == [15_000, 50_000, 199_900, 199_950, 1_000_000]
         assert (await env.api.call("GET", f"/v1/listings/{ids[120_000]}", bob)).status_code == 404
-        await execute(
-            db_urls.migrator,
-            "UPDATE core.users SET status = 'SUSPENDED' WHERE id = :u",
-            {"u": alice_id},
-        )
+        await set_user_status(db_urls.migrator, "SUSPENDED", user_id=alice_id)
         assert await listed("") == []
 
 

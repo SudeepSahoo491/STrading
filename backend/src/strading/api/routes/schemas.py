@@ -102,6 +102,7 @@ class AccountOut(StrictModel):
     status: str
     capabilities: CapabilitiesOut
     terms_required: list[DocumentOut]
+    behaviour_points_display: str
 
 
 class SignedInOut(StrictModel):
