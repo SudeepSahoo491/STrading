@@ -74,6 +74,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0007_listings_and_capacity",
         "0008_orders_payments",
         "0009_referrals_promotions_access",
+        "0010_behaviour_fraud_controls",
     ]
     for revision in revisions:
         command.upgrade(config, revision)
@@ -145,5 +146,6 @@ async def test_seed_audit_rows_form_a_valid_chain(db_urls: DbUrls) -> None:
     assert result.ok
     # Two feature flags and the capacity model (0004), the declaration policy V1 (0006), the
     # listing price rules, discovery price bands and licence types V1 (0007), the nine P6
-    # policies (0008), and the referral commission policy and the first-1000 campaign (0009).
-    assert result.rows_checked == 22
+    # policies (0008), the referral commission policy and the first-1000 campaign (0009), and
+    # the behaviour recovery, referral accountability and fraud risk policies (0010).
+    assert result.rows_checked == 25

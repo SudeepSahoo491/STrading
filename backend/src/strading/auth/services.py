@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from strading.auth.firebase import (
@@ -24,6 +24,7 @@ from strading.auth.firebase import (
     IdentityTokenVerifier,
 )
 from strading.auth.integrity import IntegrityVerifier, StubIntegrityVerifier
+from strading.auth.network_intel import NetworkIntelligence, UnavailableNetworkIntelligence
 from strading.auth.phone import PhoneVault, decode_key, generate_key
 from strading.auth.rate_limit import MemoryRateLimiter, RateLimiter, RedisRateLimiter
 from strading.auth.tokens import AccessTokenIssuer, generate_signing_key_pem, load_signing_key
@@ -59,6 +60,8 @@ class AuthServices:
     signup_ticket_ttl: timedelta
     step_up_max_age: timedelta
     clock: Clock = utc_now
+    # B5 (owner D-076): impossible-travel/ASN data source, deferred to P12 (unavailable).
+    network_intel: NetworkIntelligence = field(default_factory=UnavailableNetworkIntelligence)
 
     async def close(self) -> None:
         await self.rate_limiter.close()

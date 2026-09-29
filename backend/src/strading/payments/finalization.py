@@ -44,6 +44,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from strading.audit.writer import Actor, record_audit
 from strading.auth.capabilities import CONSENT_POLICY_KEY
 from strading.auth.capabilities import parse_policy as parse_consent_policy
+from strading.behaviour import points
+from strading.behaviour.policies import RECOVERY_KEY, RecoveryPolicy
 from strading.core.errors import AppError
 from strading.core.ids import uuid7
 from strading.db.models.evidence import (
@@ -64,6 +66,7 @@ from strading.listings import capacity, lifecycle
 from strading.listings.policies import LicenceTypes, parse_licence_types
 from strading.ops.outbox import enqueue_event
 from strading.orders.evidence import verification_event
+from strading.orders.policies import required
 from strading.orders.rewards import RewardSnapshot
 from strading.orders.transitions import add_history, move_order, set_settlement
 from strading.products.policies import LICENCE_TYPES_KEY
@@ -477,6 +480,36 @@ async def finalize(
         ),
         actor=actor,
     )
+    # P8 (owner D-076 item 3): +0.1 behaviour recovery for the buyer's completed purchase and
+    # for the seller, whose evidence was accepted and is verified by this completion; capped per
+    # UTC day and at 10.0. A missing recovery policy blocks finalization (fail closed).
+    try:
+        recovery = (await required(session, RECOVERY_KEY, RecoveryPolicy)).value
+    except AppError as exc:
+        raise FinalizationBlockedError("BEHAVIOUR_POLICY_UNAVAILABLE") from exc
+    parties: dict[uuid.UUID, str] = {
+        row.id: row.public_id
+        for row in await session.execute(
+            select(User.id, User.public_id).where(
+                User.id.in_((order.buyer_user_id, order.seller_user_id))
+            )
+        )
+    }
+    recovered = {}
+    for user_id, rule_code in (
+        (order.buyer_user_id, points.RECOVERY_PURCHASE),
+        (order.seller_user_id, points.RECOVERY_SALE),
+    ):
+        recovered[rule_code] = await points.award_recovery(
+            session,
+            user_id=user_id,
+            user_public_id=parties[user_id],
+            order_id=order.id,
+            order_public_id=order.public_id,
+            rule_code=rule_code,
+            policy=recovery,
+            actor=actor,
+        )
     # P7 (§20, §21; D-069): the buyer's one referrer earns a PENDING commission, never a
     # second level. A missing commission policy blocks finalization (fail closed).
     try:
@@ -542,6 +575,7 @@ async def finalize(
             "lot_id": lot_public_id,
             "overpayment_paise": max(overpaid, 0),  # recorded only, never deducted (D-066)
             "referral_commission_id": commission_public_id,
+            "behaviour_recovery_tenths": recovered,
         },
     )
     return FinalizationOutcome(

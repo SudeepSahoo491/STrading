@@ -461,7 +461,7 @@ Built to D-069 to D-073 and D-075, with the engineering specifics in D-074.
 
 ## Phase 8 — Behaviour system, timers, referral accountability and fraud engine
 **Goal:** the parallel control systems.
-**Prerequisites:** P7. 🔴 **C-007** (referral thresholds; answered in part by D-069 item 5, the rest listed under C-007), **Q-006** (point mechanics), **Q-011** (false-UTR penalty). 🟡 Q-007 (recovery triggers), Q-013 (destination-unavailable threshold).
+**Prerequisites:** P7. C-007, Q-006, Q-007 and Q-011 were resolved by the owner at the P8 go-ahead (D-076); Q-013 by D-062.
 **Carried-in follow-ups (D-045, D-046):**
 - `core.user_status_events`, built before any status change;
 - `POST /v1/products/{id}/report` and the `content_reports` table it writes, moved here from P9 by the owner (D-048). A report creates a review case only;
@@ -484,6 +484,17 @@ Built to D-069 to D-073 and D-075, with the engineering specifics in D-074.
 - The referral threshold triggers on any 10 (non-chronological), plus the confirmed "first N / consecutive N" rules.
 - Restoring a referred account does not delete history.
 - No automatic punishment comes from a single heuristic. Signals create cases only.
+
+
+### P8 status (2026-09-29): IMPLEMENTED on `feature/p8-behaviour-fraud`, verification in the phase report; NOT committed
+Built to the owner's D-076, with the engineering specifics in D-077.
+- **Migration `0010_behaviour_fraud_controls`** (reversible): status history and the trusted status function, restrictions, behaviour accounts, help requests, referral-accountability cases and items, false-UTR incidents, the account penalty ledger, risk review cases, listing risk assessments, product reports, session security events, blocked phones; one active session per account; the retired `PERMANENTLY_RESTRICTED`.
+- **APIs:** `GET /v1/behaviour/summary`, `GET /v1/behaviour/history`, `POST /v1/behaviour/help-request`, `POST /v1/products/{id}/report`; `/v1/me` gains `behaviour_points_display`; orders show the buyer's `outstanding_penalty`; refresh and step-up revoke on a failed integrity verdict.
+- **Worker:** the order-jobs pass also runs the listing checks; the seller timers restrict at the 4.0 floor; commission confirmation waits while the referrer is under a HIGH-risk review.
+- **Finalization:** +0.1 behaviour recovery for the buyer and the seller.
+- **Service-layer staff use cases (no endpoints until P10):** `behaviour.staff.restore_points` and `keep_restricted`; `referrals.accountability.decide_case`; `penalties.false_utr.mark_false_utr`, `apply_penalty`, `decide_no_penalty`, `record_settlement`, `reverse_penalty`; `fraud.listing_checks.decide_listing_review`; `reports.staff.escalate` and `close`; `accounts.phones.block_phone` and `lift_phone_block`; `accounts.status.change_status`, `restrict`, `lift`.
+- **Resolved during P8:** Q-054 (owner: no penalty formula; the admin enters the exact amount on the penalty case).
+- **Still open:** Q-055 (the IP-location/ASN source, P12), Q-056 (report files and review signals, P9).
 
 ---
 

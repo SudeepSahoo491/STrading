@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,12 +35,16 @@ from strading.audit.writer import Actor, record_audit
 from strading.core.ids import uuid7
 from strading.db.engine import Database
 from strading.db.models.behaviour import FraudSignal
+from strading.db.models.conduct import REVIEW_OPEN, RiskReviewCase
 from strading.db.models.identity import User
 from strading.db.models.orders import Order
 from strading.db.models.referrals import Referral, ReferralCommission, ReferralCommissionEvent
 from strading.db.public_ids import insert_with_public_id
 from strading.db.views import commission_statuses
 from strading.domain.money import referral_commission_paise
+from strading.fraud import risk
+from strading.fraud import signals as fraud_signals
+from strading.fraud.policies import RISK_KEY, FraudRiskPolicy
 from strading.listings import capacity
 from strading.ops.outbox import enqueue_event
 from strading.orders.policies import required
@@ -170,6 +174,14 @@ def _confirmable() -> list[ColumnElement[bool]]:
             FraudSignal.blocking.is_(True),
         ),
         exists().where(Order.id == ReferralCommission.source_order_id, Order.status == "COMPLETED"),
+        # P8 (§43 "put commission into review"): not while the referrer is under a blocking
+        # user-level risk review.
+        ~exists().where(
+            RiskReviewCase.subject_type == "USER",
+            RiskReviewCase.subject_id == ReferralCommission.referrer_user_id,
+            RiskReviewCase.blocking.is_(True),
+            RiskReviewCase.status.in_(REVIEW_OPEN),
+        ),
     ]
 
 
@@ -218,6 +230,9 @@ async def _confirm_one(session: AsyncSession, commission_id: uuid.UUID, *, actor
     ).scalar_one_or_none()
     if row is None:
         return False
+    # P8 (§43): a referrer classified HIGH risk has the commission reviewed before confirmation.
+    if await _held_for_review(session, row, actor=actor):
+        return False
     await _event(
         session, commission_id, "CONFIRMED", reason="CONFIRMATION_DELAY_PASSED", actor=actor
     )
@@ -244,6 +259,30 @@ async def _confirm_one(session: AsyncSession, commission_id: uuid.UUID, *, actor
         aggregate_id=row.public_id,
         event_type="referral.commission_confirmed",
         payload={"commission_id": row.public_id, "amount_paise": row.commission_amount_paise},
+    )
+    return True
+
+
+async def _held_for_review(session: AsyncSession, row: ReferralCommission, *, actor: Actor) -> bool:
+    policy = (await required(session, RISK_KEY, FraudRiskPolicy)).value
+    now: datetime = (await session.execute(select(func.now()))).scalar_one()
+    await fraud_signals.account_signals(
+        session, user_id=row.referrer_user_id, policy=policy, now=now
+    )
+    classification, found = await risk.classify_user(
+        session, row.referrer_user_id, policy=policy, now=now
+    )
+    if classification != "HIGH":
+        return False
+    await risk.open_case(
+        session,
+        subject_type="USER",
+        subject_id=row.referrer_user_id,
+        reason_code="COMMISSION_REVIEW",
+        risk_class="HIGH",
+        blocking=True,
+        detail={"commission_id": row.public_id, "signals": sorted({c for c, _ in found})},
+        actor=actor,
     )
     return True
 

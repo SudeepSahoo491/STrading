@@ -311,31 +311,57 @@ async def record_control_result(
     source: str,
     actor: Actor,
 ) -> str:
-    """Record an authoritative control result (the P8 interface) and apply it.
+    """Record one authoritative control result (the P8 interface) and apply it; see
+    ``record_control_results``."""
+    return await record_control_results(
+        session, listing_id=listing_id, results=[(control_code, result, source)], actor=actor
+    )
+
+
+async def record_control_results(
+    session: AsyncSession,
+    *,
+    listing_id: uuid.UUID,
+    results: list[tuple[str, Literal["PASSED", "FAILED"], str]],
+    actor: Actor,
+    allow_frozen: bool = False,
+) -> str:
+    """Record authoritative control results together (P8) and apply them once.
 
     Returns the listing's status afterwards: ``PUBLISHED`` once every control has passed,
-    ``FROZEN`` when one fails, otherwise unchanged."""
+    ``FROZEN`` when one fails, otherwise unchanged. ``allow_frozen`` lets a staff review
+    decision (P8 service layer) re-record the controls of a listing held ``FROZEN`` by a check,
+    publishing it again only when every control now passes."""
     listing = (
         await session.execute(select(Listing).where(Listing.id == listing_id).with_for_update())
     ).scalar_one_or_none()
-    if listing is None or listing.status not in {"PENDING_CONTROLS", "PUBLISHED"}:
+    allowed = {"PENDING_CONTROLS", "PUBLISHED"} | ({"FROZEN"} if allow_frozen else set())
+    if listing is None or listing.status not in allowed:
         raise AppError(ErrorCode.CONFLICT_STATE)
     await controls.record(
         session,
         listing_id=listing_id,
-        results=[(control_code, result, source)],
+        results=results,
         recorded_by=actor.actor_id or actor.actor_type,
     )
     latest = await controls.latest(session, listing_id)
     new_status = listing.status
     if controls.any_failed(latest):
         new_status = "FROZEN"
-    elif listing.status == "PENDING_CONTROLS" and controls.all_passed(latest):
+    elif listing.status in {"PENDING_CONTROLS", "FROZEN"} and controls.all_passed(latest):
         new_status = "PUBLISHED"
     if new_status != listing.status:
         values: dict[str, object] = {"status": new_status, "updated_at": func.now()}
         if new_status == "PUBLISHED":
             values["published_at"] = func.now()
+        if new_status == "FROZEN":
+            values.update(
+                hold_buyer_user_id=None,
+                hold_token=None,
+                hold_reference=None,
+                hold_expires_at=None,
+                held_at=None,
+            )
         await session.execute(
             update(Listing)
             .where(Listing.id == listing_id)
@@ -350,6 +376,9 @@ async def record_control_result(
         action="listing.control_recorded",
         resource_type="listing",
         resource_id=listing.public_id,
-        after={"control_code": control_code, "result": result, "status": new_status},
+        after={
+            "controls": {code: result for code, result, _ in results},
+            "status": new_status,
+        },
     )
     return new_status

@@ -21,7 +21,10 @@ Cloud Scheduler arrive (D-014, P12); tests call them directly.
 * ``run_verifications``: every ``VERIFYING`` order runs the ``TransactionVerificationService``.
 * P7: ``referrals.commissions.confirm_due`` (a commission is confirmed 7 days after its order
   completed, D-064). The first-1000 bonus has no job: it is granted in the consent transaction
-  that completes registration (owner correction, D-074).
+  that completes registration (owner correction, D-075).
+* P8: ``fraud.listing_checks.run_listing_checks`` records the behaviour, fraud-risk and
+  blocking-case checks of listings awaiting them (D-076 item 5). The seller-timer steps now
+  restrict the account at the 4.0 floor (D-076 item 3).
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from strading.audit.writer import Actor, record_audit
+from strading.behaviour.points import apply_step
 from strading.core.request_context import correlation_scope
 from strading.db.engine import Database
 from strading.db.models.evidence import (
@@ -48,6 +52,7 @@ from strading.db.models.evidence import (
 from strading.db.models.identity import User
 from strading.db.models.orders import Order
 from strading.db.models.products import Upload
+from strading.fraud import listing_checks
 from strading.listings import lifecycle
 from strading.ops.outbox import enqueue_event
 from strading.orders.evidence import verification_event
@@ -60,7 +65,6 @@ from strading.orders.policies import (
 )
 from strading.orders.service import release_listing
 from strading.orders.transitions import freeze_settlement, lock_order, move_order
-from strading.payments.behaviour import apply_step
 from strading.payments.verification import (
     REVIEW_REQUESTED,
     TransactionVerificationService,
@@ -492,4 +496,6 @@ async def run_once(db: Database) -> dict[str, object]:
             "reviews_opened": await open_requested_reviews(db),
             # P7: commissions whose 7-day delay has passed (D-064).
             "commissions_confirmed": await commissions.confirm_due(db, actor=ACTOR),
+            # P8: the behaviour, fraud-risk and blocking-case checks of new listings (D-076).
+            "listing_checks": await listing_checks.run_listing_checks(db),
         }

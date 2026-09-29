@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from strading.api.routes import (
     account,
     auth,
+    behaviour,
     licences,
     listings,
     orders,
@@ -25,6 +26,7 @@ from strading.api.routes import (
     payment_destinations,
     products,
     referrals,
+    reports,
     rewards,
 )
 from strading.auth.services import build_auth_services
@@ -78,6 +80,8 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
             owned.router,
             licences.router,
             rewards.router,
+            behaviour.router,
+            reports.router,
         ),
         readiness_checks=(
             ReadinessCheck("auth", auth_configured),

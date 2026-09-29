@@ -17,8 +17,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 # Seeded by migrations: two flags and the capacity model (0004), the declaration policy (0006),
 # the listing price rules, discovery price bands and licence types (0007), and the nine P6
 # policies and the upload, listing step-up, preview and reserved-username policies (0008), and
-# the referral commission policy and the first-1000 campaign (0009).
-SEED_ROWS = 22
+# the referral commission policy and the first-1000 campaign (0009), and the behaviour
+# recovery, referral accountability and fraud risk policies (0010).
+SEED_ROWS = 25
 
 
 async def _verify(url: str) -> tuple[bool, int, int | None, str | None]:

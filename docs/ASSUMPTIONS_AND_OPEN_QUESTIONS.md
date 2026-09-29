@@ -78,7 +78,7 @@ The original conflict:
   - What creator information may the detail page show without letting buyers target a specific seller?
 - **Proposal (D-016):** a randomized feed inside the chosen price band plus category and filter chips. No free-text search. No seller username or display name on cards. Limited, non-identifying creator info on the detail page. **An owner decision is required.**
 
-### C-007 🔴 Referral-accountability thresholds (blocks P8) *(answered in part by the owner, P7 prerequisites, 2026-09-29, D-069 item 5)*
+### C-007 ✅ RESOLVED (owner, P8 go-ahead, 2026-09-29; D-076 item 1) Referral-accountability thresholds *(any 10 distinct restricted or frozen direct referrals, or referrals #1–#4 all restricted or frozen; either opens a referrer-accountability case and automatically freezes the referrer and blocks the link, reversibly; the admin decides; no permanent ban)*
 - §0A and §21A: **10 distinct** direct referrals blocked or frozen, **in any order**, triggers an admin freeze case for the referrer.
 - §0A: "if the **train-row wise 3** referred users got banned then also a red flag for the referrer". We read this as **3 consecutive referrals in sign-up order**.
 - §21A: "suppose the **first 4** referred people #1, #2, #3, #4 got blocked. Then the same condition applied like for 10 users."
@@ -89,7 +89,7 @@ The original conflict:
   4. Is the referral link blocked automatically, or only by an admin decision? The PDF says "through admin".
 - **Proposal (D-024):** record `sequence_no` per referrer so any of these rules can be evaluated. Create cases only; no automatic blocking. **The rule definitions need owner confirmation.**
 - **Owner (2026-09-29, D-069 item 5; D-024 approved):** the PDF rules are preserved. Answered: question 3 for the 10-rule (**blocked or frozen**, any order, creates the admin freeze case); question 4 (the link and the referrer account follow the **admin** block/freeze process, never automatic); the 3-rule creates the PDF's **red-flag / referrer-accountability event** on **banned** referred users. P7 persists the serials and history; P8 evaluates.
-- **Still open (blocks P8, not P7):** (1) whether "3 referred users in the recorded referral sequence" means 3 **consecutive** serials (our reading of "train-row wise") or any 3; (2) whether that red flag also opens an admin case or is a risk signal only; (3) whether the §21A "first 4" rule means exactly serials #1–#4 all blocked or frozen (our reading), or any 4 consecutive; (4) which account statuses count as "banned" versus "blocked/frozen".
+- *(Answered by the owner in D-076 item 1; kept for history.)* **Was open (blocked P8):** (1) whether "3 referred users in the recorded referral sequence" means 3 **consecutive** serials (our reading of "train-row wise") or any 3; (2) whether that red flag also opens an admin case or is a risk signal only; (3) whether the §21A "first 4" rule means exactly serials #1–#4 all blocked or frozen (our reading), or any 4 consecutive; (4) which account statuses count as "banned" versus "blocked/frozen".
 
 ### C-008 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer capabilities plus separate staff roles, including FINANCE (D-031); the FINANCE permission matrix is left to P10 — Role lists differ
 - §4 roles: CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
@@ -221,7 +221,7 @@ The original questions:
 - (c) What is the buyer's evidence deadline?
 - (d) If a seller submits late evidence after the 12 h freeze, is the entitlement unfrozen automatically once the order is verified, or only by an admin?
 
-**Q-011 🟡 (P8) The buyer false-UTR penalty (§0A, §18).**
+**Q-011 ✅ RESOLVED (owner, P8 go-ahead, 2026-09-29; D-076 item 4) The buyer false-UTR penalty (§0A, §18).** *The admin marks incidents after the buyer asked for help; the first two carry no penalty; the third (and every later one) opens a penalty case where the admin enters the exact penalty (no formula, Q-054), on a separate account-level obligation that may go negative; the seller is paid only the price; staff settle it; no behaviour points.*
 - What counts as one "incident": an order rejected by admin as a non-genuine payment?
 - What is the "configured penalty linked to the attempted product amount" deducted from? There is no wallet. Options: resale capacity, reward, a monetary fine paid externally, or behaviour points.
 - Should a false-UTR incident also deduct behaviour points?
@@ -301,13 +301,13 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 
 ### Behaviour system
 
-**Q-006 ◐ (P8) Point mechanics.** *(a) resolved by the owner (P6, 2026-09-27; D-062 item 5): the floor is 4, and reaching 4 red-flags the account with an `ADMIN_INTERVENTION` case. (b)–(d) stay open.*
+**Q-006 ✅ RESOLVED (owner, P8 go-ahead, 2026-09-29; D-076 item 3) Point mechanics.** *Hard maximum 10.0, hard floor 4.0; at the floor the account is restricted automatically and a case opens; one open case at a time, a new one after the last closed; the first admin restoration is exactly +0.5, later ones the admin's choice.*
 - (a) Can points go below 0? Is there a floor?
 - (b) "At 4 points" vs "4 or below" (§21A): if an admin restores a user to exactly 4, does that immediately re-trigger an intervention case? Should restoration target *above* 4?
 - (c) Is the maximum hard-capped at 10?
 - (d) Does being at or below 4 automatically restrict activity, or only create a case?
 
-**Q-007 🟡 (P8) The +0.1 recovery triggers.**
+**Q-007 ✅ RESOLVED (owner, P8 go-ahead, 2026-09-29; D-076 item 3) The +0.1 recovery triggers.** *+0.1 per completed purchase (buyer) and per verified, completed sale (seller); never above 10.0; a versioned daily cap, initially +1.0 per UTC day; nothing for an unverified UTR.*
 - Is "successful buy" a *verified completed purchase*?
 - Is "successful UTR submission as a seller" a *verified* order?
 - Should recovery be rate-limited to stop self-trading used to farm points?
@@ -458,3 +458,11 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - **A-004:** `FEATURE_FLAG_POOLED_RESALE_CAPACITY` is FALSE in **all** environments by default. It may be switched on in dev/staging for testing only.
 - **A-005:** `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER` is FALSE in all environments. No provider SDK is added until a future, explicitly approved phase.
 - **A-006:** The admin web app is not distributed through any app store.
+
+### Found in P8
+
+**Q-054 ✅ RESOLVED (owner, 2026-09-29; D-076 item 4 correction) The false-UTR penalty amount.** *No automatic formula: the third qualifying incident creates a penalty/review case and the admin enters the exact amount for that user and case (no percentage, fixed amount, minimum, maximum or policy). Every later qualifying incident goes through the same admin decision.*
+
+**Q-055 🟢 (P12) The IP-location/ASN data source.** Impossible-travel and ASN-change signals have a provider-agnostic interface and stay unavailable until a source is chosen (owner, D-076 item 6). Its licence or key goes to Secret Manager.
+
+**Q-056 🟢 (P9) Report attachments and review signals.** P8 reports carry a written reason; file evidence arrives with the support attachments. Fake-review signals need the reviews built in P9.

@@ -23,7 +23,7 @@ from strading.owned.content_store import (
 )
 from tests.integration.auth_helpers import Account, bearer
 from tests.integration.conftest import DbUrls, GcsEmulator
-from tests.integration.db_helpers import execute, expect_sqlstate
+from tests.integration.db_helpers import execute, expect_sqlstate, set_user_status
 from tests.integration.listing_helpers import user_id
 from tests.integration.order_helpers import RUPEE, P6Env, owner_sql, p6_env, scalar
 from tests.integration.referral_helpers import completed_purchase
@@ -149,15 +149,16 @@ async def test_a_session_belongs_to_one_user_and_one_backend_session(db_urls: Db
             )
         ).status_code == 404
         # The same user on another backend session: no reuse (tied to the app session, D-071).
+        # Signing in again replaces the old session (one per account, D-076), which ends it.
         other = await env.api.auth.sign_in(buyer.phone)
-        assert (
-            await env.api.client.get(url, headers=bearer(other["tokens"]["access_token"]))
-        ).status_code == 404
-        # Log-out ends access immediately.
-        await env.api.client.post("/v1/auth/logout", headers=bearer(buyer.access_token))
+        other_headers = bearer(other["tokens"]["access_token"])
+        assert (await env.api.client.get(url, headers=other_headers)).status_code == 404
         assert (
             await env.api.client.get(url, headers=bearer(buyer.access_token))
         ).status_code == 401
+        # Log-out ends access immediately.
+        await env.api.client.post("/v1/auth/logout", headers=other_headers)
+        assert (await env.api.client.get(url, headers=other_headers)).status_code == 401
         assert (await env.api.client.get(url)).status_code == 401
 
 
@@ -218,15 +219,11 @@ async def test_a_restricted_account_or_product_cannot_open(db_urls: DbUrls) -> N
         env.app.state.content_store = FakeStore()
         _, buyer, licence = await _owned(env)
         buyer_id = await user_id(db_urls, buyer.public_id)
-        await owner_sql(
-            db_urls, "UPDATE core.users SET status = 'FROZEN' WHERE id = :u", {"u": buyer_id}
-        )
+        await set_user_status(db_urls.migrator, "FROZEN", user_id=buyer_id)
         frozen = await _open(env, buyer, licence)
         assert frozen.status_code == 403
         assert frozen.json()["error"]["code"] == "ACCOUNT_RESTRICTED"
-        await owner_sql(
-            db_urls, "UPDATE core.users SET status = 'ACTIVE' WHERE id = :u", {"u": buyer_id}
-        )
+        await set_user_status(db_urls.migrator, "ACTIVE", user_id=buyer_id)
         await owner_sql(
             db_urls,
             "UPDATE core.products SET status = 'REMOVED' WHERE id = "

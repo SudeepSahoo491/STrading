@@ -29,6 +29,7 @@ from tests.integration.db_helpers import (
     database,
     execute,
     expect_sqlstate,
+    set_user_status,
 )
 from tests.integration.listing_helpers import (
     ADMIN_ACTOR,
@@ -675,11 +676,7 @@ async def test_only_eligible_completed_purchases_create_capacity(db_urls: DbUrls
             await issue_lot(db_urls, alice_id, frozen, principal_paise=50_000, reward_paise=3_600)
             is None
         )
-        await execute(
-            db_urls.migrator,
-            "UPDATE core.users SET status = 'SUSPENDED' WHERE id = :u",
-            {"u": alice_id},
-        )
+        await set_user_status(db_urls.migrator, "SUSPENDED", user_id=alice_id)
         another = await seed_licence(db_urls, alice_id, product, grantor=bob_id)
         assert (
             await issue_lot(db_urls, alice_id, another, principal_paise=50_000, reward_paise=3_600)

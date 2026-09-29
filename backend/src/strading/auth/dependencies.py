@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
@@ -122,5 +123,37 @@ async def _integrity(
     return verdict
 
 
+async def _session_integrity(
+    request: Request,
+    token: Annotated[
+        str | None,
+        Header(
+            alias=INTEGRITY_HEADER,
+            description="Play Integrity token (a development stub outside staging/prod).",
+        ),
+    ] = None,
+) -> IntegrityVerdict:
+    """The integrity check for session actions (refresh, step-up). As for sign-in, a failed
+    verdict is refused before anything else; first, a *failed* (not missing) verdict revokes
+    the session it was presented for (B5, owner D-076 item 6), found from the refresh token in
+    the body or the bearer token."""
+    services = auth_services(request)
+    verdict = await services.integrity.verify(token, binding=request.url.path)
+    if not verdict.passed:
+        refresh_token: str | None = None
+        with suppress(ValueError, TypeError, UnicodeDecodeError):
+            body = await request.json()
+            if isinstance(body, dict) and isinstance(body.get("refresh_token"), str):
+                refresh_token = body["refresh_token"][:512]
+        bearer = request.headers.get("authorization", "")
+        access_token = bearer[7:] if bearer.lower().startswith("bearer ") else None
+        await auth_service(request).revoke_on_integrity_failure(
+            verdict, refresh_token=refresh_token, access_token=access_token
+        )
+        require_integrity(verdict, endpoint=request.url.path)
+    return verdict
+
+
 IntegrityCheck = Annotated[IntegrityVerdict, Depends(_integrity)]
+SessionIntegrity = Annotated[IntegrityVerdict, Depends(_session_integrity)]
 StepUpAuth = Annotated[AuthContext, Depends(require_step_up)]

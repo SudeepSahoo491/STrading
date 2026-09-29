@@ -31,7 +31,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/auth/step-up",
         "/v1/me",
         "/v1/consents",
-        # P4: products, uploads and rights (D-047 item 1). /report is P8 (D-048).
+        # P4: products, uploads and rights (D-047 item 1). /report arrived in P8 (D-048).
         "/v1/products",
         "/v1/uploads",
         "/v1/me/products",
@@ -90,8 +90,24 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/rewards/summary",
         "/v1/rewards/history",
         "/v1/balance-history",
+        # P8: behaviour points and help requests, and product reports (D-076, D-048).
+        "/v1/behaviour/summary",
+        "/v1/behaviour/history",
+        "/v1/behaviour/help-request",
+        "/v1/products/{product_id}/report",
     }
-    assert "/v1/products/{product_id}/report" not in schema["paths"]
+    # P8: no behaviour, penalty, risk or restriction write endpoint for consumers (D-076);
+    # scores, restrictions, penalties and risk classes are server decisions.
+    assert not [
+        path
+        for path in schema["paths"]
+        if any(word in path for word in ("penalt", "risk", "restrict", "fraud", "score"))
+    ]
+    assert set(schema["paths"]["/v1/behaviour/summary"]) == {"get"}
+    assert set(schema["paths"]["/v1/behaviour/history"]) == {"get"}
+    assert set(schema["paths"]["/v1/products/{product_id}/report"]) == {"post"}
+    report = schema["components"]["schemas"]["ReportIn"]["properties"]
+    assert set(report) == {"category", "reason", "listing_id"}
     # D-069: no manual referral-code field; registration accepts only the server-issued
     # confirmation token, and no endpoint records, edits or reassigns a referral.
     register = schema["components"]["schemas"]["RegisterIn"]["properties"]

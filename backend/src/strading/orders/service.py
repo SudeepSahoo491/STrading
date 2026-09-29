@@ -76,6 +76,7 @@ from strading.orders.views import (
     OrderListOut,
     OrderOut,
     OrderSummaryOut,
+    OutstandingPenaltyOut,
     PendingOut,
     VerificationStatusOut,
 )
@@ -527,6 +528,15 @@ class OrderService:
             payment_route=order.payment_route,  # type: ignore[arg-type]
             purchase_reward=_money(order.purchase_reward_paise) if role == "BUYER" else None,
             seller_bonus=_money(order.seller_bonus_paise) if role == "SELLER" else None,
+            outstanding_penalty=(
+                OutstandingPenaltyOut(
+                    penalty=_money(order.outstanding_penalty_paise),
+                    total_obligation=_money(order.amount_paise + order.outstanding_penalty_paise),
+                    payable_to_seller=_money(order.amount_paise),
+                )
+                if role == "BUYER" and order.outstanding_penalty_paise > 0
+                else None
+            ),
             pending=PendingOut(
                 product_access=pending and not completed,
                 licence=pending and not completed,

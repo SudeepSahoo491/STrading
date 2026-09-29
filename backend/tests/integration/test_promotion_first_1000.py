@@ -1,13 +1,13 @@
-"""The first-1000 promotional bonus (owner decisions D-070, D-073, D-075; D-074).
+"""The first-1000 promotional bonus (owner decisions D-070, D-073, D-075, D-076; D-074).
 
 A slot is taken only by a new account that passed OTP, completed registration and accepted
 its last mandatory terms document, **in that same transaction** (owner correction: no worker,
 no delay): the trusted database claim grants it atomically with a random ₹300–₹500 amount as a
 separately identifiable capacity credit. At most 1000 grants, one per user, the
 counter never below zero, a failed transaction consumes nothing. The account status is not
-an eligibility condition (D-075): a temporary restriction locks the bonus (at grant time too),
-an unblock restores it, a permanent ban revokes it; the grant row never changes and every step
-is audited.
+an eligibility condition (D-075): a restriction locks the bonus (at grant time too) and an
+unblock restores it. There is no permanent restriction, so a bonus is never revoked (D-076);
+the grant row never changes and every step is audited.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from tests.integration.db_helpers import (
     database,
     execute,
     expect_sqlstate,
+    set_user_status,
 )
 from tests.integration.listing_helpers import user_id
 from tests.integration.order_helpers import P6Env, owner_sql, p6_env, scalar
@@ -112,9 +113,7 @@ async def _total(env: P6Env, account: Account) -> int:
 async def _status(env: P6Env, account: Account, status: str, actor: Actor = STAFF) -> str | None:
     """What a P8 status event or a P10 staff action does: change the status, call the hook."""
     uid = await user_id(env.db_urls, account.public_id)
-    await owner_sql(
-        env.db_urls, "UPDATE core.users SET status = :s WHERE id = :u", {"s": status, "u": uid}
-    )
+    await set_user_status(env.db_urls.migrator, status, user_id=uid)
     async with database(env.db_urls.admin) as admin, admin.transaction() as session:
         return await first_1000.apply_account_status(
             session, user_id=uid, new_status=status, actor=actor, reason=f"Account {status}"
@@ -347,7 +346,7 @@ async def test_a_failed_transaction_consumes_no_slot(
         assert await _campaign(env) == (999, "OPEN")
 
 
-async def test_freeze_locks_unblock_restores_and_a_ban_revokes(db_urls: DbUrls) -> None:
+async def test_a_restriction_locks_and_an_unblock_restores(db_urls: DbUrls) -> None:
     async with p6_env(db_urls, promotion=True) as env:
         member = await env.member("lifecycle")
         [(_, amount, _)] = await _grants(env, member)
@@ -362,17 +361,23 @@ async def test_freeze_locks_unblock_restores_and_a_ban_revokes(db_urls: DbUrls) 
         assert await _status(env, member, "BLOCKED") is None  # already locked
         assert await _status(env, member, "ACTIVE") == "UNLOCKED"  # a legitimate unblock
         assert await _total(env, member) == base
-        assert await _status(env, member, "PERMANENTLY_RESTRICTED") == "REVOKED"
-        assert await _total(env, member) == base - amount
-        assert await _status(env, member, "ACTIVE") is None  # nothing restores a revoked bonus
-        assert await _total(env, member) == base - amount
+        assert await _status(env, member, "SUSPENDED") == "LOCKED"
+        assert await _status(env, member, "ACTIVE") == "UNLOCKED"  # every restriction reverses
+        assert await _total(env, member) == base
 
-        assert await _events(env, member) == ["GRANTED", "LOCKED", "UNLOCKED", "REVOKED"]
+        assert await _events(env, member) == [
+            "GRANTED",
+            "LOCKED",
+            "UNLOCKED",
+            "LOCKED",
+            "UNLOCKED",
+        ]
         assert await _promo_entries(env, member) == [
             ("PROMOTIONAL_BONUS", amount),
             ("PROMOTIONAL_BONUS_LOCK", -amount),
             ("PROMOTIONAL_BONUS_UNLOCK", amount),
-            ("PROMOTIONAL_BONUS_REVOCATION", -amount),
+            ("PROMOTIONAL_BONUS_LOCK", -amount),
+            ("PROMOTIONAL_BONUS_UNLOCK", amount),
         ]
         # The original grant is never modified or deleted.
         assert (
@@ -394,78 +399,63 @@ async def test_freeze_locks_unblock_restores_and_a_ban_revokes(db_urls: DbUrls) 
             "promotion.bonus_granted",
             "promotion.bonus_locked",
             "promotion.bonus_unlocked",
-            "promotion.bonus_revoked",
+            "promotion.bonus_locked",
+            "promotion.bonus_unlocked",
         ]
         assert actions[-1][1] == "staff:test"
 
 
-async def test_a_ban_while_locked_removes_nothing_twice(db_urls: DbUrls) -> None:
+async def test_there_is_no_permanent_restriction(db_urls: DbUrls) -> None:
+    """Owner D-076 item 2: PERMANENTLY_RESTRICTED is retired; no account can enter it, so no
+    bonus is ever revoked."""
     async with p6_env(db_urls, promotion=True) as env:
-        member = await env.member("lockedban")
-        [(_, amount, _)] = await _grants(env, member)
-        assert await _status(env, member, "SUSPENDED") == "LOCKED"
-        assert await _status(env, member, "PERMANENTLY_RESTRICTED") == "REVOKED"
-        assert await _events(env, member) == ["GRANTED", "LOCKED", "REVOKED"]
-        assert await _promo_entries(env, member) == [
-            ("PROMOTIONAL_BONUS", amount),
-            ("PROMOTIONAL_BONUS_LOCK", -amount),
-        ]
-        assert await _total(env, member) == 0
+        member = await env.member("nopermanent")
+        uid = await user_id(db_urls, member.public_id)
+        await expect_sqlstate(
+            db_urls.migrator,
+            "SELECT core.change_user_status("
+            f"'{uid}', 'PERMANENTLY_RESTRICTED', 'TEST', 'test', 'SYSTEM', 'test', NULL)",
+            CHECK_VIOLATION,
+        )
+        assert await _events(env, member) == ["GRANTED"]
+        assert not hasattr(first_1000, "revoke_bonus")
 
 
 async def test_an_already_restricted_account_still_receives_the_grant(db_urls: DbUrls) -> None:
     """Owner D-075: once the D-073 registration and terms conditions are met, the grant is made
     whatever the account status; the status sets only the bonus's usable capacity state."""
     async with p6_env(db_urls, promotion=True) as env:
-        expected = {
-            "FROZEN": "LOCKED",
-            "BLOCKED": "LOCKED",
-            "SUSPENDED": "LOCKED",
-            "PERMANENTLY_RESTRICTED": "REVOKED",
-        }
+        statuses = ("FROZEN", "BLOCKED", "SUSPENDED")
         granted: dict[str, tuple[Account, int]] = {}
-        for n, (status, state) in enumerate(expected.items(), start=1):
+        for n, status in enumerate(statuses, start=1):
             account = await env.api.auth.sign_up(env.next_phone(), f"restricted{n}")
             await _consent(env, account, "TERMS", "t-1")
             uid = await user_id(db_urls, account.public_id)
-            await owner_sql(
-                db_urls, "UPDATE core.users SET status = :s WHERE id = :u", {"s": status, "u": uid}
-            )
+            await set_user_status(db_urls.migrator, status, user_id=uid)
             await _consent(env, account, "PRIVACY", "p-1")  # the final required document
             [(slot, amount, _)] = await _grants(env, account)
             assert slot == n
             assert 30000 <= amount <= 50000
             assert await _eligible(env, account)
-            assert await _events(env, account) == ["GRANTED", state]
-            removal = (
-                "PROMOTIONAL_BONUS_LOCK" if state == "LOCKED" else "PROMOTIONAL_BONUS_REVOCATION"
-            )
+            assert await _events(env, account) == ["GRANTED", "LOCKED"]
             # Both entries share the transaction's timestamp, so compare them unordered.
             assert sorted(await _promo_entries(env, account)) == sorted(
-                [("PROMOTIONAL_BONUS", amount), (removal, -amount)]
+                [("PROMOTIONAL_BONUS", amount), ("PROMOTIONAL_BONUS_LOCK", -amount)]
             )
             assert await _total(env, account) == 0  # nothing usable while restricted
             granted[status] = (account, amount)
-        assert await _campaign(env) == (1000 - len(expected), "OPEN")
+        assert await _campaign(env) == (1000 - len(statuses), "OPEN")
         audits = await execute(
             db_urls.migrator,
             "SELECT action, count(*) FROM audit.audit_logs WHERE action LIKE 'promotion.bonus_%' "
             "GROUP BY action",
         )
-        assert dict(audits) == {
-            "promotion.bonus_granted": 4,
-            "promotion.bonus_locked": 3,
-            "promotion.bonus_revoked": 1,
-        }
-        # A legitimate unblock restores a bonus locked at grant time ...
+        assert dict(audits) == {"promotion.bonus_granted": 3, "promotion.bonus_locked": 3}
+        # A legitimate unblock restores a bonus locked at grant time.
         frozen, amount = granted["FROZEN"]
         assert await _status(env, frozen, "ACTIVE") == "UNLOCKED"
         assert await _total(env, frozen) == amount
         assert await _events(env, frozen) == ["GRANTED", "LOCKED", "UNLOCKED"]
-        # ... and nothing restores one revoked at grant time.
-        banned, _ = granted["PERMANENTLY_RESTRICTED"]
-        assert await _status(env, banned, "ACTIVE") is None
-        assert await _total(env, banned) == 0
 
 
 async def test_the_database_guards_the_promotion(db_urls: DbUrls) -> None:

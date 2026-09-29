@@ -35,7 +35,7 @@ from strading.api.routes.schemas import (
     VerifyOut,
     error_responses,
 )
-from strading.auth.dependencies import CurrentAuth, IntegrityCheck, auth_service
+from strading.auth.dependencies import CurrentAuth, IntegrityCheck, SessionIntegrity, auth_service
 from strading.auth.service import (
     AccountSummary,
     AuthService,
@@ -74,6 +74,7 @@ def account_out(summary: AccountSummary) -> AccountOut:
             DocumentOut(document_type=d.document_type, version=d.version)
             for d in summary.terms_required
         ],
+        behaviour_points_display=summary.behaviour_points_display,
     )
 
 
@@ -190,11 +191,15 @@ async def referral_preview(
 
 @router.post("/refresh", response_model=SuccessEnvelope[TokensOut], responses=_PUBLIC_ERRORS)
 async def refresh(
-    body: RefreshIn, response: Response, service: Service, _: IntegrityCheck
+    body: RefreshIn,
+    request: Request,
+    response: Response,
+    service: Service,
+    _: SessionIntegrity,
 ) -> SuccessEnvelope[TokensOut]:
     """Rotate the refresh token (30 days from each rotation). Reusing an old one ends the
-    whole session."""
-    tokens = await service.refresh(body.refresh_token)
+    whole session; a failed integrity verdict revokes it (B5)."""
+    tokens = await service.refresh(body.refresh_token, ip=client_ip(request))
     _no_store(response)
     return success(_tokens_out(tokens))
 
@@ -243,8 +248,9 @@ async def revoke_session(
     responses=error_responses(401, 403, 429, 503),
 )
 async def step_up(
-    body: StepUpIn, auth: CurrentAuth, service: Service, _: IntegrityCheck
+    body: StepUpIn, auth: CurrentAuth, service: Service, _: SessionIntegrity
 ) -> SuccessEnvelope[StepUpOut]:
-    """Prove a fresh OTP for sensitive actions (§48). Valid for a few minutes on this session."""
+    """Prove a fresh OTP for sensitive actions (§48). Valid for a few minutes on this session.
+    A failed integrity verdict revokes the session (B5)."""
     valid_until = await service.step_up(auth, firebase_id_token=body.firebase_id_token)
     return success(StepUpOut(step_up_valid_until=valid_until))

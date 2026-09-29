@@ -171,7 +171,8 @@ POST /v1/products (draft) → POST /v1/uploads (signed PUT URL to quarantine)
     P8 controls record PENDING_CONTROL (never "passed", D-049 item 9)
 → POST /v1/listings/{id}/publish: one transaction re-checks the gates and reserves capacity (D-015)
     → PENDING_CONTROLS while any P8 control is pending (not discoverable, D-051 item 3), or PUBLISHED
-      once P8 records every control as passed (record_control_result)
+      once the P8 listing checks (order-jobs, fraud.listing_checks) record every control
+      as passed (record_control_results); HIGH risk or a blocking case holds it FROZEN for review
 → GET /v1/listings (discovery): available listings only; price band filter; newest / price_asc /
     price_desc; server-side (D-052)
 ```
@@ -210,9 +211,10 @@ FINALIZATION TXN (§56, savepoint): lock order, re-check everything, VERIFIED hi
   contract, D-049 item 13), audit, outbox events. An overpayment approved by staff is
   recorded, never deducted automatically (D-066).
   A re-check failure rolls back the savepoint and sends the order to UNDER_REVIEW.
-  Referral commission joins this transaction in P7; behaviour recovery points in P8.
+  Referral commission joins this transaction in P7; behaviour recovery points (+0.1 to the
+  buyer and the seller, capped daily and at 10.0) in P8.
 ```
-If staff reject: status REJECTED, the listing is released and the settlement ends `REJECTED`. No entitlements are created. False-UTR incidents and penalties are P8 (§18, D-062 item 6).
+If staff reject: status REJECTED, the listing is released and the settlement ends `REJECTED`. No entitlements are created. False-UTR incidents and penalties (P8, D-076 item 4) are staff decisions on the review case: `penalties.false_utr.mark_false_utr`, the account penalty ledger and the order's outstanding-penalty snapshot.
 
 ### 4.4 Seller evidence timers (§17, §21A, D-014)
 ```

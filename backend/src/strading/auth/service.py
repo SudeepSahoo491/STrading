@@ -16,7 +16,24 @@ rotation issues a new one with a fresh 30 days. Presenting an already-rotated to
 treated as theft: the whole session is revoked. Logout, per-session revoke and
 suspicious-session invalidation are server-side and take effect on the next request,
 because every request re-reads the session. OTP-only: there are no consumer passwords
-(D-044). Device proof-of-possession is not part of P3 (D-004 is still proposed).
+(D-044). No device binding or proof-of-possession in V1 (D-065).
+
+P8 (owner D-076 items 6 and 7):
+
+* **One active session per account.** A successful OTP sign-in revokes the account's previous
+  session (``REPLACED``), with a ``SESSION_REPLACED`` security event, an audit entry and an
+  in-app notice; a partial unique index backs the rule. After a logout the account may sign in
+  anywhere. No device binding.
+* **Integrity failure** on a refresh or step-up of an existing session revokes that session
+  (``SUSPICIOUS``) and records an ``INTEGRITY_FAILED`` event and a risk signal. A *missing*
+  token is only refused, as before, so a flaky client is not signed out.
+* **Network change**: a refresh from another coarse network records ``NETWORK_CHANGED`` and a
+  LOW risk signal (never a revocation by itself). Impossible-travel and ASN signals use the
+  ``NetworkIntelligence`` interface; without a provider (until P12) they are unavailable.
+* **Phone change** revokes every session in the database itself (migration 0010 trigger).
+* **Blocked phones** (B4): a phone on the audited block list is refused at verification with
+  the generic failure; ``start`` answers identically for every phone (enumeration
+  resistance). A behaviour-restricted account is never phone-blocked.
 
 Security-relevant events are audited (hash-chained) and written to the security log.
 """
@@ -25,11 +42,12 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import ColumnElement, exists, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,7 +65,8 @@ from strading.auth.capabilities import (
 )
 from strading.auth.context import AuthContext
 from strading.auth.firebase import IdentityTokenError, VerifiedPhoneIdentity
-from strading.auth.integrity import IntegrityVerdict
+from strading.auth.integrity import MISSING_VERDICT, IntegrityVerdict
+from strading.auth.network_intel import compare
 from strading.auth.phone import InvalidPhoneError, normalize_phone
 from strading.auth.security_log import security_event
 from strading.auth.services import AuthServices
@@ -61,10 +80,13 @@ from strading.auth.tokens import (
     new_secret,
 )
 from strading.auth.usernames import check_username_allowed
+from strading.behaviour.points import current_points
+from strading.behaviour.views import points_text
 from strading.core.envelope import ErrorDetail
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.db.engine import Database
+from strading.db.models.conduct import BehaviourAccount, BlockedPhone, SessionSecurityEvent
 from strading.db.models.identity import (
     AuthChallenge,
     ConsentRecord,
@@ -75,10 +97,15 @@ from strading.db.models.identity import (
     UserSession,
 )
 from strading.db.public_ids import insert_with_public_id, violated_constraint
+from strading.fraud import signals as fraud_signals
+from strading.fraud.policies import RISK_KEY, FraudRiskPolicy
 from strading.ops.outbox import enqueue_event
 from strading.promotions.first_1000 import claim_on_terms_completed
+from strading.referrals.accountability import referrer_of
 from strading.referrals.attribution import ReferralPreview, preview, record_at_registration
 from strading.runtime_config import get_current_policy
+
+logger = logging.getLogger(__name__)
 
 FIREBASE_PHONE = "FIREBASE_PHONE"
 _HOUR = 3600
@@ -114,6 +141,7 @@ class AccountSummary:
     status: str
     capabilities: dict[str, bool]
     terms_required: list[DocumentRef]
+    behaviour_points_display: str  # P8: "8.0 / 10", a server value (D-076)
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +204,40 @@ def _verification_failed() -> AppError:
 
 def _user_actor(public_id: str) -> Actor:
     return Actor("USER", public_id)
+
+
+async def _phone_blocked(session: AsyncSession, lookup_hash: bytes) -> bool:
+    found = (
+        await session.execute(
+            select(BlockedPhone.id).where(
+                BlockedPhone.phone_lookup_hash == lookup_hash, BlockedPhone.lifted_at.is_(None)
+            )
+        )
+    ).first()
+    return found is not None
+
+
+async def _security_record(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID | None,
+    event_type: str,
+    from_network: str | None = None,
+    to_network: str | None = None,
+    detail: dict[str, object] | None = None,
+) -> None:
+    await session.execute(
+        pg_insert(SessionSecurityEvent).values(
+            id=uuid7(),
+            user_id=user_id,
+            session_id=session_id,
+            event_type=event_type,
+            from_network=from_network,
+            to_network=to_network,
+            detail=detail or {},
+        )
+    )
 
 
 def require_integrity(verdict: IntegrityVerdict, *, endpoint: str) -> None:
@@ -255,6 +317,10 @@ class AuthService:
             ).scalar_one_or_none()
             if consumed is None:
                 security_event("auth.nonce_rejected")
+                raise _verification_failed()
+            if await _phone_blocked(session, lookup_hash):
+                # B4: the same generic answer as any failed verification.
+                security_event("auth.blocked_phone_refused")
                 raise _verification_failed()
 
             user = await self._user_by_phone_hash(session, lookup_hash)
@@ -381,6 +447,8 @@ class AuthService:
                         provider_subject=ticket.provider_subject,
                     )
                 )
+                # P8 (D-076): every account starts with a behaviour account at 10.0 points.
+                await session.execute(pg_insert(BehaviourAccount).values(user_id=user.id))
                 if referral_confirmation is not None:
                     # D-069: only a server-issued, user-confirmed attribution for this ticket.
                     await record_at_registration(
@@ -394,6 +462,8 @@ class AuthService:
                 tokens, _, session_public_id = await self._open_session(
                     session, user, client, verdict, now
                 )
+                if referral_confirmation is not None:
+                    await self._referral_signals(session, user.id, now)
                 actor = _user_actor(user.public_id)
                 await record_audit(
                     session,
@@ -451,7 +521,7 @@ class AuthService:
             )
 
     # ---- sessions -----------------------------------------------------------------------
-    async def refresh(self, refresh_token: str) -> TokenBundle:
+    async def refresh(self, refresh_token: str, *, ip: str | None = None) -> TokenBundle:
         now = self._s.clock()
         reuse_detected: str | None = None
         async with self._db.transaction() as session:
@@ -502,6 +572,7 @@ class AuthService:
                     .where(UserSession.id == row.session_id)
                     .values(last_seen_at=now)
                 )
+                await self._network_check(session, row.session_id, coarse_ip(ip), now)
                 return await self._issue_tokens(
                     session,
                     session_id=row.session_id,
@@ -511,6 +582,139 @@ class AuthService:
         if reuse_detected is not None:
             security_event("auth.refresh_reuse_detected", session_public_id=reuse_detected)
         raise AppError(ErrorCode.SESSION_REVOKED)
+
+    async def revoke_on_integrity_failure(
+        self,
+        verdict: IntegrityVerdict,
+        *,
+        refresh_token: str | None = None,
+        access_token: str | None = None,
+    ) -> None:
+        """B5 (owner D-076 item 6): a failed Play Integrity verdict on a session action
+        (refresh, step-up) revokes that session (``SUSPICIOUS``) with a security event, a risk
+        signal and an audit entry. A missing token revokes nothing (a flaky client is not signed
+        out). The caller then refuses the request (``INTEGRITY_CHECK_FAILED``)."""
+        security_event("auth.integrity_failed", verdict=verdict.label)
+        if verdict.label == MISSING_VERDICT:
+            return
+        condition: ColumnElement[bool] | None = None
+        if refresh_token:
+            condition = UserSession.id.in_(
+                select(RefreshToken.session_id).where(
+                    RefreshToken.token_hash == hash_secret(refresh_token)
+                )
+            )
+        elif access_token:
+            try:
+                claims = self._s.access_tokens.verify(access_token)
+            except InvalidAccessTokenError:
+                return
+            condition = UserSession.public_id == claims.session_public_id
+        if condition is None:
+            return
+        now = self._s.clock()
+        async with self._db.transaction() as session:
+            target = (
+                await session.execute(
+                    select(UserSession.id, UserSession.user_id, UserSession.public_id).where(
+                        condition, UserSession.revoked_at.is_(None)
+                    )
+                )
+            ).one_or_none()
+            if target is None:
+                return
+            await self._revoke(session, target.id, "SUSPICIOUS", now)
+            await _security_record(
+                session,
+                user_id=target.user_id,
+                session_id=target.id,
+                event_type="INTEGRITY_FAILED",
+                detail={"verdict": verdict.label[:32]},
+            )
+            await fraud_signals.record(
+                session,
+                code="SESSION_INTEGRITY_FAILED",
+                severity="MEDIUM",
+                user_id=target.user_id,
+                dedupe_key=f"SESSION_INTEGRITY_FAILED:{target.id}",
+            )
+            await record_audit(
+                session,
+                actor=Actor.system("integrity"),
+                action="auth.session_revoked_integrity",
+                resource_type="user_session",
+                resource_id=target.public_id,
+                reason="A Play Integrity verdict failed on this session (B5).",
+            )
+
+    async def _network_check(
+        self, session: AsyncSession, session_id: uuid.UUID, network: str | None, now: datetime
+    ) -> None:
+        """B5: a refresh from another coarse network is a signal, never a revocation."""
+        if network is None:
+            return
+        base = (
+            await session.execute(
+                select(UserSession.user_id, UserSession.ip_coarse, UserSession.created_at).where(
+                    UserSession.id == session_id
+                )
+            )
+        ).one()
+        last = (
+            await session.execute(
+                select(SessionSecurityEvent.to_network, SessionSecurityEvent.created_at)
+                .where(
+                    SessionSecurityEvent.session_id == session_id,
+                    SessionSecurityEvent.event_type == "NETWORK_CHANGED",
+                )
+                .order_by(SessionSecurityEvent.created_at.desc(), SessionSecurityEvent.id.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        previous, seen_at = (
+            (last.to_network, last.created_at)
+            if last
+            else (
+                base.ip_coarse,
+                base.created_at,
+            )
+        )
+        if previous is None or previous == network:
+            return
+        await _security_record(
+            session,
+            user_id=base.user_id,
+            session_id=session_id,
+            event_type="NETWORK_CHANGED",
+            from_network=previous,
+            to_network=network,
+        )
+        await fraud_signals.record(
+            session,
+            code="SESSION_NETWORK_CHANGED",
+            severity="LOW",
+            user_id=base.user_id,
+            dedupe_key=f"SESSION_NETWORK_CHANGED:{session_id}:{network}",
+        )
+        intel = self._s.network_intel
+        for signal in compare(
+            await intel.lookup(previous), seen_at, await intel.lookup(network), now
+        ):
+            await _security_record(
+                session,
+                user_id=base.user_id,
+                session_id=session_id,
+                event_type=signal,
+                from_network=previous,
+                to_network=network,
+            )
+            await fraud_signals.record(
+                session,
+                code=f"SESSION_{signal}",
+                severity="MEDIUM",
+                user_id=base.user_id,
+                dedupe_key=f"SESSION_{signal}:{session_id}:{network}",
+            )
 
     async def logout(self, auth: AuthContext, *, ip: str | None) -> None:
         now = self._s.clock()
@@ -729,6 +933,25 @@ class AuthService:
             return await self._summary(session, user)
 
     # ---- internals -------------------------------------------------------------------------
+    async def _referral_signals(
+        self, session: AsyncSession, referred_id: uuid.UUID, now: datetime
+    ) -> None:
+        """P8 referral-farming signals (§43). Signals only: a missing risk policy skips them
+        (logged) rather than blocking a legitimate sign-up."""
+        referrer = await referrer_of(session, referred_id)
+        current = await get_current_policy(session, RISK_KEY)
+        if referrer is None or current is None:
+            if current is None:
+                logger.error("fraud_risk_policy_unavailable")
+            return
+        await fraud_signals.on_referred_registration(
+            session,
+            referrer_id=referrer,
+            referred_id=referred_id,
+            policy=FraudRiskPolicy.model_validate(current[1]),
+            now=now,
+        )
+
     async def _limit_ip(self, bucket: str, ip: str | None) -> None:
         await self._s.rate_limiter.hit(
             bucket, ip or "unknown", limit=self._s.limits.per_ip_per_hour, window_seconds=_HOUR
@@ -801,6 +1024,7 @@ class AuthService:
         verdict: IntegrityVerdict,
         now: datetime,
     ) -> tuple[TokenBundle, bool, str]:
+        await self._replace_sessions(session, user, client, now)
         fingerprint = _installation_hash(client.installation_id)
         device_id = (
             await session.execute(
@@ -849,6 +1073,50 @@ class AuthService:
         )
         return tokens, new_device, session_public_id
 
+    async def _replace_sessions(
+        self, session: AsyncSession, user: _UserRow, client: ClientInfo, now: datetime
+    ) -> None:
+        """One active session per account (owner D-076 item 6): revoke the previous one."""
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"session-open:{user.id}"},
+        )
+        replaced = (
+            await session.execute(
+                update(UserSession)
+                .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+                .values(revoked_at=now, revoke_reason="REPLACED")
+                .returning(UserSession.id, UserSession.public_id)
+            )
+        ).all()
+        for row in replaced:
+            await _security_record(
+                session,
+                user_id=user.id,
+                session_id=row.id,
+                event_type="SESSION_REPLACED",
+                to_network=client.ip_coarse,
+            )
+        if not replaced:
+            return
+        await record_audit(
+            session,
+            actor=_user_actor(user.public_id),
+            action="auth.session_replaced",
+            resource_type="user",
+            resource_id=user.public_id,
+            after={"replaced_sessions": [row.public_id for row in replaced]},
+            ip_coarse=client.ip_coarse,
+        )
+        await enqueue_event(
+            session,
+            aggregate_type="user",
+            aggregate_id=user.public_id,
+            event_type="user.session_replaced",
+            payload={"platform": client.platform},
+        )
+        security_event("auth.session_replaced", user_public_id=user.public_id)
+
     async def _issue_tokens(
         self, session: AsyncSession, *, session_id: uuid.UUID, claims: AccessClaims, now: datetime
     ) -> TokenBundle:
@@ -880,6 +1148,7 @@ class AuthService:
 
     async def _summary(self, session: AsyncSession, user: _UserRow) -> AccountSummary:
         state = await capability_state(session, user_id=user.id, status=user.status)
+        points = await current_points(session, user.id)
         return AccountSummary(
             public_id=user.public_id,
             username=user.username,
@@ -887,4 +1156,5 @@ class AuthService:
             status=user.status,
             capabilities=state.capabilities,
             terms_required=state.terms_required,
+            behaviour_points_display=f"{points_text(points)} / 10",
         )

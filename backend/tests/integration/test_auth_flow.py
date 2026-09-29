@@ -81,7 +81,7 @@ async def test_existing_phone_signs_in_to_the_same_account(api: AuthApi, db_urls
 
     assert again["user"]["public_id"] == alice.public_id
     assert await _count(db_urls, "users") == 1
-    assert await _count(db_urls, "user_sessions") == 2
+    assert await _count(db_urls, "user_sessions") == 2  # the first one is now revoked (D-076)
 
 
 async def test_phone_formats_map_to_one_lookup_hash(api: AuthApi, db_urls: DbUrls) -> None:
@@ -302,13 +302,25 @@ async def test_a_new_device_sign_in_emits_an_event_and_is_audited(
         db_urls.migrator,
         "SELECT aggregate_id, event_type FROM ops.outbox_events ORDER BY created_at",
     )
-    assert events == [(alice.public_id, "user.new_device_sign_in")]
+    # Each sign-in also replaces the previous session (one per account, D-076 item 6).
+    assert sorted(events) == [
+        (alice.public_id, "user.new_device_sign_in"),
+        (alice.public_id, "user.session_replaced"),
+        (alice.public_id, "user.session_replaced"),
+    ]
     actions = await execute(
         db_urls.migrator,
         "SELECT action FROM audit.audit_logs WHERE actor_id = :a ORDER BY chain_position",
         {"a": alice.public_id},
     )
-    assert [a[0] for a in actions] == ["account.created", "auth.login", "auth.login", "auth.login"]
+    assert [a[0] for a in actions] == [
+        "account.created",
+        "auth.login",
+        "auth.session_replaced",
+        "auth.login",
+        "auth.session_replaced",
+        "auth.login",
+    ]
 
     engine = create_async_engine(db_urls.admin)
     try:

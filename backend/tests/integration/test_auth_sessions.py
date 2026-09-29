@@ -40,7 +40,7 @@ from tests.integration.auth_helpers import (
     emulator_token,
 )
 from tests.integration.conftest import DbUrls
-from tests.integration.db_helpers import database, execute
+from tests.integration.db_helpers import database, execute, set_user_status
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -195,25 +195,33 @@ async def test_logout_ends_the_session_server_side(api: AuthApi) -> None:
     assert (await api.refresh(alice.refresh_token)).json()["error"]["code"] == "SESSION_REVOKED"
 
 
-async def test_session_list_and_revoking_another_device(api: AuthApi) -> None:
+async def test_a_new_sign_in_replaces_the_previous_session(api: AuthApi, db_urls: DbUrls) -> None:
+    """Owner D-076 item 6: one active session per account; the new OTP sign-in revokes the old
+    one (no device binding: any device may sign in after the other session ends)."""
     alice = await api.sign_up(ALICE, "alice")
     phone_b = await api.sign_in(ALICE, installation=uuid.uuid4())
+    b_headers = bearer(phone_b["tokens"]["access_token"])
 
-    listed = await api.client.get("/v1/auth/sessions", headers=bearer(alice.access_token))
+    old = await api.client.get("/v1/me", headers=bearer(alice.access_token))
+    assert old.json()["error"]["code"] == "SESSION_REVOKED"
+    assert (await api.refresh(alice.refresh_token)).json()["error"]["code"] == "SESSION_REVOKED"
+    listed = await api.client.get("/v1/auth/sessions", headers=b_headers)
     sessions = listed.json()["data"]["sessions"]
-    assert len(sessions) == 2
-    assert [s["current"] for s in sessions].count(True) == 1
-    other = next(s for s in sessions if not s["current"])
-
-    revoked = await api.client.delete(
-        f"/v1/auth/sessions/{other['session_id']}", headers=bearer(alice.access_token)
+    assert len(sessions) == 1
+    assert sessions[0]["current"] is True
+    rows = await execute(
+        db_urls.migrator,
+        "SELECT revoke_reason FROM core.user_sessions ORDER BY created_at",
     )
+    assert rows == [("REPLACED",), (None,)]
+    events = await execute(db_urls.migrator, "SELECT event_type FROM core.session_security_events")
+    assert events == [("SESSION_REPLACED",)]
 
-    assert revoked.status_code == 200
-    me_b = await api.client.get("/v1/me", headers=bearer(phone_b["tokens"]["access_token"]))
-    assert me_b.json()["error"]["code"] == "SESSION_REVOKED"
-    after = await api.client.get("/v1/auth/sessions", headers=bearer(alice.access_token))
-    assert len(after.json()["data"]["sessions"]) == 1
+    # After a logout the account signs in anywhere again.
+    await api.client.post("/v1/auth/logout", headers=b_headers)
+    phone_c = await api.sign_in(ALICE, installation=uuid.uuid4())
+    me_c = await api.client.get("/v1/me", headers=bearer(phone_c["tokens"]["access_token"]))
+    assert me_c.status_code == 200
 
 
 async def test_a_user_cannot_see_or_revoke_another_users_session(api: AuthApi) -> None:
@@ -387,7 +395,7 @@ async def test_phone_numbers_and_secrets_never_reach_the_logs(
 # ------------------------------------------------------------------------ database grants
 async def test_deleted_accounts_cannot_use_their_sessions(api: AuthApi, db_urls: DbUrls) -> None:
     alice = await api.sign_up(ALICE, "alice")
-    await execute(db_urls.migrator, "UPDATE core.users SET status = 'DELETED'")
+    await set_user_status(db_urls.migrator, "DELETED")
 
     me = await api.client.get("/v1/me", headers=bearer(alice.access_token))
     refresh = await api.refresh(alice.refresh_token)

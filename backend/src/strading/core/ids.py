@@ -56,6 +56,9 @@ PUBLIC_ID_PREFIXES: Final[frozenset[str]] = frozenset(
         "PRM",  # P7: first-1000 promotional grants (D-070)
         "CSN",  # P7: Owned Things content sessions (§30, D-071)
         "CRT",  # P7: licence-certificate access grants (D-072)
+        "FUI",  # P8: false-UTR incidents (D-076)
+        "PEN",  # P8: account penalty entries (D-076)
+        "RPT",  # P8: product reports (§11, §33)
     }
 )
 _PUBLIC_ID = re.compile(r"^([A-Z]{3,4})-([0-9A-HJKMNP-TV-Z]{12})$")

@@ -193,6 +193,9 @@ class Order(Base):
     # Q-040 (D-067): in-flight actions use this consent version, never a later one.
     consent_policy_version: Mapped[int] = mapped_column(Integer)
     fee_policy_version: Mapped[int] = mapped_column(Integer)
+    # P8 (D-076 item 4): the buyer's outstanding penalty when the order was created, set by the
+    # database. It is shown with the order; it is never part of the seller's payment.
+    outstanding_penalty_paise: Mapped[int] = mapped_column(BigInteger, server_default="0")
     locked_at: Mapped[datetime] = _now()
     lock_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     buyer_evidence_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

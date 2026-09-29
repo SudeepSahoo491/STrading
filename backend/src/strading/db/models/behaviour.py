@@ -35,13 +35,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from strading.db.base import Base
 
+# P8 (D-076): no permanent restriction; an admin restores points or keeps the restriction.
 INTERVENTION_DECISIONS = (
     "WARN",
     "FREEZE_TRANSACTIONS",
     "FREEZE_ACCOUNT",
     "BLOCK",
-    "PERMANENT_RESTRICTION",
     "NO_ACTION",
+    "RESTORE_POINTS",
+    "KEEP_RESTRICTED",
 )
 SEVERITIES = ("LOW", "MEDIUM", "HIGH")
 
@@ -65,6 +67,13 @@ class BehaviourEvent(Base):
             name="arithmetic",
         ),
         Index("ix_behaviour_events_user_id_created_at", "user_id", "created_at", "id"),
+        # P8: an admin restoration is recorded once per intervention case.
+        Index(
+            "uq_behaviour_events_case_ref_admin_restore",
+            "case_ref",
+            unique=True,
+            postgresql_where=text("rule_code = 'ADMIN_RESTORE'"),
+        ),
         {"schema": "ledger"},
     )
 
@@ -126,6 +135,13 @@ class FraudSignal(Base):
             postgresql_where=text("order_id IS NOT NULL"),
         ),
         Index("ix_fraud_signals_user_id_created_at", "user_id", "created_at"),
+        # P8: signals that are not tied to one order are de-duplicated by key.
+        Index(
+            "uq_fraud_signals_dedupe_key",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("dedupe_key IS NOT NULL"),
+        ),
         {"schema": "core"},
     )
 
@@ -145,3 +161,10 @@ class FraudSignal(Base):
     score: Mapped[int] = mapped_column(SmallInteger)
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = _now()
+    listing_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.listings.id")
+    )
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.products.id")
+    )
+    dedupe_key: Mapped[str | None] = mapped_column(String(200))
