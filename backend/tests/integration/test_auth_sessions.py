@@ -46,7 +46,15 @@ pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 ALICE = "+919876543210"
 BOB = "+919812345678"
-PUBLIC_ROUTES = {"/v1/auth/start", "/v1/auth/verify", "/v1/auth/register", "/v1/auth/refresh"}
+# The public sign-in endpoints; P7 adds the referral preview, which needs a sign-up ticket
+# instead of a bearer token (D-069).
+PUBLIC_ROUTES = {
+    "/v1/auth/start",
+    "/v1/auth/verify",
+    "/v1/auth/register",
+    "/v1/auth/refresh",
+    "/v1/auth/referral-preview",
+}
 
 
 def _test_routes() -> APIRouter:
@@ -260,7 +268,7 @@ async def test_step_up_needs_a_fresh_otp_for_the_same_phone(api: AuthApi) -> Non
 
 # --------------------------------------------------------------- anonymous and forged access
 def _protected_routes(app: FastAPI) -> Iterator[tuple[str, str]]:
-    """Every documented ``/v1`` operation except the four public sign-in endpoints."""
+    """Every documented ``/v1`` operation except the public sign-in endpoints."""
     for path, operations in app.openapi()["paths"].items():
         if not path.startswith("/v1/") or path in PUBLIC_ROUTES:
             continue

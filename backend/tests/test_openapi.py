@@ -69,8 +69,50 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/payment-destinations/qr-uploads",
         "/v1/payment-destinations/{destination_id}",
         "/v1/payment-destinations/{destination_id}/reactivate",
+        # P7: referral attribution at sign-up, the TEAM tab, Owned Things, licences and
+        # certificates, and reward display (D-069 to D-074).
+        "/v1/auth/referral-preview",
+        "/v1/referral/code",
+        "/v1/referral/dashboard",
+        "/v1/referral/level-a",
+        "/v1/referral/level-b",
+        "/v1/referral/commission-history",
+        "/v1/team",
+        "/v1/owned-items",
+        "/v1/owned-items/{license_id}",
+        "/v1/owned-items/{license_id}/open-session",
+        "/v1/owned-items/{license_id}/sync-access",
+        "/v1/content-sessions/{session_id}/files/{index}",
+        "/v1/licenses",
+        "/v1/licenses/{license_id}",
+        "/v1/licenses/{license_id}/certificate",
+        "/v1/certificate-grants/{grant_id}/document",
+        "/v1/rewards/summary",
+        "/v1/rewards/history",
+        "/v1/balance-history",
     }
     assert "/v1/products/{product_id}/report" not in schema["paths"]
+    # D-069: no manual referral-code field; registration accepts only the server-issued
+    # confirmation token, and no endpoint records, edits or reassigns a referral.
+    register = schema["components"]["schemas"]["RegisterIn"]["properties"]
+    assert "referral_confirmation" in register
+    assert not {"referral_code", "referrer", "referrer_id", "confirmed"} & set(register)
+    assert all(
+        set(item) == {"get"} for path, item in schema["paths"].items() if "/referral/" in path
+    )
+    # Licence transfers happen only inside finalization (§77); no withdrawal, wallet or
+    # transfer endpoint exists for rewards, commission or the promotional bonus (§22).
+    assert not [
+        path
+        for path in schema["paths"]
+        if any(word in path for word in ("transfer", "withdraw", "wallet", "payout", "redeem"))
+    ]
+    # Owned Things: no download, share, export or offline endpoint (D-071).
+    assert not [
+        path
+        for path in schema["paths"]
+        if any(word in path for word in ("download", "share", "export", "offline"))
+    ]
     # Verification runs automatically; no consumer or staff endpoint can trigger it (D-063).
     assert "/v1/transaction-verification/{order_id}/run" not in schema["paths"]
     assert set(schema["paths"]["/v1/transaction-verification/{order_id}"]) == {"get"}

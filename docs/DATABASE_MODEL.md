@@ -71,8 +71,16 @@ id, user_id, requested_at, status, processed_at, retention_notes. The flow is pe
 
 ## 3. Referrals and team
 
-### `core.referral_codes` (proposed)
-id, user_id UNIQUE, code UNIQUE (e.g. `REF-A7H3`), status (`ACTIVE`, `BLOCKED`). §0A: the "referral link" can be blocked by an admin.
+Built in P7 (migration `0009_referrals_promotions_access`; D-069, D-074).
+
+### `core.referral_codes`
+id, user_id UNIQUE, code UNIQUE (`REF-` + 12 Crockford Base32, D-069; the PDF's `REF-A7H3` is an example), status (`ACTIVE`, `BLOCKED`), referrals_recorded (the per-referrer serial counter), created_at, updated_at.
+- Created on first use. The consumer role inserts it and advances the counter; only the admin role changes `status` (§0A: the "referral link" is blocked through admin, P10).
+- A guard allows the counter to advance by exactly one, only while the code is `ACTIVE`, and never lets a code change owner or value. Rows are never deleted.
+
+### `core.referral_attribution_offers`
+id, signup_challenge_id (the sign-up ticket), referral_code_id, offer_hash (SHA-256 of the `ro_…` confirmation token), expires_at, consumed_at, created_at.
+- Issued by `referral-preview`; consumed once by the registration it was issued for. Reporting never sees the hash.
 
 ### `core.referrals` (PDF)
 | Column | Notes |
@@ -80,13 +88,16 @@ id, user_id UNIQUE, code UNIQUE (e.g. `REF-A7H3`), status (`ACTIVE`, `BLOCKED`).
 | id | |
 | referrer_user_id | FK users |
 | referred_user_id | FK users, **UNIQUE** (one referrer, §19) |
-| level SMALLINT | always 1 (§19); `CHECK(level = 1)` |
-| sequence_no INTEGER | order of referral under this referrer (§0A, §19 "who is referred after whom"); `UNIQUE(referrer_user_id, sequence_no)` |
-| referral_code_id | code used |
+| referral_code_id | the code used |
+| sequence_no INTEGER | order of referral under this referrer (§0A, §19 "who is referred after whom"); `UNIQUE(referrer_user_id, sequence_no)`; equals the code's counter just advanced |
+| attribution_source | `DEEP_LINK` (no manual code entry, D-069) |
+| confirmed_at | when the user confirmed the attribution |
 | created_at | |
 
-- Constraints: `CHECK(referrer_user_id <> referred_user_id)` (no self-referral). Immutable (no UPDATE/DELETE grants).
-- Level B is **derived** by a query (referrals of my referrals, for display only). No stored multi-level rows.
+- Constraints: `CHECK(referrer_user_id <> referred_user_id)` (no self-referral). Append-only for every role (grants and forbid-mutation triggers): no update, no delete.
+- A guard requires the referrer's active code with the matching serial, an active referrer, and a referred account created **in the same transaction** (so an existing account never gains a referrer).
+- One level only: the table has no level column because every row is level 1. Level B is **derived** by a query (referrals of my referrals, for display only).
+- The permanent serial history is what P8's accountability rules evaluate (10 distinct blocked or frozen; #1–#4; 3 banned in sequence).
 
 ---
 
@@ -419,27 +430,56 @@ id, from_license_id, to_license_id, previous_holder_user_id, new_holder_user_id,
 
 This enables the provenance query "why may this user resell?": walk `parent_license_id` / transfer events back to `rights_provenance`.
 
+### Licence certificates (D-072, D-074)
+There is no certificate table and no certificates bucket. The PDF is rendered on request from the licence row and its current status. Each view is audited with its SHA-256 and served only through `core.certificate_access_grants` (below). New licences record `platform_terms_version` (the TERMS version of the order's consent policy) and `licence_version` 1, both inside `licence_hash`.
+
+### `core.promotion_campaigns`, `core.promotion_eligibility`, `ledger.promotion_grants` and `ledger.promotion_grant_events` (D-070, D-073, D-074; built in P7)
+- `promotion_campaigns`: id, code (`FIRST_1000`, seeded), total_slots (1000), **remaining_slots** (never below zero, `CLOSED` exactly at zero), min_amount_paise (30,000), max_amount_paise (50,000), amount_step_paise (100), status (`OPEN`, `CLOSED`), starts_at, created_at, updated_at. A guard allows only a decrement by exactly one; the terms never change; the row is never deleted.
+- `promotion_eligibility` (append-only): id, campaign_id, user_id, consent_policy_version, eligible_at; `UNIQUE(campaign_id, user_id)`. Written by the trusted claim function (D-075) in the consent transaction that completes the terms gate; the consumer role cannot write it directly. A guard re-checks every mandatory consent of that policy version and an account created after the campaign started. The account status is not an eligibility condition (D-075): a restricted account's grant starts `LOCKED` (temporary restriction) or `REVOKED` (permanent), in the same transaction.
+- `promotion_grants` (append-only; never updated or deleted): id, public_id (`PRM-`), campaign_id, user_id, slot_no, amount_paise, eligible_at, created_at. `UNIQUE(campaign_id, user_id)` (never twice) and `UNIQUE(campaign_id, slot_no)`. A guard requires `slot_no` = total - remaining (the counter just released), the amount within the campaign range and grid, and the eligibility row. Written only by `ledger.claim_first_1000_bonus` (`SECURITY DEFINER`, D-075), in the same transaction as the final terms acceptance.
+- `promotion_grant_events` (append-only): id, grant_id, seq_no, event_type (`GRANTED`, `LOCKED`, `UNLOCKED`, `REVOKED`), cause, cause_ref (the P8 status event, when there is one), actor, reason, created_at. `UNIQUE(grant_id, seq_no)`, at most one `REVOKED`. A guard enforces the order: `GRANTED` first, `LOCKED` only when usable, `UNLOCKED` only when locked, nothing after `REVOKED`.
+- `ledger.promotion_grant_states` (view): `USABLE`, `LOCKED` or `REVOKED` from the latest event.
+- The value itself lives in `ledger.resale_capacity_adjustments` (D-065 model):
+  - sources `PROMOTIONAL_BONUS` (+), `PROMOTIONAL_BONUS_LOCK` (-), `PROMOTIONAL_BONUS_UNLOCK` (+) and `PROMOTIONAL_BONUS_REVOCATION` (-), keyed to the grant or event, each checked by a guard;
+  - the net is always the full amount or zero;
+  - not cash, not a wallet, counted only under `POOLED`.
+
 ### `core.owned_items` (PDF §30)
 owned_item_id (id), user_id, product_id, product_version_id, order_id UNIQUE, license_id, access_status (`ACTIVE`, `REVOKED`, `SUSPENDED`, `TRANSFERRED`), content_version_hash, last_authorization_check_at, created_at, revoked_at.
 - Index `(user_id, access_status)`.
 - On resale, the seller's owned item becomes `TRANSFERRED`.
 
-### `core.owned_item_access_events` (PDF)
-id, owned_item_id, user_id, device_id, event_type (`OPEN_SESSION_ISSUED`, `DENIED`, `SYNC`, `REVOKED`), session_expires_at, reason, created_at.
+### `core.content_sessions` (D-071, D-074; built in P7)
+id, public_id (`CSN-`), owned_item_id, user_id, user_session_id, license_id, product_version_id, expires_at, created_at. Append-only.
+- A guard binds each row to the caller's live backend session, their own active owned item and licence, and at most 15 minutes. No device binding.
+- The content endpoint re-checks the same state on every request.
 
-### `core.local_content_cache_metadata` (PDF; **metadata only, never bytes**)
-id, owned_item_id, device_id, content_version_hash, key_id (wrapped-key reference), cached_at, purge_required BOOL.
+### `core.owned_item_access_events` (PDF; built in P7)
+id, owned_item_id, user_id, user_session_id, content_session_id, event_type (`OPEN_SESSION_ISSUED`, `OPEN_DENIED`, `CONTENT_SERVED`, `SYNC`), reason, created_at. Append-only.
+
+### `core.certificate_access_grants` (D-072, D-074; built in P7)
+id, public_id (`CRT-`), license_id, user_id, user_session_id, expires_at, created_at. Append-only; the same guard as content sessions (the caller's licence and live session, at most 15 minutes).
+
+### `core.local_content_cache_metadata` (PDF) — not built
+With no device binding (D-071) the server keeps no per-device cache state; `sync-access` derives `purge_required` from the authoritative status (D-074). The encrypted cache and its Keystore-wrapped keys live only on the device (D-019).
 
 ---
 
 ## 10. Referral commissions
 
-### `ledger.referral_commissions` (PDF §21)
-commission_id (id), referrer_user_id, referred_user_id, source_order_id, gross_transaction_value_paise, commission_rate_bps, commission_amount_paise, status (`PENDING`, `CONFIRMED`, `REVERSED`, `CANCELLED`), commission_policy_version, created_at, reversal_id.
-- `UNIQUE(source_order_id)`: one commission per eligible order, and never Level B.
-- **Eligible value (§20; owner, D-064 item 5):** the completed purchase value **excluding** any reward-credit portion (and the other §20 exclusions). `gross_transaction_value_paise` records the eligible value.
-- **Confirmation (owner, D-064 item 6):** `PENDING` → `CONFIRMED` 7 days after the order is `COMPLETED` and not reversed, from the versioned commission policy; `commission_policy_version` records the governing version. Built in P7.
-- Status progression goes into `ledger.commission_status_events` (proposed). A reversal creates a new negative entry referencing the original (§21: "never mutate old commission records").
+### `ledger.referral_commissions` (PDF §21; built in P7)
+id, public_id (`COM-`), referral_id, referrer_user_id, referred_user_id, source_order_id **UNIQUE**, gross_transaction_value_paise, commission_rate_bps, commission_amount_paise, commission_policy_version, confirm_after, created_at. **Immutable** (append-only for every role).
+- One commission per completed order, created only in the §56 finalization transaction, for the buyer's one referrer, never Level B.
+- **Eligible value (§20; D-065):** the completed order amount, the whole external payment: there is no reward-credit payment and no fee.
+- A guard requires `commission_amount_paise = floor(gross × rate / 10000)` (D-053), a `COMPLETED` order bought by the referred user, the recorded referral, and `confirm_after` in the future.
+- **Confirmation (owner, D-064 item 6):** `confirm_after` = completion + 7 days, from the versioned `referrals.commission` policy.
+
+### `ledger.referral_commission_events` (built in P7)
+id, commission_id, to_status (`PENDING`, `CONFIRMED`, `CANCELLED`, `REVERSED`), reason, actor, created_at. Append-only.
+- `UNIQUE(commission_id, to_status)`; `CONFIRMED` and `CANCELLED` are mutually exclusive (a partial unique index).
+- A guard enforces the order: `PENDING` first; `CONFIRMED` only after `confirm_after`; `REVERSED` only after `CONFIRMED`.
+- `ledger.referral_commission_statuses` (view) derives the current status.
+- A confirmed commission is the referrer's `REFERRAL_COMMISSION` capacity credit; a reversal adds `REFERRAL_COMMISSION_REVERSAL` (§21: "never mutate old commission records").
 
 ---
 
@@ -536,7 +576,7 @@ orders 1─* transaction_verification_records / payment_verification_events / pa
 orders 1─0..1 payments / settlements / licenses / owned_items / reward_ledger(purchase) /
          resale_capacity_lots / referral_commissions
 licenses 1─* licence_transfer_events ; licenses ─parent─▶ licenses
-owned_items 1─* owned_item_access_events / local_content_cache_metadata
+owned_items 1─* owned_item_access_events / content_sessions
 resale_capacity_lots 1─* reservations / consumptions / adjustments
 ```
 
@@ -548,7 +588,7 @@ Each item below is **one** database transaction. Side effects go through the out
 
 | # | Use case | Locks / guards | Writes |
 |---|---|---|---|
-| T1 | Sign-up / login (§3) | `UNIQUE(phone_lookup_hash)` and case-insensitive `UNIQUE(username)`; a plain INSERT (no upsert): a race loses with a unique violation and gets `409` | **Built in P3:** the ticket is consumed, and users, auth identity, device, session, refresh token and audit rows are written in one transaction (`/v1/auth/register`, D-043). Consent is recorded separately (`/v1/consents`). **Added later in the same transaction:** behaviour_account (100 tenths = 10 points) in P8; referral + sequence_no (lock the referrer's referral_code row) in P7 |
+| T1 | Sign-up / login (§3) | `UNIQUE(phone_lookup_hash)` and case-insensitive `UNIQUE(username)`; a plain INSERT (no upsert): a race loses with a unique violation and gets `409` | **Built in P3:** the ticket is consumed, and users, auth identity, device, session, refresh token and audit rows are written in one transaction (`/v1/auth/register`, D-043). Consent is recorded separately (`/v1/consents`). **Added later in the same transaction:** behaviour_account (100 tenths = 10 points) in P8; referral + sequence_no (the referrer's code counter advanced under its row lock) **built in P7** (D-074) |
 | T2 | Publish listing (§28, §76) | lock provenance + licence + user capacity scope `FOR UPDATE` | listing status, capacity reservations, audit, outbox |
 | T3 | Create order (§14, §56) | partial unique index on listing; lock listing; buyer eligibility | order, instruction snapshot, status history, listing→LOCKED, **provisional settlement record in `PENDING_BUYER_EVIDENCE` (not final, no proceeds; D-036)**, audit, outbox (lock-expiry task). **No reward, capacity, licence, owned item or commission rows are written here.** |
 | T4 | Submit evidence (§16) | lock order; state guard; idempotency key | evidence submission (new version), verification event, sub-status, maybe → VERIFYING, audit |

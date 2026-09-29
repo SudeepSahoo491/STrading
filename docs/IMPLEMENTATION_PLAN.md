@@ -394,7 +394,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - **Still open for the owner:**
   - the rest of C-004 (a ceiling or second approval for raising a rate above the maximum; P10);
   - Q-006 (b)–(d) (P8);
-  - Q-019 (P7);
+  - Q-019 (P7) — *resolved 2026-09-29 by D-069; Q-052, opened by D-070, resolved by D-073*;
   - the consent document texts and versions (legal content, published before launch; Phase 14);
   - the 🟢 items in ASSUMPTIONS.
 
@@ -402,12 +402,14 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ## Phase 7 — Post-purchase: Owned Things delivery, licences, referrals and commissions
 **Goal:** protected content access and one-level referral economics.
-**Prerequisites:** P6. ✅ **Q-008** resolved (D-065 item 1): a `CONFIRMED` commission calls `capacity.credit_capacity(source="REFERRAL_COMMISSION")` and a reversal after confirmation calls `reverse_capacity_credit`, both already built and tested in P6; a cancelled commission is never credited. 🟡 **Q-019** (referral capture/visibility). ✅ The commission confirmation delay is 7 days after `COMPLETED` (owner, D-064 item 6, versioned policy, stored on each commission). ✅ No reward-credit payment exists (D-065 item 1), so the commission base is the completed purchase value minus the other §20 exclusions. 🟢 Q-023 (offline mode is off).
+**Prerequisites:** P6. ✅ **Q-008** resolved (D-065 item 1): a `CONFIRMED` commission calls `capacity.credit_capacity(source="REFERRAL_COMMISSION")` and a reversal after confirmation calls `reverse_capacity_credit`, both already built and tested in P6; a cancelled commission is never credited. ✅ **Q-019** resolved (D-069): no manual code field; attribution only from a referrer's deep link, explicitly confirmed by the user, recorded at account creation; Level B masked, no amounts. ✅ **D-019** approved (D-071): online authorization only, no offline viewing, no device binding. ✅ **D-024** approved (D-069 item 6). ✅ **C-014** confirmed (D-072). ✅ The licence certificate content is set (D-072). ✅ **Q-052** resolved (D-073): the first-1000 bonus slot is taken when a new account completes registration (OTP, mandatory terms, registration transaction); freezes lock it, a permanent ban revokes it. ✅ The commission confirmation delay is 7 days after `COMPLETED` (owner, D-064 item 6, versioned policy, stored on each commission). ✅ No reward-credit payment exists (D-065 item 1), so the commission base is the completed purchase value minus the other §20 exclusions. ✅ Q-023 resolved (D-071): V1 has no offline viewing.
 **Scope**
-- `POST /v1/owned-items/{id}/open-session`, `/sync-access`, `GET /v1/owned-items`, `owned_item_access_events`, `local_content_cache_metadata` (metadata only). Short-lived content sessions and wrapped keys. Watermark parameters.
-- `GET /v1/licenses`, `/{id}`, `/{id}/certificate` (certificates worker), `POST /v1/licenses/{id}/transfer/resale` (internal, invoked by finalization).
-- `referrals` (immutable, `sequence_no`, D-024), referral codes and links, `referral_commissions` + status events + reversals (§19–§21). Level A/B read APIs. `GET /v1/team`.
-- `GET /v1/rewards/summary|history`, balance-history aggregation with the five separate categories (§31).
+- `POST /v1/owned-items/{id}/open-session`, `/sync-access`, `GET /v1/owned-items`, `owned_item_access_events`, `local_content_cache_metadata` (metadata only). Short-lived content sessions bound to the user and backend session (no device binding) and wrapped keys; no offline access (D-071). Watermarking stays deferred (D-048).
+- `GET /v1/licenses`, `/{id}`, `/{id}/certificate` (certificates worker; the PDF with the D-072 fields, regenerated on status changes, served through a short-lived grant, never a bucket URL), `POST /v1/licenses/{id}/transfer/resale` (internal, invoked by finalization).
+- `referrals` (immutable, `sequence_no`, D-024), referral codes and links, `referral_commissions` + status events + reversals (§19–§21). Level A/B read APIs (Level A: username, eligible-transaction count and own commission; Level B: masked usernames and counts only; never phone numbers). `GET /v1/team`.
+- Referral attribution (D-069): `POST /v1/auth/referral-preview` and the confirmed `referral` field of `POST /v1/auth/register`, recorded in the account-creation transaction; no manual code entry. The accountability data (serials, permanent history) is kept for P8.
+- The first-1000 promotional bonus (D-070, D-073, D-075): the grant in the transaction where a newly registered account accepts its last mandatory terms document (no worker), the atomic `remaining_slots` counter, the `PROMOTIONAL_BONUS` capacity credit, append-only grant events, and the lock, unlock and revoke service interfaces (called from account-status changes in P8 and P10); the service-layer remaining count for the admin dashboard (P10).
+- `GET /v1/rewards/summary|history`, balance-history aggregation with the five separate categories (§31). "Total Reward Earned Today" and "Total Reward" show purchase rewards and confirmed commission separately (D-072); the ₹5 and the promotional bonus are their own history lines.
 
 **Verification**
 - Revoked licence → `open-session` is denied and sync marks the item revoked.
@@ -415,18 +417,58 @@ Implementation starts only when the owner gives the explicit command **`START IM
 - No Level-B commission can ever be produced (tests over deep referral trees).
 - Self-referral and a second referrer are rejected at the DB level.
 - Commission reversal creates new rows. The original row is unchanged.
+- An attribution without explicit confirmation, or for an existing account, is never recorded; a blocked code at registration leaves the ticket usable.
+- Level-B responses never contain a phone number, an amount or a commission.
+- The certificate is refused to anyone but the grantee, has no permanent URL, and shows the current licence status.
+- Promotion (D-073):
+  - concurrent completions at the last slots never grant more than 1000, or twice to one user;
+  - amounts stay within ₹300–₹500;
+  - no slot for a duplicate phone, a failed or rolled-back registration, or an account that has not accepted every mandatory document;
+  - a lock and an unlock net to zero, a repeated delivery changes nothing, and nothing follows a revocation;
+  - the grant row is never updated or deleted.
+
+### P7 status (2026-09-29): IMPLEMENTED and verified on `feature/p7-referrals-owned-things`, NOT committed
+Built to D-069 to D-073, with the engineering specifics in D-074.
+- **Migration `0009_referrals_promotions_access`** (reversible): referral codes, attribution offers and referrals; immutable commissions with append-only status events; the first-1000 campaign, eligibility, grants and grant events; content sessions, access events and certificate grants. Database guards, grants and seeds as listed in D-074.
+- **APIs:**
+  - `POST /v1/auth/referral-preview`, and `referral_confirmation` on `POST /v1/auth/register`;
+  - `GET /v1/referral/code|dashboard|level-a|level-b|commission-history` and `GET /v1/team`;
+  - `GET /v1/owned-items`, `GET /v1/owned-items/{license_id}`, `POST …/open-session`, `POST …/sync-access` and `GET /v1/content-sessions/{id}/files/{index}`;
+  - `GET /v1/licenses`, `GET /v1/licenses/{id}`, `GET …/certificate` and `GET /v1/certificate-grants/{id}/document`;
+  - `GET /v1/rewards/summary`, `GET /v1/rewards/history` and `GET /v1/balance-history`.
+- **Worker:** the order-jobs pass also confirms due commissions. The first-1000 bonus has **no** worker: it is claimed in the consent transaction that accepts the final terms document, through the `SECURITY DEFINER` function `ledger.claim_first_1000_bonus` (owner correction, D-075). The account status is not an eligibility condition; an already restricted account's grant starts `LOCKED` (or `REVOKED` for a permanent restriction) in the same transaction.
+- **Finalization:** records `platform_terms_version` and `licence_version` on new licences, and the pending commission.
+- **Hooks for P8 and P10 (service layer only, no endpoints):**
+  - `referrals.accountability.direct_referrals`, `referrer_of` and `set_code_status`;
+  - `referrals.commissions.cancel_or_reverse_for_order`;
+  - `promotions.first_1000.apply_account_status`, `lock_bonus`, `unlock_bonus`, `revoke_bonus` and `campaign_status` (the claim itself is `claim_on_terms_completed`, called by `/v1/consents`).
+- **Not built, by decision:** `/v1/earnings/summary` (covered by `/v1/rewards/summary`), `local_content_cache_metadata` (no device state), the certificates worker and bucket (rendered on request), any offline access, any referral write endpoint, and any licence-transfer endpoint.
+- **Tests added:** 13 unit tests (`test_p7_units.py`, including a Hypothesis property on the bonus draw) and 39 PostgreSQL integration tests: attribution 9, commissions 9, promotion 11, Owned Things 8, licences and rewards 2. They include the race tests (concurrent sign-ups under one referrer, concurrent commission confirmations, concurrent grants at the last slots) and the 1,000-grant ceiling.
+- **Existing tests adjusted for P7:**
+  - capacity credits now reference real confirmed commissions (a new guard requires them);
+  - the test template starts with the promotion closed so the random bonus never changes other tests' figures, and the promotion tests reopen it;
+  - the seed audit count (22) and the public-route list include P7;
+  - the OpenAPI test lists the P7 paths and forbids transfer, withdrawal, wallet, download, share, export and offline endpoints.
+- **Still open, not blocking:**
+  - the rest of C-007 (P8);
+  - Q-053 (the bonus on account deletion);
+  - the referral App Link domain (before P11);
+  - non-WinAnsi characters print as `?` on certificates;
+  - Owned Things content in the cloud needs the P12 service identity;
+  - legal review of the promotion (Q-002 d).
 
 ---
 
 ## Phase 8 — Behaviour system, timers, referral accountability and fraud engine
 **Goal:** the parallel control systems.
-**Prerequisites:** P7. 🔴 **C-007** (referral thresholds), **Q-006** (point mechanics), **Q-011** (false-UTR penalty). 🟡 Q-007 (recovery triggers), Q-013 (destination-unavailable threshold).
+**Prerequisites:** P7. 🔴 **C-007** (referral thresholds; answered in part by D-069 item 5, the rest listed under C-007), **Q-006** (point mechanics), **Q-011** (false-UTR penalty). 🟡 Q-007 (recovery triggers), Q-013 (destination-unavailable threshold).
 **Carried-in follow-ups (D-045, D-046):**
 - `core.user_status_events`, built before any status change;
 - `POST /v1/products/{id}/report` and the `content_reports` table it writes, moved here from P9 by the owner (D-048). A report creates a review case only;
 - B4, the blocked-phone pre-check;
 - B5, suspicious-session invalidation: integrity failure, impossible travel or ASN change, and phone-change session revocation;
 - behaviour restrictions feeding `restricted_capabilities`;
+- every account-status change calls the P7 promotional-bonus lock, unlock and revoke interfaces (D-073);
 - a behaviour account created at sign-up;
 - the cleanup job for expired challenges and tokens (or P12).
 **Scope**
@@ -479,7 +521,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ## Phase 11 — Flutter Android app
 It can start in parallel after P3 using a mocked API from the OpenAPI schema, but it is integrated feature by feature as the backend phases complete.
-**Prerequisites:** 🔴 **Q-015** (reference screenshots), **C-006** (discovery UI). 🟡 C-002, C-014.
+**Prerequisites:** 🔴 **Q-015** (reference screenshots), **C-006** (discovery UI). 🟡 C-002. ✅ C-014 (D-072).
 **Carried-in follow-ups:** B6, a per-IP rate limit on `/v1/auth/refresh`, built before mobile integration (D-046).
 **Scope:** everything in [UI_SPEC.md](UI_SPEC.md):
 - auth, the 5 tabs, product detail, the checkout/evidence flow and states, the sell wizard, team, my, Owned Things

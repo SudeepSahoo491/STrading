@@ -70,10 +70,10 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
   - certificate pinning
   - `FLAG_SECURE` viewer screens
   - encrypted content cache and data source
-  - no exported components except the launcher and verified App Links for referral links (Q-019)
+  - no exported components except the launcher and verified App Links for referral links (D-069)
 - **Release build (§46):** R8 obfuscation, resource shrinking, no debug symbols shipped, no secrets. The only embedded config is public Firebase client configuration and API base URLs, neither of which is secret.
 - **State handling (§62):** every async screen models INITIAL/LOADING/SUCCESS/EMPTY/ERROR/RETRY. Payment screens always re-fetch the authoritative order state.
-- **Offline (§30):** the Owned Things entry stays visible and everything else shows an offline state. Opening content requires online authorization.
+- **Offline (§30, D-071):** the Owned Things entry stays visible and everything else shows an offline state. Opening content requires online authorization; V1 has no offline viewing.
 
 ### 3.2 Consumer API (`api` service) — §2, §49, §59
 - FastAPI app, stateless, horizontally scaled on Cloud Run with ingress limited to the load balancer.
@@ -104,11 +104,11 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 |---|---|---|---|
 | `dispatcher` | outbox polling / DB notify | publish `outbox_events` to Pub/Sub | read/update `ops.outbox_events`; publish |
 | `media-processor` | until P12: polls the outbox and claims `upload.received` idempotently (D-048); from P12: Pub/Sub `upload.received` | magic-byte type checks against the `uploads.rules` policy, size checks, SHA-256, ClamAV scan, fingerprints, previews, copy to the approved bucket (D-034, D-047). From P6, for payment evidence: perceptual hash, Tesseract OCR and the screenshot integrity analysis (D-060, D-063) | its own DB role and identity; read quarantine; write processed buckets; write processing results only |
-| `order-jobs` (P6) | until P12: a local polling loop (`python -m strading.jobs.worker`, compose service `order-jobs`); from P12: Cloud Tasks + Scheduler (D-014) | order expiry after 29 minutes, evidence acceptance, seller-evidence timer steps, automatic verification (once per order) and finalization, and opening review for help requests (D-055, D-056, D-060, D-068) | the admin DB role; each unit of work is its own transaction with the order row locked (`SKIP LOCKED` batches) |
+| `order-jobs` (P6) | until P12: a local polling loop (`python -m strading.jobs.worker`, compose service `order-jobs`); from P12: Cloud Tasks + Scheduler (D-014) | order expiry after 29 minutes, evidence acceptance, seller-evidence timer steps, automatic verification (once per order) and finalization, and opening review for help requests (D-055, D-056, D-060, D-068) | the admin DB role; each unit of work is its own transaction with the order row locked (`SKIP LOCKED` batches); P7: referral commissions confirmed 7 days after completion (the first-1000 bonus has no job: it is claimed in the consent transaction, D-075) |
 | `notifier` | Pub/Sub `notification.*` | write the inbox row (if not already written) and send FCM push per channel policy (D-026) | notifications tables + FCM |
 | `timers` | Cloud Tasks (per order) + Scheduler sweeper | seller evidence 12 h / 48 h / +24 h rules, lock expiry, commission confirmation delay | orders, behaviour, settlement tables |
 | `fraud-scorer` | Pub/Sub order/listing/referral events | compute risk signals and cases (§40–§43, §75) | fraud tables, read-only views of orders/referrals |
-| `certificates` | Pub/Sub `licence.issued` | generate licence certificates into the `generated-certificates` bucket | licences read; certificates bucket write |
+| `certificates` | — | **Not built (D-074):** the API renders the licence certificate on request behind a short-lived grant; nothing is stored in a bucket | — |
 | `referral-accountability` | Pub/Sub `user.status_changed` | evaluate the thresholds of D-024 and create cases | referrals read, cases write |
 
 ### 3.5 Data stores
@@ -122,7 +122,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
   | `product-previews` | reduced previews (no watermark while Q-034 is deferred) | media-processor | api (short-lived signed GET) |
   | `product-files` | production product files | media-processor | api content-session issuer |
   | `payment-evidence` (proposed: evidence is kept separate from product files) | buyer/seller screenshots, additional evidence | media-processor (after scan) | admin-api (finance/admin roles) |
-  | `generated-certificates` | licence certificates | certificates worker | api (owner only) |
+  | `generated-certificates` | not used (D-074: certificates are rendered on request) | — | — |
   | backups/archives | DB exports, audit digests | backup jobs | restricted operators only |
 
 - **Memorystore Redis** (§2, "only where useful"): rate-limit buckets, short-lived nonces and caches of public config. **Never** the source of truth for locks, balances or sessions.
@@ -147,7 +147,7 @@ App → POST /v1/auth/verify {firebase_id_token, nonce, client}
       API: verify ID token (Google keys; emulator locally) → phone from token → HMAC lookup hash
            → existing user? create user_session, issue access JWT (KMS-signed) + rotating refresh token
            → new phone?     no account yet; return {registration_required, signup_ticket}
-App → POST /v1/auth/register {signup_ticket, username, client}     (new phones only, D-043; referral_code in P7)
+App → POST /v1/auth/register {signup_ticket, username, client}     (new phones only, D-043; the confirmed deep-link `referral` in P7, D-069)
       API: one transaction: INSERT user (UNIQUE phone_lookup_hash, UNIQUE citext username)
            + auth identity + user_session → issue tokens
 App ← {access_token, refresh_token, user summary}

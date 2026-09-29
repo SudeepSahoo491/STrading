@@ -88,3 +88,12 @@ def mask_value(key: str, value: Any) -> Any:
 
 def mask_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
     return {str(key): mask_value(str(key), value) for key, value in data.items()}
+
+
+def mask_username(username: str) -> str:
+    """A username shown to other users where only a hint is allowed (D-069: Level B and the
+    referral confirmation screen): the first two characters, ``***`` and the last one
+    (``sudeep`` → ``su***p``). Usernames have at least three characters (D-043)."""
+    if len(username) <= 3:
+        return f"{username[:1]}***"
+    return f"{username[:2]}***{username[-1]}"

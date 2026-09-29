@@ -300,11 +300,23 @@ class P6Env:
         return await self.api.member(self.next_phone(), name)
 
 
+async def open_promotion(db_urls: DbUrls) -> None:
+    """Reopen the first-1000 campaign with all 1000 slots (test fixture, owner path with
+    triggers off). The template database starts with it closed (``conftest``)."""
+    await owner_sql(
+        db_urls,
+        "UPDATE core.promotion_campaigns SET remaining_slots = total_slots, status = 'OPEN', "
+        "starts_at = now() - interval '1 day' WHERE code = 'FIRST_1000'",
+    )
+
+
 @asynccontextmanager
-async def p6_env(db_urls: DbUrls) -> AsyncIterator[P6Env]:
+async def p6_env(db_urls: DbUrls, *, promotion: bool = False) -> AsyncIterator[P6Env]:
     await publish_p6_policies(db_urls)
     await raise_step_up_threshold(db_urls)
     await enable_pooled(db_urls)
+    if promotion:
+        await open_promotion(db_urls)
     async with database(db_urls.app, pool_size=20) as db:
         app = build_app(db)
         async with api_client(app) as auth:

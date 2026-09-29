@@ -129,6 +129,15 @@ def migrated_template(postgres_url: str) -> dict[str, str]:
     """Migrate the template database once and create the login users. Returns passwords."""
     execute_autocommit(postgres_url, f"CREATE DATABASE {TEMPLATE_DB}")
     command.upgrade(alembic_config(with_database(postgres_url, TEMPLATE_DB)), "head")
+    # The first-1000 bonus is claimed whenever a new account accepts its final terms (D-074).
+    # Tests that are not about it start with the campaign closed, so its random capacity credit
+    # never changes their figures; the promotion tests reopen it (``open_promotion``).
+    execute_autocommit(
+        with_database(postgres_url, TEMPLATE_DB),
+        "SET session_replication_role = replica",
+        "UPDATE core.promotion_campaigns SET remaining_slots = 0, status = 'CLOSED' "
+        "WHERE code = 'FIRST_1000'",
+    )
     passwords = {user: secrets.token_urlsafe(24) for user in LOGIN_ROLES}
     execute_autocommit(
         postgres_url,

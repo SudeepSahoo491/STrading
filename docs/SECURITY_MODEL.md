@@ -216,7 +216,8 @@ The second-admin approver must be a different person with an equal or higher rol
 - Network security config: cleartext disabled, certificate pinning with backup pins.
 - Play Integrity verdicts checked **server-side**. The app never decides its own integrity.
 - Root/emulator/tamper heuristics are *signals* sent to the server, never trusted gates on their own.
-- Deep links (referral links) are validated verified App Links and never carry auth state.
+- Deep links (referral links) are validated verified App Links and never carry auth state. The code they carry is only displayed for the user to confirm; it is recorded only on explicit confirmation at account creation, and its preview needs a sign-up ticket (D-069).
+- Owned Things content never opens offline; content sessions are bound to the user and backend session, and certificates are served through short-lived grants, never bucket or permanent URLs (D-071, D-072).
 - WebViews are avoided. If one is ever needed, JavaScript bridges are disabled and navigation is limited to an allow-list.
 
 ---

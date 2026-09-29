@@ -1,5 +1,6 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
+from strading.db.models.access import CertificateAccessGrant, ContentSession, OwnedItemAccessEvent
 from strading.db.models.audit import AuditLog
 from strading.db.models.behaviour import AdminInterventionCase, BehaviourEvent, FraudSignal
 from strading.db.models.capacity import (
@@ -56,6 +57,19 @@ from strading.db.models.products import (
     RightsProvenance,
     Upload,
 )
+from strading.db.models.promotions import (
+    PromotionCampaign,
+    PromotionEligibility,
+    PromotionGrant,
+    PromotionGrantEvent,
+)
+from strading.db.models.referrals import (
+    Referral,
+    ReferralAttributionOffer,
+    ReferralCode,
+    ReferralCommission,
+    ReferralCommissionEvent,
+)
 from strading.db.models.rewards import (
     RewardLedgerEntry,
     RewardOverride,
@@ -74,8 +88,10 @@ __all__ = [
     "CapacityLot",
     "CapacityReservation",
     "CapacityReservationClosure",
+    "CertificateAccessGrant",
     "ConsentRecord",
     "ContentMatchSignal",
+    "ContentSession",
     "DestinationHealthEvent",
     "Device",
     "EventConsumption",
@@ -100,6 +116,7 @@ __all__ = [
     "OrderStatusHistory",
     "OutboxEvent",
     "OwnedItem",
+    "OwnedItemAccessEvent",
     "Payment",
     "PaymentEvidenceSubmission",
     "PaymentReviewCase",
@@ -110,6 +127,15 @@ __all__ = [
     "ProductFile",
     "ProductFingerprint",
     "ProductVersion",
+    "PromotionCampaign",
+    "PromotionEligibility",
+    "PromotionGrant",
+    "PromotionGrantEvent",
+    "Referral",
+    "ReferralAttributionOffer",
+    "ReferralCode",
+    "ReferralCommission",
+    "ReferralCommissionEvent",
     "RefreshToken",
     "RemoteConfig",
     "ReviewCaseEvidence",

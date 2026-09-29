@@ -21,7 +21,10 @@ capacity credit (D-065), the buyer's capacity lot under the D-049 item 13 contra
 outbox events. An overpayment approved by staff is recorded, never deducted (D-066). Nothing is
 finalized anywhere else.
 
-Referral commission is P7 (§20): it will be added to this transaction then.
+P7 adds, in the same transaction: the licence's platform terms version (the TERMS document
+version of the consent policy the order was placed under, D-067, D-072) and, when the buyer
+has a recorded referrer, the ``PENDING`` one-level referral commission (§20, §21; D-069),
+confirmed 7 days later by the order-jobs worker.
 """
 
 from __future__ import annotations
@@ -39,6 +42,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import Actor, record_audit
+from strading.auth.capabilities import CONSENT_POLICY_KEY
+from strading.auth.capabilities import parse_policy as parse_consent_policy
+from strading.core.errors import AppError
 from strading.core.ids import uuid7
 from strading.db.models.evidence import (
     OwnedItem,
@@ -61,6 +67,7 @@ from strading.orders.evidence import verification_event
 from strading.orders.rewards import RewardSnapshot
 from strading.orders.transitions import add_history, move_order, set_settlement
 from strading.products.policies import LICENCE_TYPES_KEY
+from strading.referrals import commissions
 from strading.runtime_config import get_policy_version
 
 logger = logging.getLogger(__name__)
@@ -186,10 +193,20 @@ async def _check_preconditions(
     return utr
 
 
+async def _platform_terms_version(session: AsyncSession, order: Order) -> str:
+    """The platform TERMS version the order was placed under (D-067 in-flight rule)."""
+    params = await get_policy_version(session, CONSENT_POLICY_KEY, order.consent_policy_version)
+    policy = parse_consent_policy(params)
+    if policy is not None and "TERMS" in policy.documents:
+        return policy.documents["TERMS"]
+    return f"consent-policy-v{order.consent_policy_version}"
+
+
 async def _issue_licence(
     session: AsyncSession, order: Order, *, actor: Actor, payment_public_id: str
 ) -> tuple[uuid.UUID, str]:
     types = await _licence_type(session, order)
+    terms_version = await _platform_terms_version(session, order)
     licence_type = types.codes[order.licence_type_code]
     file_hash = (
         await session.execute(
@@ -213,6 +230,8 @@ async def _issue_licence(
         "parent_license_id": None
         if order.source_license_id is None
         else str(order.source_license_id),
+        "licence_version": 1,
+        "platform_terms_version": terms_version,
     }
     licence_public_id = await insert_with_public_id(
         session,
@@ -233,6 +252,8 @@ async def _issue_licence(
             derivative_creation_allowed=licence_type.derivative_creation_allowed,
             derivative_resale_allowed=licence_type.derivative_resale_allowed,
             product_file_hash=file_hash,
+            licence_version=1,
+            platform_terms_version=terms_version,
             licence_hash=_licence_hash(content),
             parent_license_id=order.source_license_id,
         ),
@@ -456,6 +477,14 @@ async def finalize(
         ),
         actor=actor,
     )
+    # P7 (§20, §21; D-069): the buyer's one referrer earns a PENDING commission, never a
+    # second level. A missing commission policy blocks finalization (fail closed).
+    try:
+        commission_public_id = await commissions.create_for_completed_order(
+            session, order, actor=actor
+        )
+    except AppError as exc:
+        raise FinalizationBlockedError("REFERRAL_POLICY_UNAVAILABLE") from exc
     # D-066 (owner): an over- or underpayment never adds or deducts anything automatically.
     # Only staff can approve an overpaid order; the excess is recorded (the payment row and the
     # audit below) and any correction is a manual admin adjustment after the person asks.
@@ -512,6 +541,7 @@ async def finalize(
             "seller_bonus_paise": snapshot.seller_bonus_paise,
             "lot_id": lot_public_id,
             "overpayment_paise": max(overpaid, 0),  # recorded only, never deducted (D-066)
+            "referral_commission_id": commission_public_id,
         },
     )
     return FinalizationOutcome(

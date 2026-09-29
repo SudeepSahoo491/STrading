@@ -78,7 +78,7 @@ The original conflict:
   - What creator information may the detail page show without letting buyers target a specific seller?
 - **Proposal (D-016):** a randomized feed inside the chosen price band plus category and filter chips. No free-text search. No seller username or display name on cards. Limited, non-identifying creator info on the detail page. **An owner decision is required.**
 
-### C-007 🔴 Referral-accountability thresholds (blocks P8)
+### C-007 🔴 Referral-accountability thresholds (blocks P8) *(answered in part by the owner, P7 prerequisites, 2026-09-29, D-069 item 5)*
 - §0A and §21A: **10 distinct** direct referrals blocked or frozen, **in any order**, triggers an admin freeze case for the referrer.
 - §0A: "if the **train-row wise 3** referred users got banned then also a red flag for the referrer". We read this as **3 consecutive referrals in sign-up order**.
 - §21A: "suppose the **first 4** referred people #1, #2, #3, #4 got blocked. Then the same condition applied like for 10 users."
@@ -88,6 +88,8 @@ The original conflict:
   3. Does "blocked" include FROZEN? The 10-rule says "blocked/frozen"; the 3-rule says "banned".
   4. Is the referral link blocked automatically, or only by an admin decision? The PDF says "through admin".
 - **Proposal (D-024):** record `sequence_no` per referrer so any of these rules can be evaluated. Create cases only; no automatic blocking. **The rule definitions need owner confirmation.**
+- **Owner (2026-09-29, D-069 item 5; D-024 approved):** the PDF rules are preserved. Answered: question 3 for the 10-rule (**blocked or frozen**, any order, creates the admin freeze case); question 4 (the link and the referrer account follow the **admin** block/freeze process, never automatic); the 3-rule creates the PDF's **red-flag / referrer-accountability event** on **banned** referred users. P7 persists the serials and history; P8 evaluates.
+- **Still open (blocks P8, not P7):** (1) whether "3 referred users in the recorded referral sequence" means 3 **consecutive** serials (our reading of "train-row wise") or any 3; (2) whether that red flag also opens an admin case or is a risk signal only; (3) whether the §21A "first 4" rule means exactly serials #1–#4 all blocked or frozen (our reading), or any 4 consecutive; (4) which account statuses count as "banned" versus "blocked/frozen".
 
 ### C-008 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer capabilities plus separate staff roles, including FINANCE (D-031); the FINANCE permission matrix is left to P10 — Role lists differ
 - §4 roles: CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
@@ -136,9 +138,10 @@ The original conflict:
 - §0 asks for security so strong that nobody can reverse engineer the app. §45 and §46 state that this is impossible and set the goal as "reverse engineering does not expose secrets or allow control of protected operations".
 - **Resolution:** already resolved by the PDF itself. It is documented here so the owner knows the design target (D-004).
 
-### C-014 🟢 "Total Reward Earned Today" combines two value types
+### C-014 ✅ RESOLVED (owner, P7 prerequisites, 2026-09-29; D-072) "Total Reward Earned Today" combines two value types
 - §0 says never combine value concepts into one generic balance. §30 defines "Total Reward Earned Today = Purchase Rewards + Confirmed Referral Commission".
 - **Proposal:** show the combined total **with its two components visible underneath**, and label it "rewards", never "cash" or "balance". This is pending confirmation.
+- **Owner (2026-09-29, D-072):** confirmed. "Total Reward Earned Today" and "Total Reward" show **Purchase Rewards** and **Confirmed Referral Commission**, both labelled as rewards, never as cash or a withdrawable wallet balance.
 
 ### C-015 ✅ RESOLVED (owner, P6, 2026-09-27; D-061) When does the seller settlement record come into existence?
 - **Owner:** a provisional record is created with the order in `PENDING_BUYER_EVIDENCE`, with no completed proceeds; it follows the order through the §18 states, freezes at the 12-hour seller timeout, stays frozen until a staff decision, and completes only in the §56 transaction (D-036 as tightened).
@@ -164,6 +167,7 @@ The original conflict:
 - (a) Pooled resale capacity (§12 legal gate).
 - (b) Any cash redemption of commission (§22).
 - (c) The overall reward + referral-commission + resale-capacity design. It compounds purchase value into higher resale ceilings, so counsel should review it against the rules for investment schemes, referral/multi-level schemes and prize/reward schemes in the target jurisdiction.
+- (d) The first-1000-users promotional bonus with a random amount (D-070, owner, 2026-09-29), as a promotion or prize scheme.
 
 These docs do not reach legal conclusions. They only flag that §12 and §22 require counsel sign-off.
 
@@ -313,7 +317,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 **Q-010 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer authentication is OTP-only in V1; no consumer passwords in P3; passwords may be added later as an additive feature (D-044). User passwords in V1.**
 - §3 prefers OTP only, but §59 lists `/v1/auth/password/change`. Are user passwords included in V1?
 
-**Q-019 🟡 (P7) Referral capture and visibility.**
+**Q-019 ✅ RESOLVED (owner, P7 prerequisites, 2026-09-29; D-069) Referral capture and visibility.** *No manual code field at sign-up; attribution only from a referrer's app/deep link, recorded after the user explicitly confirms it, at account creation; immutable, one level, 0.5 % from Level-A purchases only. Level B shows masked usernames and non-sensitive information only: no phone numbers, no amounts, no Level-B commission.*
 - Is a referral code required at sign-up or optional? Can it be entered later?
 - How does the referral link carry the code: a deep link at install?
 - What Level B information may the referrer see? Privacy suggests masked usernames only.
@@ -372,8 +376,9 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - **Decided:** the versioned `uploads.rules` policy controls the allowed product and file types, the size limits, whether archives are allowed, and the archive depth, entry-count and compression-ratio limits. With no active policy, uploads fail closed.
 - **Still open:** the policy values themselves, and whether executable or installer formats (APK, EXE, JAR, scripts) may ever be sold. The P4 format registry (D-047, approved) contains no executable or installer formats, so they are rejected, including inside archives, until the owner decides. SOFTWARE stays a valid product type (§5): SOFTWARE drafts may exist, but cannot become submit-ready unless the active policy allows a representation (owner clarification, 2026-09-26).
 
-**Q-023 🟢 Offline viewing.**
+**Q-023 ✅ RESOLVED (owner, P7 prerequisites, 2026-09-29; D-071) Offline viewing.**
 - Confirm that V1 has **no** offline viewing (the §30 default).
+- **Owner:** confirmed. Offline, the Owned Things page stays visible but purchased content cannot be opened or played, and marketplace content does not load. Any future offline mode needs an explicitly approved policy; it is never introduced silently.
 
 **Q-025 🟢 Jurisdiction and currency.**
 - Assumed **India only, INR only** (A-001). Confirm.
@@ -433,6 +438,15 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 **Q-051 ✅ RESOLVED (owner, 2026-09-28; D-068) What happens when the buyer's and the seller's payment details do not match?** *(found while confirming D-066)*
 - **Owner:** only an exact match of every D-060 check completes automatically. A mismatch (the UTR, the amount, the route or provider, a screenshot or OCR conflict, or any other failed check) never completes and never grants anything. It never adds or deducts money or capacity, and it **never opens staff review automatically**: it is recorded and the order stays `VERIFYING`.
 - Review opens only when the buyer or the seller explicitly asks for help (`POST /v1/orders/{id}/verification/request`), or when staff open it on a customer's request. Then staff decide: an underpayment is never approved, and an overpayment may be approved with the excess only recorded (D-066). Any correction is an explicit, audited admin adjustment.
+
+**Q-052 ✅ RESOLVED (owner, P7 prerequisites, 2026-09-29; D-073) The first-1000-users promotion: when it is granted and what reverses it.** *A slot is taken when a new account completes registration: OTP, the mandatory terms and the registration transaction, with no purchase or referral needed and nothing for duplicate, failed, abandoned or rejected registrations. A temporary freeze or block locks the bonus (usable again after a legitimate unblock); a permanent ban makes it permanently unusable through an audited adjustment. The grant record is never deleted or rewritten.* *(found while recording D-070, 2026-09-29)*
+- D-070 fixes the amount (random ₹300–₹500), the 1000 slots, one grant per user, the admin counter and the capacity-credit form. Two things it does not say:
+  1. **Trigger:** which event takes a slot? *Recommended:* successful consumer account creation (in the same transaction, so the first 1000 accounts created get the 1000 slots). Alternatives: completing the terms gate, or the first completed purchase.
+  2. **Fraud or ban:** if a recipient is later banned for fraud, is the credit reversed (an exact compensating entry by an audited admin decision), or kept? The slot is never returned to the pool either way (the count only goes down, D-070).
+- Until answered, P7 builds nothing that allocates the promotion.
+
+**Q-053 🟢 (before the account-deletion flow is built) The promotional bonus when an account is deleted.** *(found while recording D-073)*
+- D-073 covers freezes, blocks and permanent bans. It does not say what happens to a bonus when the user deletes their account (`DELETION_PENDING`, then `DELETED`). *Suggestion:* lock at `DELETION_PENDING` (the request can still be withdrawn) and revoke at `DELETED`; the grant record and its slot stay. This needs no answer for P7, which builds no deletion flow.
 
 ---
 

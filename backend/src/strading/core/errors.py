@@ -63,6 +63,11 @@ class ErrorCode(StrEnum):
     EVIDENCE_WINDOW_CLOSED = "EVIDENCE_WINDOW_CLOSED"
     DESTINATION_LIMIT_REACHED = "DESTINATION_LIMIT_REACHED"
     DESTINATION_IN_USE = "DESTINATION_IN_USE"
+    # P7: referrals, Owned Things and licence certificates (D-069, D-071, D-072).
+    REFERRAL_UNAVAILABLE = "REFERRAL_UNAVAILABLE"
+    LICENSE_INACTIVE = "LICENSE_INACTIVE"
+    CONTENT_ACCESS_DENIED = "CONTENT_ACCESS_DENIED"
+    ACCESS_GRANT_EXPIRED = "ACCESS_GRANT_EXPIRED"
 
 
 # HTTP status and the fixed public message for each code.
@@ -120,6 +125,16 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
         409,
         "An open order uses this payment destination. Try again when that order has ended.",
     ),
+    ErrorCode.REFERRAL_UNAVAILABLE: (
+        409,
+        "This referral link is not available. You can continue without a referral.",
+    ),
+    ErrorCode.LICENSE_INACTIVE: (403, "This licence is no longer active."),
+    ErrorCode.CONTENT_ACCESS_DENIED: (
+        403,
+        "This item cannot be opened right now. Please contact support.",
+    ),
+    ErrorCode.ACCESS_GRANT_EXPIRED: (403, "This access has expired. Please open it again."),
 }
 
 # Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.

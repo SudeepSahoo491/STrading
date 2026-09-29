@@ -451,6 +451,7 @@ All authoritative changes are **transactional and idempotent**.
   - A earns **0.5%** of B's eligible transactions.
   - A may *see* Level B (people referred by B) but earns **nothing from Level B or Level C**. There are no multi-level payouts and **no recursive payout logic**.
 - **Attribution.** Established once and then **immutable** (e.g. code `REF-A7H3`; the backend records referrer_user_id = A, referred_user_id = B, level = 1). There is exactly one referrer per user and **no self-referral**. All referrals and their order are recorded.
+- *Owner (D-069):* there is no manual referral-code field. Attribution comes only from a referrer's app/deep link and is recorded after the user explicitly confirms it, at account creation. Level B shows masked usernames and non-sensitive information only: never phone numbers, amounts or Level-B commission.
 - **Eligible transaction (V1)** = a successful purchase completed by the referred user.
   - **Excluded:** refunds, chargebacks, cancelled orders, reward-credit usage (where applicable), internal transfers, admin adjustments, seller payouts, referral commissions, fraudulent transactions.
   - Example: B buys ₹2,000, so A gets ₹10.

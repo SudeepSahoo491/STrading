@@ -19,6 +19,9 @@ Cloud Scheduler arrive (D-014, P12); tests call them directly.
   evidence is still being checked. Steps stop once the seller's evidence is accepted or staff
   end the order (D-059).
 * ``run_verifications``: every ``VERIFYING`` order runs the ``TransactionVerificationService``.
+* P7: ``referrals.commissions.confirm_due`` (a commission is confirmed 7 days after its order
+  completed, D-064). The first-1000 bonus has no job: it is granted in the consent transaction
+  that completes registration (owner correction, D-074).
 """
 
 from __future__ import annotations
@@ -64,6 +67,7 @@ from strading.payments.verification import (
     request_review,
     verification_held,
 )
+from strading.referrals import commissions
 
 logger = logging.getLogger(__name__)
 
@@ -486,4 +490,6 @@ async def run_once(db: Database) -> dict[str, object]:
             "verifications": await run_verifications(db),
             # D-068: only after an explicit help request.
             "reviews_opened": await open_requested_reviews(db),
+            # P7: commissions whose 7-day delay has passed (D-064).
+            "commissions_confirmed": await commissions.confirm_due(db, actor=ACTOR),
         }

@@ -18,6 +18,7 @@ from strading.api.routes.schemas import (
     AccountOut,
     CapabilitiesOut,
     DocumentOut,
+    ReferralPreviewIn,
     RefreshIn,
     RegisterIn,
     RegistrationRequiredOut,
@@ -44,6 +45,7 @@ from strading.auth.service import (
     TokenBundle,
 )
 from strading.core.envelope import SuccessEnvelope, success
+from strading.referrals.views import ReferralPreviewOut
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -152,9 +154,38 @@ async def register(
             client_ip(request),
         ),
         verdict=verdict,
+        referral_confirmation=body.referral_confirmation,
     )
     _no_store(response)
     return success(_signed_in(result))
+
+
+@router.post(
+    "/referral-preview",
+    response_model=SuccessEnvelope[ReferralPreviewOut],
+    responses=_PUBLIC_ERRORS,
+)
+async def referral_preview(
+    body: ReferralPreviewIn,
+    request: Request,
+    response: Response,
+    service: Service,
+    _: IntegrityCheck,
+) -> SuccessEnvelope[ReferralPreviewOut]:
+    """Resolve the code a referrer's App Link carried, for the confirmation screen (D-069).
+    Needs the sign-up ticket of a phone that just passed OTP; records nothing until the user
+    confirms and registers."""
+    result = await service.referral_preview(
+        signup_ticket=body.signup_ticket, referral_code=body.referral_code, ip=client_ip(request)
+    )
+    _no_store(response)
+    return success(
+        ReferralPreviewOut(
+            referrer_display=result.referrer_display,
+            referral_confirmation=result.confirmation_token,
+            expires_at=result.expires_at,
+        )
+    )
 
 
 @router.post("/refresh", response_model=SuccessEnvelope[TokensOut], responses=_PUBLIC_ERRORS)

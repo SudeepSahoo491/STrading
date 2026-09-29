@@ -27,7 +27,7 @@ import hashlib
 import ipaddress
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import exists, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -37,9 +37,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from strading.audit.writer import Actor, record_audit
 from strading.auth.authz import fetch_owned_one, owned_by
 from strading.auth.capabilities import (
+    CONSENT_POLICY_KEY,
     CapabilityState,
     DocumentRef,
+    accepted_documents,
     capability_state,
+    evaluate,
     load_policy,
 )
 from strading.auth.context import AuthContext
@@ -73,6 +76,9 @@ from strading.db.models.identity import (
 )
 from strading.db.public_ids import insert_with_public_id, violated_constraint
 from strading.ops.outbox import enqueue_event
+from strading.promotions.first_1000 import claim_on_terms_completed
+from strading.referrals.attribution import ReferralPreview, preview, record_at_registration
+from strading.runtime_config import get_current_policy
 
 FIREBASE_PHONE = "FIREBASE_PHONE"
 _HOUR = 3600
@@ -312,6 +318,7 @@ class AuthService:
         username: str,
         client: ClientInfo,
         verdict: IntegrityVerdict,
+        referral_confirmation: str | None = None,
     ) -> SignedIn:
         await self._limit_ip("auth.register.ip", client.ip)
         now = self._s.clock()
@@ -330,6 +337,7 @@ class AuthService:
                         )
                         .values(consumed_at=now)
                         .returning(
+                            AuthChallenge.id,
                             AuthChallenge.phone_lookup_hash,
                             AuthChallenge.phone_hmac_key_version,
                             AuthChallenge.phone_encrypted,
@@ -373,6 +381,16 @@ class AuthService:
                         provider_subject=ticket.provider_subject,
                     )
                 )
+                if referral_confirmation is not None:
+                    # D-069: only a server-issued, user-confirmed attribution for this ticket.
+                    await record_at_registration(
+                        session,
+                        signup_challenge_id=ticket.id,
+                        confirmation_token=referral_confirmation,
+                        referred_user_id=user.id,
+                        referred_public_id=user.public_id,
+                        now=now,
+                    )
                 tokens, _, session_public_id = await self._open_session(
                     session, user, client, verdict, now
                 )
@@ -416,6 +434,21 @@ class AuthService:
             session_public_id=session_public_id,
         )
         return SignedIn(tokens=tokens, user=summary)
+
+    # ---- referral attribution (D-069) ---------------------------------------------------
+    async def referral_preview(
+        self, *, signup_ticket: str, referral_code: str, ip: str | None
+    ) -> ReferralPreview:
+        """The masked referrer and a confirmation token for the App Link's code (D-069)."""
+        await self._limit_ip("auth.referral_preview.ip", ip)
+        async with self._db.transaction() as session:
+            return await preview(
+                session,
+                signup_ticket=signup_ticket,
+                raw_code=referral_code,
+                now=self._s.clock(),
+                ttl=timedelta(seconds=self._s.settings.referral_offer_ttl_seconds),
+            )
 
     # ---- sessions -----------------------------------------------------------------------
     async def refresh(self, refresh_token: str) -> TokenBundle:
@@ -676,6 +709,22 @@ class AuthService:
                     resource_id=f"{document_type}:{version}",
                     ip_coarse=coarse_ip(ip),
                 )
+                # D-073 and the owner's correction: accepting the last mandatory document
+                # completes the registration, and the first-1000 bonus is claimed right here,
+                # in this transaction (no worker). A failure rolls the consent back too.
+                current = await get_current_policy(session, CONSENT_POLICY_KEY)
+                gate = evaluate(
+                    status=auth.status,
+                    policy=policy,
+                    accepted=await accepted_documents(session, auth.user_id),
+                )
+                if current is not None and gate.policy_configured and not gate.terms_required:
+                    await claim_on_terms_completed(
+                        session,
+                        user_id=auth.user_id,
+                        user_public_id=auth.user_public_id,
+                        consent_policy_version=current[0],
+                    )
             user = await self._user_by_id(session, auth.user_id)
             return await self._summary(session, user)
 

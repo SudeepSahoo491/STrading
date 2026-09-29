@@ -101,6 +101,8 @@ services:
       STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
       STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
       STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
+      # P7 (D-071): the API reads Owned Things content itself; clients never get a storage URL.
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
