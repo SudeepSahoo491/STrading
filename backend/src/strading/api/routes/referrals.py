@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth, authenticated_principal
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth, authenticated_principal
 from strading.core.envelope import SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome, idempotency
@@ -55,14 +55,22 @@ ClaimGuard = Annotated[
 ]
 
 
-@router.get("/referral/code", response_model=SuccessEnvelope[ReferralCodeOut], responses=_ERRORS)
+@router.get(
+    "/referral/code",
+    response_model=SuccessEnvelope[ReferralCodeOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def referral_code(auth: CurrentAuth, service: Referrals) -> SuccessEnvelope[ReferralCodeOut]:
     """The caller's code and the App Link that carries it (§29 "Share referral link")."""
     return success(await service.code(auth))
 
 
 @router.get(
-    "/referral/dashboard", response_model=SuccessEnvelope[ReferralDashboardOut], responses=_ERRORS
+    "/referral/dashboard",
+    response_model=SuccessEnvelope[ReferralDashboardOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def referral_dashboard(
     auth: CurrentAuth, service: Referrals
@@ -70,13 +78,20 @@ async def referral_dashboard(
     return success(await service.dashboard(auth))
 
 
-@router.get("/team", response_model=SuccessEnvelope[TeamOut], responses=_ERRORS)
+@router.get(
+    "/team", response_model=SuccessEnvelope[TeamOut], responses=_ERRORS, dependencies=[READ_LIMIT]
+)
 async def team(auth: CurrentAuth, service: Referrals) -> SuccessEnvelope[TeamOut]:
     """The TEAM tab (§29): the code, the share link and the dashboard cards."""
     return success(await service.team(auth))
 
 
-@router.get("/referral/level-a", response_model=SuccessEnvelope[LevelAListOut], responses=_ERRORS)
+@router.get(
+    "/referral/level-a",
+    response_model=SuccessEnvelope[LevelAListOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def level_a(
     auth: CurrentAuth, service: Referrals, cursor: Cursor = None, limit: Limit = 20
 ) -> SuccessEnvelope[LevelAListOut]:
@@ -84,7 +99,12 @@ async def level_a(
     return success(await service.level_a(auth, cursor=cursor, limit=limit))
 
 
-@router.get("/referral/level-b", response_model=SuccessEnvelope[LevelBListOut], responses=_ERRORS)
+@router.get(
+    "/referral/level-b",
+    response_model=SuccessEnvelope[LevelBListOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def level_b(
     auth: CurrentAuth, service: Referrals, cursor: Cursor = None, limit: Limit = 20
 ) -> SuccessEnvelope[LevelBListOut]:
@@ -96,6 +116,7 @@ async def level_b(
     "/referral/commission-history",
     response_model=SuccessEnvelope[CommissionListOut],
     responses=_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def commission_history(
     auth: CurrentAuth, service: Referrals, cursor: Cursor = None, limit: Limit = 20
@@ -104,7 +125,10 @@ async def commission_history(
 
 
 @router.get(
-    "/referral/milestones", response_model=SuccessEnvelope[MilestonesOut], responses=_ERRORS
+    "/referral/milestones",
+    response_model=SuccessEnvelope[MilestonesOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def referral_milestones(
     auth: CurrentAuth, service: Referrals

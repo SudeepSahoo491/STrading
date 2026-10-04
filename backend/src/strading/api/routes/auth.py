@@ -35,7 +35,13 @@ from strading.api.routes.schemas import (
     VerifyOut,
     error_responses,
 )
-from strading.auth.dependencies import CurrentAuth, IntegrityCheck, SessionIntegrity, auth_service
+from strading.auth.dependencies import (
+    READ_LIMIT,
+    CurrentAuth,
+    IntegrityCheck,
+    SessionIntegrity,
+    auth_service,
+)
 from strading.auth.service import (
     AccountSummary,
     AuthService,
@@ -212,7 +218,12 @@ async def logout(
     return success(StatusOut(status="signed_out"))
 
 
-@router.get("/sessions", response_model=SuccessEnvelope[SessionsOut], responses=_SESSION_ERRORS)
+@router.get(
+    "/sessions",
+    response_model=SuccessEnvelope[SessionsOut],
+    responses=_SESSION_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def list_sessions(auth: CurrentAuth, service: Service) -> SuccessEnvelope[SessionsOut]:
     sessions = await service.list_sessions(auth)
     return success(

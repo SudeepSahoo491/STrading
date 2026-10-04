@@ -19,7 +19,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth
 from strading.core.envelope import SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
 from strading.rewards.balance_record import RecordCategory, RecordSide
@@ -47,12 +47,22 @@ Cursor = Annotated[str | None, Query(max_length=200)]
 Limit = Annotated[int, Query(ge=1, le=50)]
 
 
-@router.get("/rewards/summary", response_model=SuccessEnvelope[RewardSummaryOut], responses=_ERRORS)
+@router.get(
+    "/rewards/summary",
+    response_model=SuccessEnvelope[RewardSummaryOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def reward_summary(auth: CurrentAuth, service: Rewards) -> SuccessEnvelope[RewardSummaryOut]:
     return success(await service.summary(auth))
 
 
-@router.get("/rewards/history", response_model=SuccessEnvelope[RewardHistoryOut], responses=_ERRORS)
+@router.get(
+    "/rewards/history",
+    response_model=SuccessEnvelope[RewardHistoryOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def reward_history(
     auth: CurrentAuth, service: Rewards, cursor: Cursor = None, limit: Limit = 20
 ) -> SuccessEnvelope[RewardHistoryOut]:
@@ -60,7 +70,10 @@ async def reward_history(
 
 
 @router.get(
-    "/balance-history", response_model=SuccessEnvelope[BalanceHistoryOut], responses=_ERRORS
+    "/balance-history",
+    response_model=SuccessEnvelope[BalanceHistoryOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def balance_history(
     auth: CurrentAuth,
@@ -72,7 +85,12 @@ async def balance_history(
     return success(await service.balance_history(auth, category=filter, cursor=cursor, limit=limit))
 
 
-@router.get("/balance-record", response_model=SuccessEnvelope[BalanceRecordOut], responses=_ERRORS)
+@router.get(
+    "/balance-record",
+    response_model=SuccessEnvelope[BalanceRecordOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def balance_record(
     auth: CurrentAuth,
     service: Rewards,

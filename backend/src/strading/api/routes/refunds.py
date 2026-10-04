@@ -20,7 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from strading.api.routes.order_schemas import FileIn
 from strading.api.routes.schemas import error_responses
 from strading.api.routes.support import upload_grants
-from strading.auth.dependencies import CurrentAuth, IntegrityCheck, authenticated_principal
+from strading.auth.dependencies import (
+    READ_LIMIT,
+    CurrentAuth,
+    IntegrityCheck,
+    authenticated_principal,
+)
 from strading.core.envelope import StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome, idempotency
@@ -60,14 +65,24 @@ EvidenceGuard = Annotated[
 ]
 
 
-@router.get("", response_model=SuccessEnvelope[RefundListOut], responses=_READ_ERRORS)
+@router.get(
+    "",
+    response_model=SuccessEnvelope[RefundListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def list_refunds(
     auth: CurrentAuth, service: Refunds, limit: Annotated[int, Query(ge=1, le=50)] = 20
 ) -> SuccessEnvelope[RefundListOut]:
     return success(await service.list_cases(auth, limit=limit))
 
 
-@router.get("/{refund_id}", response_model=SuccessEnvelope[RefundCaseOut], responses=_READ_ERRORS)
+@router.get(
+    "/{refund_id}",
+    response_model=SuccessEnvelope[RefundCaseOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def get_refund(
     refund_id: RefundId, auth: CurrentAuth, service: Refunds
 ) -> SuccessEnvelope[RefundCaseOut]:

@@ -27,6 +27,7 @@ from strading.api.routes.product_schemas import (
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
+    READ_LIMIT,
     CurrentAuth,
     auth_services,
     authenticated_principal,
@@ -286,6 +287,7 @@ async def submit_product(
     "/rights-declarations/current",
     response_model=SuccessEnvelope[DeclarationPolicyOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def current_declaration_policy(
     request: Request, auth: CurrentAuth, service: Service
@@ -299,7 +301,12 @@ async def current_declaration_policy(
         return success(await service.declaration_policy(session))
 
 
-@router.get("/me/products", response_model=SuccessEnvelope[ProductListOut], responses=_READ_ERRORS)
+@router.get(
+    "/me/products",
+    response_model=SuccessEnvelope[ProductListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def my_products(
     auth: CurrentAuth,
     service: Service,
@@ -310,7 +317,10 @@ async def my_products(
 
 
 @router.get(
-    "/products/{product_id}", response_model=SuccessEnvelope[ProductOut], responses=_READ_ERRORS
+    "/products/{product_id}",
+    response_model=SuccessEnvelope[ProductOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_product(
     product_id: str, auth: CurrentAuth, service: Service
@@ -323,6 +333,7 @@ async def get_product(
     "/products/{product_id}/rights",
     response_model=SuccessEnvelope[RightsOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_rights(
     product_id: str, auth: CurrentAuth, service: Service
@@ -334,6 +345,7 @@ async def get_rights(
     "/products/{product_id}/provenance",
     response_model=SuccessEnvelope[ProvenanceOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_provenance(
     product_id: str, auth: CurrentAuth, service: Service
@@ -345,6 +357,7 @@ async def get_provenance(
     "/products/{product_id}/fingerprints",
     response_model=SuccessEnvelope[FingerprintsOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_fingerprints(
     product_id: str, auth: CurrentAuth, service: Service

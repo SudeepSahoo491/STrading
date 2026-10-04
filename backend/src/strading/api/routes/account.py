@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 
 from strading.api.routes.auth import account_out, client_ip
 from strading.api.routes.schemas import AccountOut, ConsentIn, error_responses
-from strading.auth.dependencies import CurrentAuth, auth_service
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth, auth_service
 from strading.auth.service import AuthService
 from strading.core.envelope import SuccessEnvelope, success
 
@@ -22,7 +22,12 @@ router = APIRouter(prefix="/v1", tags=["account"])
 Service = Annotated[AuthService, Depends(auth_service)]
 
 
-@router.get("/me", response_model=SuccessEnvelope[AccountOut], responses=error_responses(401, 503))
+@router.get(
+    "/me",
+    response_model=SuccessEnvelope[AccountOut],
+    responses=error_responses(401, 503),
+    dependencies=[READ_LIMIT],
+)
 async def me(auth: CurrentAuth, service: Service) -> SuccessEnvelope[AccountOut]:
     return success(account_out(await service.me(auth)))
 

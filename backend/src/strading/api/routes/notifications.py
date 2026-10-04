@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Request
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth
 from strading.core.envelope import SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
 from strading.notifications.service import MessageBoxService
@@ -35,7 +35,12 @@ def message_box(request: Request) -> MessageBoxService:
 MessageBox = Annotated[MessageBoxService, Depends(message_box)]
 
 
-@router.get("", response_model=SuccessEnvelope[NotificationListOut], responses=_ERRORS)
+@router.get(
+    "",
+    response_model=SuccessEnvelope[NotificationListOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def list_notifications(
     auth: CurrentAuth,
     service: MessageBox,

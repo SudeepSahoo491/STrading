@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # Generous: many mobile users share carrier-grade NAT addresses.
     auth_limit_per_ip_per_hour: int = Field(default=300, ge=1, le=100_000)
     step_up_limit_per_user_per_hour: int = Field(default=10, ge=1, le=100)
+    # Authenticated consumer reads (owner, Q-061): one bucket per user, never keyed by the
+    # requested resource ID, so changing the ID in a URL never resets the count.
+    api_read_limit_per_user: int = Field(default=120, ge=1, le=100_000)
+    api_read_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     # ---- products, uploads and storage (P4: D-034, D-047, D-048) ----
     # Bucket names per environment (§72). Signed URLs only; buckets are never public.

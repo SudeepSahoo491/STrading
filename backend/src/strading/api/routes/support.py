@@ -21,7 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.api.routes.order_schemas import FileIn
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth, auth_services, authenticated_principal
+from strading.auth.dependencies import (
+    READ_LIMIT,
+    CurrentAuth,
+    auth_services,
+    authenticated_principal,
+)
 from strading.core.envelope import StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome, idempotency
@@ -109,7 +114,12 @@ async def create_ticket(
     return await guard.run(operation)
 
 
-@router.get("/tickets", response_model=SuccessEnvelope[TicketListOut], responses=_READ_ERRORS)
+@router.get(
+    "/tickets",
+    response_model=SuccessEnvelope[TicketListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def list_tickets(
     auth: CurrentAuth,
     service: Support,
@@ -120,7 +130,10 @@ async def list_tickets(
 
 
 @router.get(
-    "/tickets/{ticket_id}", response_model=SuccessEnvelope[TicketDetailOut], responses=_READ_ERRORS
+    "/tickets/{ticket_id}",
+    response_model=SuccessEnvelope[TicketDetailOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_ticket(
     ticket_id: TicketId, auth: CurrentAuth, service: Support
