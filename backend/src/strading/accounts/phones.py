@@ -19,13 +19,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import record_audit
-from strading.auth.staff import StaffPrincipal, StaffRole, require_staff_role
+from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.db.models.conduct import BlockedPhone
 from strading.db.models.identity import User
 
-PHONE_BLOCK_ROLES: Final[frozenset[StaffRole]] = frozenset({"ADMIN", "SUPER_ADMIN"})
+PHONE_BLOCK_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 
 
 def _reason(reason: str) -> str:

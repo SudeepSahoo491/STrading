@@ -81,43 +81,31 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - **Object-level checks (IDOR, §50)** apply to licences, orders, owned items/downloads, tickets, seller payout/destination data, commission records, reward records, evidence files and behaviour history. The requester must be the owner or an authorized staff role. Queries are always scoped (`WHERE owner_id = :current_user`). Never fetch by ID alone and filter afterwards.
 - **Mass assignment.** Pydantic input models list the allowed fields explicitly. Fields such as `status`, `price_max`, `reward`, `owner_id` and `verified` are never bindable from the client.
 - **Consumer capabilities** (D-031, approved): `can_buy`, `can_sell` and `can_create` are derived from terms acceptance, account status (ACTIVE/FROZEN/BLOCKED/SUSPENDED), behaviour restrictions and open blocking cases. Consumers never choose a role. Consumer tokens never carry staff permissions, because staff are separate identities.
-- **Staff permission matrix (proposed; the staff role model is approved in D-031, and the detailed matrix, including FINANCE, is finalized in P10).** ✅ allowed · 🔐 allowed with step-up · 👥 needs a second-admin approval above the threshold · — denied
+- **Staff roles (owner, D-080 item 1; supersedes the five-role proposal of D-031 and the earlier matrix).** There are two staff roles. **SUPER_ADMIN** is the only active role and controls every staff action from the Super Admin panel. **ADMIN** exists for future delegation only: no ADMIN permission is active now, and the owner assigns ADMIN permissions later, after production readiness (each delegation will be its own decision, recorded here). FINANCE, MODERATOR and SUPPORT_AGENT are not operational roles. Users reach staff only through Customer Care. **There is no second-approval threshold** for any action (owner, D-080 item 2). ✅ allowed · 🔐 allowed with step-up (P10) · — denied
 
-| Capability | SUPPORT_AGENT | MODERATOR | FINANCE | ADMIN | SUPER_ADMIN |
-|---|---|---|---|---|---|
-| Read/respond to support tickets | ✅ | — | ✅ (payment tickets) | ✅ | ✅ |
-| Edit own support replies (revisioned, D-010) | ✅ | — | ✅ | ✅ | ✅ |
-| Product/listing moderation, content & copyright reports | — | ✅ | — | ✅ | ✅ |
-| Hide/freeze listing | — | ✅ | — | ✅ | ✅ |
-| Remove product permanently | — | 🔐 | — | 🔐 | 🔐 |
-| View payment evidence / verification queue | — | — | ✅ | ✅ | ✅ |
-| Approve/reject payment verification (`UNDER_REVIEW` queue; D-064 item 4 supersedes D-062 item 4) | — | — | 🔐 when assigned | 🔐 when assigned (authorized ADMIN) | 🔐 always (the queue starts here) |
-| Assign a payment review case to FINANCE or an authorized ADMIN (D-064 item 4) | — | — | — | — | 🔐 |
-| Cancel an order under review (e.g. `SELLER_EVIDENCE_MISSING`, D-059) | — | — | 🔐 | 🔐 | 🔐 |
-| Request additional evidence | ✅ | — | ✅ | ✅ | ✅ |
-| Freeze/unfreeze settlement | — | — | 🔐 | 🔐 | 🔐 |
-| Refunds, reversals | — | — | 🔐👥 | 🔐👥 | 🔐 |
-| Resale-capacity / reward adjustments (👥 at ₹10,000 or more, D-064 item 6) | — | — | 🔐👥 | 🔐👥 | 🔐 |
-| Set-to-target overwrite (D-009 → D-039) | — | — | — | — | 🔐 |
-| Hide an adjustment from admin views (D-039) | — | — | — | — | 🔐 |
-| See hidden adjustments / unhide (D-039) | — | — | — | — | 🔐 |
-| Lower reward rate override (D-064 item 3) | — | — | — | 🔐 only with the capability SUPER_ADMIN delegated | 🔐 |
-| Delegate the reward-override capability to an ADMIN (D-064 item 3) | — | — | — | — | 🔐 |
-| Exceed global reward maximum (D-030; ceiling and second approval still open, C-004) | — | — | — | — | 🔐 |
-| Behaviour restoration (first +0.5, later the admin's amount; D-076) and keep-restricted decisions | — | — | — | 🔐 | 🔐 |
-| Freeze/block/unblock users, referrer freeze | — | — | — | 🔐 | 🔐 |
-| Rename a consumer username (D-043; audited, reason required; whether step-up is needed is decided in P10) | — | — | — | ✅ | ✅ |
-| Mark a false-UTR incident (payment-review deciders) | — | — | 🔐 | 🔐 | 🔐 |
-| Set the false-UTR penalty amount on the penalty case (owner Q-054, D-076) | — | — | — | 🔐 | 🔐 |
-| ~~Approve seller payment destinations~~ (withdrawn: D-062 item 2 has no approval system) | — | — | — | — | — |
-| Remote UI config | — | — | — | ✅ | ✅ |
-| Economic policy change (D-032) | — | — | propose | propose | 🔐 approve |
-| Feature flags / security config | — | — | — | — | 🔐 |
-| Invite/approve/suspend admins | — | — | — | — | 🔐 |
-| View audit logs | — | — | own scope | ✅ | ✅ |
-| Decrypt full phone / bank numbers | — | — | 🔐 (bank, on case) | 🔐 | 🔐 |
+| Capability | ADMIN (deferred) | SUPER_ADMIN |
+|---|---|---|
+| Read/respond to support tickets; status and priority; edit own replies (revisioned, original kept; D-010 via D-078) | — | ✅ |
+| Send a targeted Message Box alert; revise one's own alert; send a broadcast (D-078) | — | ✅ |
+| Hide / unhide a product review (reason code; never for negativity, §74) | — | ✅ |
+| Product/listing moderation, content & copyright reports, listing risk reviews; hide/freeze a listing | — | ✅ |
+| Remove product permanently | — | 🔐 |
+| View payment evidence; decide `UNDER_REVIEW` payments (approve, reject, request evidence, open on request, cancel, freeze/unfreeze) | — | 🔐 |
+| Freeze/unfreeze settlement | — | 🔐 |
+| Refunds, holds, seller refund obligations (record, settle, reverse), reversals (D-078, D-079) | — | 🔐 |
+| Resale-capacity adjustments (`DELTA`, `SET_TO_TARGET`, D-039); hide/unhide an adjustment and see hidden ones | — | 🔐 |
+| Secret capacity/balance override for selected users (D-080 item 3): hidden from users, ADMIN, histories and reports; one tamper-evident security record each | — | 🔐 |
+| Read and verify the override security records (Super Admin security area; append-only, no delete) | — | 🔐 |
+| Reward-rate override (one product or listing, D-065 item 2); exceeding the global maximum (ceiling still open, C-004) | — | 🔐 |
+| Behaviour restoration (first +0.5, later the admin's amount; D-076) and keep-restricted decisions | — | 🔐 |
+| Freeze/block/unblock users, referrer-accountability decisions, blocked phones | — | 🔐 |
+| Rename a consumer username (D-043; audited, reason required) | — | ✅ |
+| Mark a false-UTR incident; set the exact false-UTR penalty; settle or reverse a penalty (Q-054, D-076) | — | 🔐 |
+| Remote UI config; economic policy changes (D-032); feature flags / security config | — | 🔐 |
+| Invite, approve and suspend admins; delegate ADMIN permissions (P10, D-012) | — | 🔐 |
+| View audit logs; decrypt full phone / bank numbers (audited reveal) | — | 🔐 |
 
-The second-admin approver must be a different person with an equal or higher role. The owner's threshold is ₹10,000 or more (D-064 item 6), stored as versioned policy config.
+The service layer enforces this today (`auth.staff.SUPER_ADMIN_ONLY`; an ADMIN principal is refused everywhere, D-081). Step-up, MFA and the admin session arrive with the admin API in P10.
 
 ---
 
@@ -298,7 +286,7 @@ The second-admin approver must be a different person with an equal or higher rol
 | 13 | Malware uploads | Quarantine, type allow-list, ClamAV, no execution, archive limits | Scanner verdicts | Reject, flag uploader | media processing log |
 | 14 | API abuse | Auth, rate limits, Cloud Armor, size limits, Play Integrity | Rate-limit metrics, anomaly alerts | Throttle/block | security log |
 | 15 | Database compromise | Private IP, IAM auth, least-privilege roles, app-level encryption of Restricted fields, no creds in client | DB audit logs, unusual query alerts | Rotate keys, incident response | Cloud audit logs |
-| 16 | Admin compromise | IAP + MFA + RBAC + step-up + second approval + no shared accounts | Admin action anomaly alerts, login alerts | Suspend admin, revert via adjustments | audit_logs (hash-chained) |
+| 16 | Admin compromise | IAP + MFA + RBAC + step-up + a single SUPER_ADMIN identity (no second approval, D-080) + no shared accounts | Admin action anomaly alerts, login alerts | Suspend admin, revert via adjustments | audit_logs (hash-chained) |
 | 17 | Price manipulation | Server-side price rules & capacity; configured min/max | Price anomaly bands (§75) | Review, request correction, freeze | fraud/price cases |
 | 18 | Refund abuse | Admin-controlled refunds; evidence required | Refund velocity, repeated refunds after rewards | Deny, case, reverse rewards | refunds, adjustments |
 | 19 | Chargeback abuse | (Manual model: n/a for card) track payment reversals as disputes | Reversal patterns | Case, reverse entitlements | disputes |

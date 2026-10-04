@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.accounts import status as account_status
 from strading.audit.writer import record_audit
-from strading.auth.staff import StaffPrincipal, StaffRole, require_staff_role
+from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
 from strading.behaviour import points
 from strading.behaviour.policies import RECOVERY_KEY, RecoveryPolicy
 from strading.core.errors import AppError, ErrorCode
@@ -36,7 +36,7 @@ from strading.ops.outbox import enqueue_event
 from strading.orders.policies import required
 
 # SECURITY_MODEL §4 (proposed): behaviour interventions are admin decisions (§21A "admin may").
-BEHAVIOUR_ROLES: Final[frozenset[StaffRole]] = frozenset({"ADMIN", "SUPER_ADMIN"})
+BEHAVIOUR_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 
 
 def _public(raw: str, prefix: str) -> str:

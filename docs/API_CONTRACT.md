@@ -92,8 +92,8 @@ Clients never see SQL errors, stack traces, secrets, provider credentials, fraud
 | GET `/v1/products/{id}/provenance` | [PDF] | owner/admin | | Provenance chain up the parent links, with declarations and evidence summaries. Other users' products in the chain show only public ID, origin type and verification status. |
 | GET `/v1/products/{id}/fingerprints` | [PDF] | **owner/internal only** (P4, D-048) | | Consumers other than the owner get `404`. The owner sees per file: role, SHA-256, the fingerprint kinds computed and when. Perceptual values and match signals are never returned (§41, fraud-sensitive). |
 | POST `/v1/products/{id}/submit` | [PDF] | owner (`can_create`) | 🔁 | Submit for moderation: needs a `READY` version and a declaration (origin not `UNKNOWN`). Opens a moderation case; `UNKNOWN` can never be published (D-047 item 14). |
-| POST `/v1/products/{id}/report` | [PDF] | bearer (`can_buy`) | | **Built in P8 (D-048, D-076, D-077).** `{category, reason, listing_id?}`; categories combine §11 and §33; the written reason is the evidence (files arrive with support attachments in P9, Q-056). An approved product not created by the caller, else `404`/`409`. Opens or joins the product's non-blocking review case and records a signal; never hides a listing or punishes anyone. One open report per reporter and product (repeating returns it); 20 per hour. Returns `{report_id, status, message}`. |
-| GET/POST `/v1/products/{id}/reviews` | [proposed] §74 | bearer | 🔁 (POST) | POST requires a COMPLETED purchase by the caller, who is not the seller, with one review per order. |
+| POST `/v1/products/{id}/report` | [PDF] | bearer (`can_buy`) | | **Built in P8 (D-048, D-076, D-077).** `{category, reason, listing_id?, attachment_upload_ids[0..5]}` (attachments added in P9, D-078: support-attachment uploads, at most five per report; repeating an open report adds them to it); categories combine §11 and §33. An approved product not created by the caller, else `404`/`409`. Opens or joins the product's non-blocking review case and records a signal; never hides a listing or punishes anyone. One open report per reporter and product (repeating returns it); 20 per hour. Returns `{report_id, status, message}`. |
+| GET/POST `/v1/products/{id}/reviews` | [proposed] §74 | bearer (POST `can_buy`) | 🔁 (POST) | **Built in P9 (D-078, D-079).** POST `{order_id, rating 1–5, text?}` requires the caller's own `COMPLETED`, unrefunded order of this product; never the product's creator or the order's seller; one per order and one per product (`409`); final once posted; 10 per day. GET: visible reviews of an approved product with masked reviewer names and `{count, average_rating}`. Moderation (P10 endpoint) only hides and unhides, never for being negative. |
 
 ---
 
@@ -159,13 +159,13 @@ A cancelled order releases only the buyer's hold; the seller's reservation stays
 |---|---|---|---|---|
 | POST `/v1/orders` | [PDF] | bearer (`can_buy`) | 🔁 | **P6.** `{listing_id, payment_route: BANK\|UPI\|QR}` (the buyer chooses the route at BUY, §0A, D-062 item 2). 🛡 Amount, reward snapshot, destination and instruction are all server-chosen; client prices are never read. In one transaction: holds the listing for **29 minutes** (D-056), freezes exactly one healthy destination of the route into the order's instruction snapshot, snapshots the purchase reward, and opens the provisional settlement record (D-061). Returns the `OrderOut` below with the full instruction. Errors: `LISTING_UNAVAILABLE` (409; also the lost Buy race, and the seller buying their own listing), `PAYMENT_ROUTE_UNAVAILABLE` (409; no healthy destination of that route, so no order is created), `503` (a P6 policy missing). |
 | GET `/v1/orders` | [PDF] | bearer | | Own orders as buyer or seller, newest first, opaque cursor. |
-| GET `/v1/orders/{id}` | [PDF] | buyer or seller of the order (others `404`) | | `OrderOut`: `{order_id, role, status, message, next_action, listing_id, product_id, title, amount, payment_route, purchase_reward? (buyer, pending until COMPLETED), seller_bonus? (seller, D-062 item 1), pending{product_access, licence, reward, resale_capacity}, buyer_evidence_status, seller_evidence_status, lock_expires_at, instruction?, review_request?, timestamps}`. The buyer gets the full account number, UPI ID and a short-lived QR URL only while the order awaits payment; otherwise, and always for the seller, masked values only. Clients re-fetch this; they never assume success (§62). **P8 (D-076 item 4):** for the buyer only, `outstanding_penalty: {penalty, total_obligation, payable_to_seller, note}` when an account penalty was outstanding at order creation; the seller is paid only `amount`, never the penalty. |
+| GET `/v1/orders/{id}` | [PDF] | buyer or seller of the order (others `404`) | | **D-080 item 7:** after an underpayment the buyer sees `payment_shortfall` (what is still to pay), the next action `PAY_REMAINING_AMOUNT`, a "Payment failed" message and the full frozen instruction again; the seller sees neither. `OrderOut`: `{order_id, role, status, message, next_action, listing_id, product_id, title, amount, payment_route, purchase_reward? (buyer, pending until COMPLETED), seller_bonus? (seller, D-062 item 1), pending{product_access, licence, reward, resale_capacity}, buyer_evidence_status, seller_evidence_status, lock_expires_at, instruction?, review_request?, timestamps}`. The buyer gets the full account number, UPI ID and a short-lived QR URL only while the order awaits payment; otherwise, and always for the seller, masked values only. Clients re-fetch this; they never assume success (§62). **P8 (D-076 item 4):** for the buyer only, `outstanding_penalty: {penalty, total_obligation, payable_to_seller, note}` when an account penalty was outstanding at order creation; the seller is paid only `amount`, never the penalty. |
 | POST `/v1/orders/{id}/evidence-uploads` | D-060 | buyer or seller of the order | 🔁 | `{content_type, size_bytes}` → a signed upload grant for one payment screenshot (`PAYMENT_EVIDENCE`; owner limits, D-064 item 7: JPEG/PNG/WebP ≤ 8 MiB). The media pipeline scans it, then runs OCR and the integrity analysis (D-060). The buyer's grant is refused with `EVIDENCE_WINDOW_CLOSED` once the 29-minute window has passed. |
 | POST `/v1/orders/{id}/buyer-payment-evidence` | [PDF] | buyer | 🔁 | `{utr, amount_paise, payment_route, upload_id}`. Within the 29-minute window (upload, scan and acceptance included, D-056). Evidence pipeline (§16). Returns "Payment evidence submitted. Verification pending." A rejected upload answers `UPLOAD_REJECTED`. |
 | POST `/v1/orders/{id}/seller-payment-evidence` | [PDF] | seller | 🔁 | `{utr, amount_paise, payment_route, upload_id}`: the seller's own record of the money received. Refused with `CONFLICT_STATE` until the buyer's evidence is accepted (D-055). Once both packages are accepted, matching runs automatically (D-060). |
 | POST `/v1/orders/{id}/payment-not-received` | D-059 | seller | 🔁 | `{note?}`. A review signal only: it opens or updates the payment review case, never satisfies the seller-evidence requirement, never stops the timer and never changes the order state. |
 | GET `/v1/orders/{id}/verification-status` | [PDF] | buyer/seller | | `{order_id, status, message, buyer_evidence_status, seller_evidence_status, next_action}`. No checks, scores, OCR readings or fraud internals. |
-| POST `/v1/orders/{id}/verification/request` | [PDF] | buyer/seller (others `404`) | 🔁 | **The explicit help request (D-068).** Verification itself runs automatically (D-060). A mismatch is held (`VERIFYING`, `next_action: REQUEST_HELP`) and never reaches staff by itself. This request records `REVIEW_REQUESTED` (audited). The order-jobs worker then opens the review case and moves the order to `UNDER_REVIEW`; the response says "Help requested. Staff will review the payment details." `409` unless the order is held; a no-op once review is open. Nothing is added or deducted (D-066). |
+| POST `/v1/orders/{id}/verification/request` | [PDF] | buyer/seller (others `404`) | 🔁 | **The explicit help request (D-068).** **P9 (D-078):** the request also opens (or joins) the party's linked support ticket; and a paid amount that differs from the order amount while the UTRs and evidence otherwise match now opens review automatically, without this request. Verification itself runs automatically (D-060). A mismatch is held (`VERIFYING`, `next_action: REQUEST_HELP`) and never reaches staff by itself. This request records `REVIEW_REQUESTED` (audited). The order-jobs worker then opens the review case and moves the order to `UNDER_REVIEW`; the response says "Help requested. Staff will review the payment details." `409` unless the order is held; a no-op once review is open. Nothing is added or deducted (D-066). |
 | POST `/v1/orders/{id}/cancel` | [PDF] | buyer | 🔁 | `{reason_code: DESTINATION_NOT_WORKING\|CHANGED_MIND\|OTHER, reason_text?}`. Only while the order is `AWAITING_BUYER_EVIDENCE` (D-055); afterwards cancellation is staff handling only. `DESTINATION_NOT_WORKING` counts toward the destination health rule (D-062 item 3). Rejected with `CANCEL_LIMIT_REACHED` (429) after 4 cancellations in 1 hour (§17, versioned policy). Releases the buyer's hold. |
 
 ## 7. Transaction verification
@@ -175,11 +175,11 @@ A cancelled order releases only the buyer's hold; the seller's reservation stays
 | POST `/v1/transaction-verification/{order_id}/run` | [PDF] | **system/admin only** | 🔁 | **Not built in P6 (D-063).** The order-jobs worker runs `TransactionVerificationService.verify_order` once both evidence packages are accepted: it completes only when every D-060 control passes, and holds anything failed, conflicting or uncertain in `VERIFYING`, with no staff case until a party asks for help (D-068; never an automatic rejection). The staff re-run arrives with the admin API (P10). Consumers can never trigger verification. |
 | GET `/v1/transaction-verification/{order_id}` | [PDF] | buyer/seller of the order | | The same summary as `verification-status`. The admin detail view is P10. |
 | POST `/v1/payment-review-cases/{id}/evidence-uploads` | §15 | the requested party | 🔁 | `{content_type, size_bytes}` → an upload grant for requested additional evidence (`ADDITIONAL_EVIDENCE`; owner limits, D-064 item 7: JPEG/PNG/WebP ≤ 8 MiB, PDF ≤ 15 MiB, MP4 H.264/AAC ≤ 50 MiB; no archives). Only while the case is `AWAITING_EVIDENCE` from that party. |
-| POST `/v1/payment-review-cases/{id}/additional-evidence` | [PDF] | the requested party | 🔁 | `{upload_ids[1..5], utr?, note?}`. Staff-requested stronger evidence (§15); the reviewer decides. |
+| POST `/v1/payment-review-cases/{id}/additional-evidence` | [PDF] | the requested party | 🔁 | `{upload_ids[1..5], utr?, note?}`. Staff-requested stronger evidence (§15), or the evidence of the remaining amount after an underpayment (D-080 item 7); SUPER_ADMIN decides, and approval is never below the order amount. |
 
 Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409, `EVIDENCE_WINDOW_CLOSED` 409, `DESTINATION_LIMIT_REACHED` 409, `DESTINATION_IN_USE` 409, `CANCEL_LIMIT_REACHED` 429, `UPLOAD_REJECTED` 422 (reasons `TYPE_NOT_ALLOWED`, `EXTENSION_MISMATCH`, `SIZE_EXCEEDED`), `CONFLICT_STATE` 409. Every upload grant (`/v1/uploads`, `evidence-uploads`, `qr-uploads`, review-case `evidence-uploads`) takes `{content_type, file_name, size_bytes}` (D-067). A missing or malformed P6 policy, or a missing payment-data key, answers `503`.
 
-**Staff use cases without endpoints (P6).** Approve, reject, request additional evidence, cancel (`SELLER_EVIDENCE_MISSING` and others), freeze and unfreeze are service-layer use cases (`payments.review`) with a staff principal; roles per D-064 item 4 (superseding D-062 item 4): a case starts in the SUPER_ADMIN queue; SUPER_ADMIN decides or assigns it to FINANCE or an authorized ADMIN, who then decides; SUPPORT_AGENT never decides and may request evidence. P6's service layer checks the role only; the assignment check arrives with the P10 endpoints (D-064 item 9b), which are listed in §13. The evidence upload limits (D-064 item 7) are published in `uploads.rules` version 1 (D-065); an upload grant answers `UPLOAD_REJECTED` for a type or size outside them, and `503` if the policy were missing or invalid (fail closed).
+**Staff use cases without endpoints (P6).** Approve, reject, request additional evidence, cancel (`SELLER_EVIDENCE_MISSING` and others), freeze and unfreeze are service-layer use cases (`payments.review`) with a staff principal; SUPER_ADMIN alone decides (owner D-080 item 1, superseding D-064 item 4); ADMIN has no permission until the owner delegates it. The P10 endpoints are listed in §12. The evidence upload limits (D-064 item 7) are published in `uploads.rules` version 1 (D-065); an upload grant answers `UPLOAD_REJECTED` for a type or size outside them, and `503` if the policy were missing or invalid (fail closed).
 
 ---
 
@@ -215,29 +215,37 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 | Method & path | Src | Notes |
 |---|---|---|
 | GET `/v1/referral/code` | [PDF] | **Built in P7.** `{code, share_link, status}`, created on first use. The share link is a verified App Link that carries the code (D-069); it is `null` until the owner's domain is configured (`STRADING_REFERRAL_LINK_BASE_URL`) and while the code is blocked. |
-| GET `/v1/referral/dashboard` | [PDF] | **Built in P7.** Totals, active direct referrals, Level-A transactions, eligible volume, commission earned (today + total), pending, reversed, and the non-cash label. |
+| GET `/v1/referral/dashboard` | [PDF] | **Built in P7.** Totals, active direct referrals, Level-A transactions, eligible volume, commission earned (today + total), pending (always zero for new commissions, which are credited at once, D-080 item 5), reversed, and the non-cash label. |
 | GET `/v1/referral/level-a` | [PDF] | **Built in P7.** Direct referrals in serial order: `{username, sequence_no, joined_at, eligible_purchase_count, commission_earned}` (PDF §29, D-069). No phone numbers. |
 | GET `/v1/referral/level-b` | [PDF] D-069 | **Built in P7.** Display only: `{items: [{masked_username}], total_count}`. Never phone numbers, amounts or commission; there is no Level-B commission. |
-| GET `/v1/referral/commission-history` | [PDF] | **Built in P7.** The caller's commissions: `{commission_id, referred_username, amount, rate_bps, status, created_at, confirm_after, status_at}`. |
-| GET `/v1/team` | [PDF] | **Built in P7.** `{referral, dashboard}` for the TEAM tab. There is no referral write endpoint. |
+| GET `/v1/referral/commission-history` | [PDF] | **Built in P7.** The caller's commissions: `{commission_id, referred_username, amount, rate_bps, status, created_at, confirm_after, status_at}`. A commission is `CONFIRMED` when the purchase completes (D-080 item 5). |
+| GET `/v1/team` | [PDF] | **Built in P7.** `{referral, dashboard}` for the TEAM tab. No endpoint records, edits or reassigns a referral. |
+| GET `/v1/referral/milestones` | owner D-080 item 8 | **Built in P9.** My Tab's three boxes: `{completed_referrals, milestones: [{code, required_referrals, reward, completed_referrals, status: LOCKED\|CLAIMABLE\|CLAIMED}], note}`; A 50 → ₹3,500, B 80 → ₹6,000, C 150 → ₹10,000; a referral counts once its referred user completed a purchase. |
+| POST `/v1/referral/milestones/{code}/claim` | owner D-080 item 8 | **Built in P9.** 🔁 Claims one box once: `201 {code, claim_id, reward, status: CLAIMED, note}`; `409` below the threshold or already claimed; `403` while the account is not `ACTIVE`; `404` for an unknown box. A resale-capacity credit only: never cash, never withdrawable, never at checkout, never part of Total Reward. |
 
 ## 11. Support and notifications
 
 | Method & path | Src | Idem | Notes |
 |---|---|---|---|
-| POST `/v1/support/tickets` | [PDF] | 🔁 | `{category, subject, message, related_order_id?}` |
-| GET `/v1/support/tickets` | [PDF] | | Own tickets. |
-| GET `/v1/support/tickets/{id}` | [PDF] | | Owner/staff. Shows the latest revision of each message ("edited" marker, D-010). |
-| POST `/v1/support/tickets/{id}/messages` | [PDF] | 🔁 | |
-| GET `/v1/notifications?category=` | [proposed] §24, §80 | | Message box (inbox), including the report section. |
-| POST `/v1/notifications/{id}/read` | [proposed] | | |
-| PUT `/v1/devices/push-token` | [proposed] §80 | | Register the FCM token. |
+| POST `/v1/support/tickets` | [PDF] | 🔁 | **Built in P9 (D-078, D-079).** `{category, subject, message, related_order_id?, attachment_upload_ids[0..5]}` → `201` ticket with messages. The ten §32 categories. Priority, status and owner are server values (extra fields `422`). A related order must be the caller's own (else `404`). 10 per user per hour. Works while the account is restricted. |
+| GET `/v1/support/tickets` | [PDF] | | **Built in P9.** Own tickets, newest first, cursor paging. |
+| GET `/v1/support/tickets/{id}` | [PDF] | | **Built in P9.** Owner only (others `404`; staff read through the P10 admin API). Each message shows its latest revision with `edited` and `edited_at` (D-010); staff replies are authored by `CUSTOMER_CARE` (no staff identity); attachments show metadata and `PROCESSING`/`ACCEPTED`/`REJECTED` only, never a file URL. |
+| POST `/v1/support/tickets/{id}/messages` | [PDF] | 🔁 | **Built in P9.** `{message, attachment_upload_ids[0..5]}`. A message reopens a ticket waiting on the user or resolved; a closed ticket answers `409`. 60 per user per hour. |
+| POST `/v1/support/attachment-uploads` | [proposed] D-078 | 🔁 | **Built in P9.** `{content_type, file_name, size_bytes}` → a signed upload bound to the caller, for a ticket message or a product report. The V1 allowlist only (JPEG/PNG/WebP and strict SVG 8 MiB, PDF 15 MiB, MP4/MKV H.264+AAC 50 MiB, MP3 100 MiB); anything else `422 UPLOAD_REJECTED`. The media pipeline re-checks the type, magic bytes, codec and size, scans and hashes the file. 30 grants per user per hour. |
+| GET `/v1/notifications?category=&unread_only=` | [proposed] §24, §80 | | **Built in P9.** The Message Box: system notifications, targeted admin alerts (latest revision, `edited`) and broadcasts, newest first, cursor paging, with `unread_count`; `category=REPORT` is the report section. Every item is `read_only`. |
+| POST `/v1/notifications/{id}/read` | [proposed] | | **Built in P9.** Marks one of the caller's own items read (idempotent; others `404`). |
+| PUT `/v1/devices/push-token` | [proposed] §80 | | Register the FCM token. **Not built in P9:** it arrives with the FCM integration (P11/P12); P9 push deliveries are logged locally. |
+| GET `/v1/refunds`, GET `/v1/refunds/{id}` | [proposed] §64, D-078 | | **Built in P9.** The caller's refund cases as buyer or seller (others `404`): `{refund_id, role, kind, status, order_id, refund_amount?, amount_on_hold? (seller only), message, evidence[] (seller only), timestamps}`. |
+| POST `/v1/refunds/{id}/evidence-uploads` | [proposed] §64, D-078 | 🔁 | **Built in P9.** The instructed seller only, while the case awaits the refund (else `409`); Play Integrity. Upload grant with the approved evidence limits (JPEG/PNG/WebP 8 MiB, PDF 15 MiB, MP4 50 MiB). |
+| POST `/v1/refunds/{id}/evidence` | [proposed] §64, D-078 | 🔁 | **Built in P9.** `{upload_ids[1..5], utr?, note?}`; Play Integrity. Evidence only: staff verify it. There is no consumer endpoint that requests, approves or issues a refund (§64). |
+
+**Staff use cases without endpoints (P9; the admin API is P10).** `support.staff` (reply, revisioned edit of one's own reply, status, priority, staff history), `notifications.staff` (targeted alerts and their revisions, broadcasts), `refunds.staff` (open a case from the buyer's ticket, hold, instruct, verify evidence, seller default, complete with chosen reversals, reject, obligation settlement and reversal), `adjustments.capacity` (staff capacity correction), `adjustments.override` (the secret SUPER_ADMIN override and its security records, D-080 item 3; never exposed to consumers or ADMIN), `reviews.staff` (hide, unhide), `reports.staff.close` (now announces "Report resolved").
 
 ---
 
 ## 12. Admin API (`admin-api`) — §35–§39, §59
 
-**Authentication:** IAP + admin session + MFA. **Authorization** per the SECURITY_MODEL matrix. 🔐 = step-up. 👥 = second approval above the threshold.
+**Authentication:** IAP + admin session + MFA. **Authorization** per the SECURITY_MODEL matrix: SUPER_ADMIN only until the owner delegates ADMIN permissions (D-080 item 1). 🔐 = step-up. There is no second approval (D-080 item 2).
 
 **Read endpoints [PDF]:**
 - `/v1/admin/users`, `products`, `orders`, `payments`, `payment-evidence`, `verification`, `rewards`, `commissions`, `licenses`, `reports`, `fraud`, `behaviour`, `referral-accountability`, `owned-items`, `support`, `audit`
@@ -249,11 +257,11 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 
 | Method & path | Idem | Notes |
 |---|---|---|
-| POST `/v1/admin/adjustments` | 🔁 | `{user_id, type, kind: DELTA\|SET_TO_TARGET, amount, case_id, reason}`. 🔐 and 👥 for high value. SET_TO_TARGET is super admin only (D-009 → D-039). Lists and per-user views exclude hidden adjustments unless the caller is SUPER_ADMIN (`include_hidden=true`). |
+| POST `/v1/admin/adjustments` | 🔁 | `{user_id, type, kind: DELTA\|SET_TO_TARGET, amount, case_id, reason}`. 🔐 (D-039). Lists and per-user views exclude hidden adjustments unless the caller is SUPER_ADMIN (`include_hidden=true`). |
 | POST `/v1/admin/adjustments/{id}/hide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Hides from normal admin views only; the adjustment stays effective. Audited. |
 | POST `/v1/admin/adjustments/{id}/unhide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Audited. |
 | POST `/v1/admin/freezes` | 🔁 | `{subject_type: USER\|LISTING\|SETTLEMENT\|ORDER\|REFERRAL_CODE, subject_id, action: FREEZE\|UNFREEZE\|BLOCK\|UNBLOCK, reason, case_id}` 🔐 |
-| POST `/v1/admin/penalties` | 🔁 | `{user_id, case_id, penalty per policy_version}` 🔐 |
+| POST `/v1/admin/penalties` | 🔁 | `{incident_id, case_id, amount_paise (the exact amount the admin enters), reason}` 🔐. No formula or policy amount (owner, Q-054, D-076 item 4). |
 | POST `/v1/admin/config` | 🔁 | `{key, value, class, reason, effective_from}`. Rules per D-032. |
 
 **Action endpoints [proposed]:** needed so that PDF admin capabilities are explicit, typed and audited rather than generic.
@@ -263,21 +271,21 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 | POST `/v1/admin/bootstrap` | one-time super admin setup (§36, D-011) |
 | POST `/v1/admin/auth/login`, `/mfa/verify`, `/step-up`, `/logout`, `/recovery/*` | admin authentication (§36) |
 | POST `/v1/admin/invitations`, POST `/v1/admin/admins/{id}/approve \| suspend \| roles` | recruitment (§36, D-012) |
-| POST `/v1/admin/payment-review-cases/{id}/decision` | VERIFY/REJECT → triggers finalization (§15, §56) 🔐 🔁. SUPER_ADMIN always; FINANCE or an authorized ADMIN only when the case is assigned to them (D-064 item 4); SUPPORT_AGENT never. VERIFY is never allowed without the seller's required evidence (D-059). |
-| POST `/v1/admin/payment-review-cases/{id}/assign` | SUPER_ADMIN only 🔐 🔁: assign to FINANCE or an authorized ADMIN (D-064 item 4). Audited. |
+| POST `/v1/admin/payment-review-cases/{id}/decision` | VERIFY/REJECT → triggers finalization (§15, §56) 🔐 🔁. SUPER_ADMIN (D-080 item 1). VERIFY is never allowed without the seller's required evidence (D-059), nor below the order amount (D-058 item e, D-080 item 7). |
+| ~~POST `/v1/admin/payment-review-cases/{id}/assign`~~ | Withdrawn for now: SUPER_ADMIN decides every case (D-080 item 1). Assignment returns only if the owner delegates review to ADMIN. |
 | POST `/v1/admin/payment-review-cases/{id}/request-evidence` | §15 |
 | POST `/v1/admin/moderation/{id}/decision` | approve/reject listing (§13, §34) |
 | POST `/v1/admin/reports/{id}/action` | §11 and §33 actions |
 | POST `/v1/admin/reward-overrides` | §10 🔐 🔁: SUPER_ADMIN, or an ADMIN holding the delegated capability; lowering only for a delegated ADMIN; targets **exactly one product or one listing** (never a user, a seller, all products or an order; D-065 item 2); records actor, rate, fixed component, previous value, reason or case, start, expiry. Affects future orders only. |
 | POST `/v1/admin/admins/{id}/capabilities` | SUPER_ADMIN only 🔐: grant or revoke a delegated capability such as the reward override (D-064 item 3). Audited. |
-| POST `/v1/admin/refunds` | §64 🔐 👥 🔁 (the "POST /refunds" in the §57 list) |
+| POST `/v1/admin/refunds` | §64 🔐 🔁 (the "POST /refunds" in the §57 list) |
 | POST `/v1/admin/pricing-disputes/{id}/resolve` | §38 |
-| POST `/v1/admin/behaviour/{user_id}/restore` | restore up to 4 (§18) 🔐 |
+| POST `/v1/admin/behaviour/{user_id}/restore` | after the user's help request: the first restoration exactly +0.5, later the admin's amount up to 10.0, or keep restricted (D-076 item 3) 🔐 |
 | POST `/v1/admin/intervention-cases/{id}/decision` | §21A |
 | POST `/v1/admin/referral-accountability/{id}/decision` | §21A |
 | ~~POST `/v1/admin/payment-destinations/{id}/approve \| suspend`~~ | Withdrawn: D-062 item 2 has no destination approval system. A staff suspension, if wanted, needs an owner decision. |
 | POST `/v1/admin/support/tickets/{id}/messages`, PATCH `…/messages/{mid}` (creates a revision) | §32, D-010 |
-| POST `/v1/admin/approvals/{id}/approve \| reject` | second-admin approval (§37) |
+| ~~POST `/v1/admin/approvals/{id}/approve \| reject`~~ | Withdrawn: no second approval (D-080 item 2). |
 | POST `/v1/admin/feature-flags` | §35, D-032 (super admin 🔐) |
 | GET `/v1/admin/system-health` | §35 |
 

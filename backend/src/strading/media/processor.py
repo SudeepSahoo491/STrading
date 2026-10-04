@@ -13,7 +13,8 @@
 
 Processing never makes anything sellable: approved files wait for moderation (P10).
 
-**P6 evidence targets** (``PAYMENT_EVIDENCE``, ``ADDITIONAL_EVIDENCE``, ``PAYMENT_QR``): the same
+**P6 evidence targets** (``PAYMENT_EVIDENCE``, ``ADDITIONAL_EVIDENCE``, ``PAYMENT_QR``; P9 adds
+``SUPPORT_ATTACHMENT`` and ``REFUND_EVIDENCE``, D-078): the same
 validation, scan and hash, then the perceptual hash and, for payment screenshots, OCR and the
 integrity analysis (D-060). The results go to ``evidence_files``, ``evidence_ocr_results`` and
 ``evidence_integrity_results`` in the transaction that completes the claim; the media role can
@@ -57,6 +58,8 @@ from strading.db.models.products import (
     RightsEvidence,
     Upload,
 )
+from strading.db.models.refunds import RefundEvidence
+from strading.db.models.support import SupportAttachment
 from strading.media.clamav import MalwareScanner
 from strading.media.consumer import Claim, EventConsumer
 from strading.media.errors import SECURITY_RELEVANT, Rejection, TransientError
@@ -75,8 +78,47 @@ from strading.products.policies import upload_rules_version
 
 logger = logging.getLogger(__name__)
 ACTOR = Actor.system("media-processor")
-EVIDENCE_TARGETS = frozenset({"PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE", "PAYMENT_QR"})
+EVIDENCE_TARGETS = frozenset(
+    {
+        "PAYMENT_EVIDENCE",
+        "ADDITIONAL_EVIDENCE",
+        "PAYMENT_QR",
+        "SUPPORT_ATTACHMENT",
+        "REFUND_EVIDENCE",
+    }
+)
+# P9 (D-078): every outcome of these uploads is audited (attachment processing).
+AUDITED_TARGETS = frozenset({"SUPPORT_ATTACHMENT", "REFUND_EVIDENCE"})
+_FOLDERS = {
+    "PAYMENT_QR": "payment-qr",
+    "SUPPORT_ATTACHMENT": "support-attachments",
+    "REFUND_EVIDENCE": "refund-evidence",
+}
 SCREENSHOT_TARGETS = frozenset({"PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE"})
+
+
+def _ocr_detail(ocr: OcrExtraction) -> dict[str, object]:
+    """The D-080 item 4 columns: date, time, payer, payee and transaction status."""
+    payer, payee = ocr.payer, ocr.payee_party
+    return {
+        "txn_date": ocr.txn_date,
+        "txn_time": ocr.txn_time,
+        "datetime_confidence": ocr.datetime_confidence,
+        "payer_name": None if payer is None else payer.name,
+        "payer_name_confidence": None if payer is None else payer.name_confidence,
+        "payer_vpa": None if payer is None else payer.vpa,
+        "payer_account_last4": None if payer is None else payer.account_last4,
+        "payer_identifier_confidence": None if payer is None else payer.identifier_confidence,
+        "payee_name": None if payee is None else payee.name,
+        "payee_name_confidence": None if payee is None else payee.name_confidence,
+        "payee_vpa": None if payee is None else payee.vpa,
+        "payee_account_last4": None if payee is None else payee.account_last4,
+        "payee_ifsc": None if payee is None else payee.ifsc,
+        "payee_identifier_confidence": None if payee is None else payee.identifier_confidence,
+        "transaction_status": ocr.transaction_status,
+        "transaction_status_confidence": ocr.transaction_status_confidence,
+    }
+
 
 _NEAR_MATCHES = text(
     """
@@ -242,7 +284,7 @@ class MediaProcessor:
 
     async def _store_outputs(self, job: Job, original: Path, analysis: Analysis) -> dict[str, str]:
         if job.target in EVIDENCE_TARGETS:
-            folder = "payment-qr" if job.target == "PAYMENT_QR" else "payment-evidence"
+            folder = _FOLDERS.get(job.target, "payment-evidence")
             keys = {"original": f"{folder}/{job.upload_public_id}/original"}
             await self._store.upload(
                 self._config.approved, keys["original"], original, content_type=analysis.mime
@@ -370,6 +412,14 @@ class MediaProcessor:
             statement = select(ReviewCaseEvidence.id).where(
                 ReviewCaseEvidence.id == target_id, ReviewCaseEvidence.upload_id == upload_id
             )
+        elif target == "SUPPORT_ATTACHMENT":
+            statement = select(SupportAttachment.id).where(
+                SupportAttachment.id == target_id, SupportAttachment.upload_id == upload_id
+            )
+        elif target == "REFUND_EVIDENCE":
+            statement = select(RefundEvidence.id).where(
+                RefundEvidence.id == target_id, RefundEvidence.upload_id == upload_id
+            )
         else:
             statement = select(PayoutDestination.id).where(
                 PayoutDestination.id == target_id, PayoutDestination.qr_upload_id == upload_id
@@ -428,6 +478,7 @@ class MediaProcessor:
                     payee_confidence=ocr.payee_confidence,
                     mean_confidence=ocr.mean_confidence,
                     fields_detected=ocr.fields,
+                    **_ocr_detail(ocr),
                 )
             )
         if evidence.integrity is not None:
@@ -455,6 +506,8 @@ class MediaProcessor:
                 return False
             if job.target in EVIDENCE_TARGETS:
                 await self._record_evidence(session, job, analysis, keys, evidence)
+                if job.target in AUDITED_TARGETS:
+                    await self._audit_attachment(session, job, "CLEAN", None, analysis.sha256)
             elif job.target == "PRODUCT_VERSION":
                 file_id = uuid7()
                 await session.execute(
@@ -624,6 +677,25 @@ class MediaProcessor:
             )
         return len(matches)
 
+    @staticmethod
+    async def _audit_attachment(
+        session: AsyncSession, job: Job, status: str, reason: str | None, sha256: str | None
+    ) -> None:
+        await record_audit(
+            session,
+            actor=ACTOR,
+            action="upload.attachment_processed",
+            resource_type="upload",
+            resource_id=job.upload_public_id,
+            after={
+                "purpose": job.purpose,
+                "status": status,
+                "reason": reason,
+                "sha256": sha256,
+                "user": job.user_public_id,
+            },
+        )
+
     async def _mark_upload(
         self, session: AsyncSession, job: Job, *, status: str, reason: str | None
     ) -> None:
@@ -739,6 +811,8 @@ class MediaProcessor:
                     )
                 )
             await self._mark_upload(session, job, status=status, reason=reason)
+            if job.target in AUDITED_TARGETS and reason not in SECURITY_RELEVANT:
+                await self._audit_attachment(session, job, status, reason, None)
             if reason in SECURITY_RELEVANT:
                 await record_audit(
                     session,

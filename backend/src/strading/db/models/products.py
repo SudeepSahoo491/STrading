@@ -74,9 +74,11 @@ UPLOAD_PURPOSES = (
     "PAYMENT_EVIDENCE",
     "ADDITIONAL_EVIDENCE",
     "PAYMENT_QR",  # P6: a seller's UPI QR code image (D-062 item 2)
+    "SUPPORT_ATTACHMENT",  # P9: support-message and report attachments (D-078)
+    "REFUND_EVIDENCE",  # P9: the seller's refund evidence (§64, D-078)
 )
 PRODUCT_UPLOAD_PURPOSES = ("PRODUCT_FILE", "RIGHTS_EVIDENCE")
-ORDER_UPLOAD_PURPOSES = ("PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE")
+ORDER_UPLOAD_PURPOSES = ("PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE", "REFUND_EVIDENCE")
 UPLOAD_STATUSES = ("ISSUED", "CLEAN", "REJECTED", "FAILED")
 FILE_ROLES = ("ORIGINAL", "PREVIEW")
 FILE_STATUSES = ("PENDING", "CLEAN", "REJECTED", "FAILED")
@@ -249,7 +251,7 @@ class Upload(Base):
         CheckConstraint("expires_at > created_at", name="expiry_after_creation"),
         CheckConstraint(
             "(purpose IN ('PRODUCT_FILE', 'RIGHTS_EVIDENCE')) = (product_id IS NOT NULL) "
-            "AND (purpose IN ('PAYMENT_EVIDENCE', 'ADDITIONAL_EVIDENCE')) "
+            "AND (purpose IN ('PAYMENT_EVIDENCE', 'ADDITIONAL_EVIDENCE', 'REFUND_EVIDENCE')) "
             "= (order_id IS NOT NULL)",
             name="purpose_target",
         ),

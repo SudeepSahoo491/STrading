@@ -48,6 +48,15 @@ from strading.db.models.identity import (
 )
 from strading.db.models.licences import LicenceTransferEvent, License, LicenseStatusEvent
 from strading.db.models.listings import Listing, ListingControlResult, ListingStatusEvent
+from strading.db.models.notifications import (
+    AdminAlert,
+    AdminAlertRevision,
+    Broadcast,
+    BroadcastRecipient,
+    Notification,
+    NotificationDelivery,
+    ProjectionWatermark,
+)
 from strading.db.models.ops import EventConsumption, IdempotencyKey, OutboxEvent
 from strading.db.models.orders import (
     DestinationHealthEvent,
@@ -59,6 +68,7 @@ from strading.db.models.orders import (
     PayoutDestination,
     SellerPaymentStatement,
 )
+from strading.db.models.overrides import CapacityOverride, CapacityOverrideAudit
 from strading.db.models.products import (
     ContentMatchSignal,
     FingerprintBand,
@@ -84,7 +94,18 @@ from strading.db.models.referrals import (
     ReferralCode,
     ReferralCommission,
     ReferralCommissionEvent,
+    ReferralMilestone,
+    ReferralMilestoneClaim,
 )
+from strading.db.models.refunds import (
+    Adjustment,
+    RefundCase,
+    RefundCaseEvent,
+    RefundEvidence,
+    RefundObligationEntry,
+    SellerHold,
+)
+from strading.db.models.reviews import ProductReview, ReviewModerationEvent
 from strading.db.models.rewards import (
     RewardLedgerEntry,
     RewardOverride,
@@ -92,19 +113,32 @@ from strading.db.models.rewards import (
     SettlementEvent,
 )
 from strading.db.models.runtime_config import FeatureFlag, PolicyVersion, RemoteConfig
+from strading.db.models.support import (
+    SupportAttachment,
+    SupportMessage,
+    SupportMessageRevision,
+    SupportTicket,
+)
 
 __all__ = [
     "AccountPenaltyEntry",
     "AccountRestriction",
+    "Adjustment",
+    "AdminAlert",
+    "AdminAlertRevision",
     "AdminInterventionCase",
     "AuditLog",
     "AuthChallenge",
     "BehaviourAccount",
     "BehaviourEvent",
     "BlockedPhone",
+    "Broadcast",
+    "BroadcastRecipient",
     "CapacityAdjustment",
     "CapacityConsumption",
     "CapacityLot",
+    "CapacityOverride",
+    "CapacityOverrideAudit",
     "CapacityReservation",
     "CapacityReservationClosure",
     "CaseHelpRequest",
@@ -134,6 +168,8 @@ __all__ = [
     "ListingStatusEvent",
     "ManualPaymentInstruction",
     "ModerationCase",
+    "Notification",
+    "NotificationDelivery",
     "Order",
     "OrderCancellation",
     "OrderStatusHistory",
@@ -149,7 +185,9 @@ __all__ = [
     "Product",
     "ProductFile",
     "ProductFingerprint",
+    "ProductReview",
     "ProductVersion",
+    "ProjectionWatermark",
     "PromotionCampaign",
     "PromotionEligibility",
     "PromotionGrant",
@@ -161,19 +199,31 @@ __all__ = [
     "ReferralCode",
     "ReferralCommission",
     "ReferralCommissionEvent",
+    "ReferralMilestone",
+    "ReferralMilestoneClaim",
     "RefreshToken",
+    "RefundCase",
+    "RefundCaseEvent",
+    "RefundEvidence",
+    "RefundObligationEntry",
     "RemoteConfig",
     "ReviewCaseEvidence",
+    "ReviewModerationEvent",
     "RewardLedgerEntry",
     "RewardOverride",
     "RightsDeclaration",
     "RightsEvidence",
     "RightsProvenance",
     "RiskReviewCase",
+    "SellerHold",
     "SellerPaymentStatement",
     "SessionSecurityEvent",
     "Settlement",
     "SettlementEvent",
+    "SupportAttachment",
+    "SupportMessage",
+    "SupportMessageRevision",
+    "SupportTicket",
     "TransactionVerificationRecord",
     "Upload",
     "User",

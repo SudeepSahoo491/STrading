@@ -64,15 +64,13 @@ def test_commission_is_half_a_percent_rounded_down() -> None:
 
 
 def test_the_commission_policy_allows_one_level_only() -> None:
-    CommissionPolicy.model_validate(
-        {"rate_bps": 50, "confirmation_delay_hours": 168, "max_levels": 1}
-    )
+    # Version 2 (owner D-080 item 5): credited at once, so the policy has no delay.
+    CommissionPolicy.model_validate({"rate_bps": 50, "max_levels": 1})
     for bad in (
-        {"rate_bps": 50, "confirmation_delay_hours": 168, "max_levels": 2},
-        {"rate_bps": 0, "confirmation_delay_hours": 168, "max_levels": 1},
-        {"rate_bps": 50, "confirmation_delay_hours": 0, "max_levels": 1},
-        {"rate_bps": 50, "confirmation_delay_hours": 168, "max_levels": 1, "extra": True},
-        {"rate_bps": "50", "confirmation_delay_hours": 168, "max_levels": 1},
+        {"rate_bps": 50, "max_levels": 2},
+        {"rate_bps": 0, "max_levels": 1},
+        {"rate_bps": 50, "max_levels": 1, "extra": True},
+        {"rate_bps": "50", "max_levels": 1},
     ):
         with pytest.raises(ValidationError):
             CommissionPolicy.model_validate(bad)

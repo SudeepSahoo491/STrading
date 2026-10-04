@@ -96,16 +96,16 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 ### 3.3 Admin API (`admin-api` service) and Admin Web (`/admin-web`) — §35–§39, D-013
 - A separate Cloud Run service, service account, hostname and frontend. Consumer tokens are never accepted.
 - Identity-Aware Proxy + admin login (password + MFA) + RBAC + step-up for sensitive actions + short session timeout (§36).
-- Includes the super admin bootstrap/recovery (D-011), admin invitations (D-012), second-admin approvals for high-value adjustments (§37), remote config and feature flags (§39, D-032) and audit log viewing (§67).
+- Includes the super admin bootstrap/recovery (D-011), admin invitations (D-012), SUPER_ADMIN-only staff actions with no second approval (D-080; ADMIN permissions are delegated later), remote config and feature flags (§39, D-032) and audit log viewing (§67).
 - It shares the domain/service package with `api`, so business rules are not duplicated. It only exposes admin use cases.
 
 ### 3.4 Workers — §2, §16, §17, §44, §58, §73, §80
 | Worker | Trigger | Responsibility | Access (least privilege §70) |
 |---|---|---|---|
 | `dispatcher` | outbox polling / DB notify | publish `outbox_events` to Pub/Sub | read/update `ops.outbox_events`; publish |
-| `media-processor` | until P12: polls the outbox and claims `upload.received` idempotently (D-048); from P12: Pub/Sub `upload.received` | magic-byte type checks against the `uploads.rules` policy, size checks, SHA-256, ClamAV scan, fingerprints, previews, copy to the approved bucket (D-034, D-047). From P6, for payment evidence: perceptual hash, Tesseract OCR and the screenshot integrity analysis (D-060, D-063) | its own DB role and identity; read quarantine; write processed buckets; write processing results only |
-| `order-jobs` (P6) | until P12: a local polling loop (`python -m strading.jobs.worker`, compose service `order-jobs`); from P12: Cloud Tasks + Scheduler (D-014) | order expiry after 29 minutes, evidence acceptance, seller-evidence timer steps, automatic verification (once per order) and finalization, and opening review for help requests (D-055, D-056, D-060, D-068) | the admin DB role; each unit of work is its own transaction with the order row locked (`SKIP LOCKED` batches); P7: referral commissions confirmed 7 days after completion (the first-1000 bonus has no job: it is claimed in the consent transaction, D-075) |
-| `notifier` | Pub/Sub `notification.*` | write the inbox row (if not already written) and send FCM push per channel policy (D-026) | notifications tables + FCM |
+| `media-processor` | until P12: polls the outbox and claims `upload.received` idempotently (D-048); from P12: Pub/Sub `upload.received` | magic-byte type checks against the `uploads.rules` policy, size checks, SHA-256, ClamAV scan, fingerprints, previews, copy to the approved bucket (D-034, D-047). From P6, for payment evidence: perceptual hash, Tesseract OCR and the screenshot integrity analysis (D-060, D-063). From P9: support/report attachments and refund evidence under the `support_attachments` and `additional_evidence` limits, with an audit entry for every outcome (D-078, D-079) | its own DB role and identity; read quarantine; write processed buckets; write processing results only |
+| `order-jobs` (P6) | until P12: a local polling loop (`python -m strading.jobs.worker`, compose service `order-jobs`); from P12: Cloud Tasks + Scheduler (D-014) | order expiry after 29 minutes, evidence acceptance, seller-evidence timer steps, automatic verification (once per order) and finalization, opening review for help requests (D-055, D-056, D-060, D-068) and the automatic amount-only mismatch review (D-078 item 3) | the admin DB role; each unit of work is its own transaction with the order row locked (`SKIP LOCKED` batches); P7: no commission job (a commission is credited in the finalization transaction, D-080 item 5) and no first-1000 job (it is claimed in the consent transaction, D-075); P9: the notification passes (`strading.notifications.jobs`, see `notifier`) |
+| `notifier` | until P12: a pass of the order-jobs worker (P9, D-079) that projects the outbox and the behaviour and reward ledgers into `core.notifications` after a watermark, then delivers push through `ops.notification_deliveries` (logged by `LoggingPushSender`, no Firebase); from P11/P12: Pub/Sub `notification.*` and FCM | write the Message Box row once per source (idempotent) and send push only for the channel-policy events: payment verified, payment evidence submitted, payment failed, product sold (D-026, D-078) | notifications tables; FCM from P11/P12 |
 | `timers` | Cloud Tasks (per order) + Scheduler sweeper | seller evidence 12 h / 48 h / +24 h rules, lock expiry, commission confirmation delay | orders, behaviour, settlement tables |
 | `fraud-scorer` | Pub/Sub order/listing/referral events | compute risk signals and cases (§40–§43, §75) | fraud tables, read-only views of orders/referrals |
 | `certificates` | — | **Not built (D-074):** the API renders the licence certificate on request behind a short-lived grant; nothing is stored in a bucket | — |
@@ -200,9 +200,15 @@ POST /v1/orders/{id}/seller-payment-evidence (same shape; refused before the buy
       MATCHED → FINALIZATION; anything else → recorded and HELD in VERIFYING: no case, no money or
       capacity change (D-068). A party's help request (POST …/verification/request) is recorded;
       the order-jobs worker then opens the case → UNDER_REVIEW. Staff may also open it on request.
-Staff (D-064 item 4): the case starts in the SUPER_ADMIN queue; SUPER_ADMIN decides or assigns it
-  to FINANCE or an authorized ADMIN, who then approve with the amount received, or reject;
-  SUPPORT_AGENT only requests evidence. Service-layer in P6; queue, assignment and endpoints in P10.
+      Exception (D-078 item 3, D-080 items 6 and 7): when the UTRs match and the evidence
+      identifies the same transaction but only the paid amount differs from the order amount,
+      the case opens automatically (UNDER_REVIEW, AMOUNT_MISMATCH_AUTO_REVIEW, paid amount
+      recorded) and the seller-side settlement (the full price) is FROZEN at once; nothing is
+      added, deducted or completed. Overpayment: SUPER_ADMIN resolves it. Underpayment: the payment
+      fails, the buyer pays the remainder and sends its evidence through the case, and the order
+      completes only when SUPER_ADMIN verifies the full amount (never a partial entitlement).
+Staff (D-080 item 1): SUPER_ADMIN approves with the amount received (never below the order
+  amount), rejects or requests evidence. Service-layer now; endpoints in P10.
 FINALIZATION TXN (§56, savepoint): lock order, re-check everything, VERIFIED history → COMPLETED,
   verification record, payment (UTR unique), settlement VERIFIED → COMPLETED,
   licence (or transfer), owned_item, P5 complete_sale (capacity consumed, listing SOLD),

@@ -113,12 +113,9 @@ async def test_reward_totals_history_and_balance_history(db_urls: DbUrls) -> Non
         referrer = await env.member("rewardref")
         buyer = await referred_member(env, referrer, "rewardbuyer")
         seller = await env.member("rewardseller")
+        # The commission is credited when the purchase completes (owner D-080 item 5).
         order_id, _ = await completed_purchase(env, seller, buyer, price=PRICE)
-        await owner_sql(
-            db_urls,
-            "UPDATE ledger.referral_commissions SET confirm_after = now() - interval '1 minute'",
-        )
-        await run_jobs(db_urls)  # confirms the commission and grants the promotion
+        await run_jobs(db_urls)
         client = env.api.client
 
         buyer_summary = (

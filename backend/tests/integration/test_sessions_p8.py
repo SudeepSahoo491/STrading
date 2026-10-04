@@ -30,7 +30,7 @@ from tests.integration.auth_helpers import (
 )
 from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import database, execute
-from tests.integration.p8_helpers import ADMIN, SUPPORT, admin_session
+from tests.integration.p8_helpers import ADMIN, SUPER, admin_session
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -197,11 +197,11 @@ async def test_a_blocked_phone_gets_the_generic_answer(clients: Clients, db_urls
     await clients.a.sign_up(BOB, "bob")
     with pytest.raises(AppError) as denied:
         async with admin_session(db_urls) as session:
-            await phones.block_phone(session, SUPPORT, user_public_id=alice.public_id, reason="x")
+            await phones.block_phone(session, ADMIN, user_public_id=alice.public_id, reason="x")
     assert denied.value.code.value == "FORBIDDEN"
     async with admin_session(db_urls) as session:
         await phones.block_phone(
-            session, ADMIN, user_public_id=alice.public_id, reason="Account deactivated (test)"
+            session, SUPER, user_public_id=alice.public_id, reason="Account deactivated (test)"
         )
     # start answers identically for a blocked and an unblocked phone (enumeration resistance).
     started = [
@@ -228,7 +228,7 @@ async def test_a_blocked_phone_gets_the_generic_answer(clients: Clients, db_urls
     }
     async with admin_session(db_urls) as session:
         assert await phones.lift_phone_block(
-            session, ADMIN, user_public_id=alice.public_id, reason="Reinstated"
+            session, SUPER, user_public_id=alice.public_id, reason="Reinstated"
         )
     assert (await clients.a.sign_in(ALICE))["user"]["public_id"] == alice.public_id
 

@@ -47,9 +47,9 @@ from tests.integration.order_helpers import (
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 PRICE = 2129 * RUPEE
-FINANCE = StaffPrincipal("ADM-FIN000000001", frozenset({"FINANCE"}))
-SUPPORT = StaffPrincipal("ADM-SUP000000001", frozenset({"SUPPORT_AGENT"}))
-MODERATOR = StaffPrincipal("ADM-MOD000000001", frozenset({"MODERATOR"}))
+# D-080 item 1: SUPER_ADMIN decides; ADMIN has no permission yet.
+SUPER = StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"}))
+ADMIN = StaffPrincipal("ADM-ADMIN0000001", frozenset({"ADMIN"}))
 
 
 async def _ready_order(env: P6Env, **listing: Any) -> tuple[Account, Account, str, str]:
@@ -284,14 +284,32 @@ async def test_any_problem_goes_to_review_never_to_rejection(
 
 
 async def test_underpayment_and_overpayment_never_complete_automatically(db_urls: DbUrls) -> None:
+    """D-066: never completed, added or deducted automatically. P9 (owner D-078 item 3,
+    changing D-068 for this case): with the same UTR and matching evidence, an amount that
+    differs from the order amount opens staff review by itself."""
     async with p6_env(db_urls) as env:
-        for amount, reason in ((PRICE - 1000, "UNDERPAYMENT"), (PRICE + 5000, "OVERPAYMENT")):
+        for amount, reason, utr in (
+            (PRICE - 1000, "UNDERPAYMENT", "412345678911"),
+            # A fresh UTR: reusing the first order's would fail the reuse control and hold it.
+            (PRICE + 5000, "OVERPAYMENT", "412345678922"),
+        ):
             seller, buyer, _, order_id = await _ready_order(env)
-            await submit_evidence(env, buyer, order_id, "BUYER", amount_paise=amount)
-            await submit_evidence(env, seller, order_id, "SELLER", amount_paise=amount)
+            await submit_evidence(env, buyer, order_id, "BUYER", amount_paise=amount, utr=utr)
+            await submit_evidence(env, seller, order_id, "SELLER", amount_paise=amount, utr=utr)
             row = await order_row(env, order_id)
-            await _assert_held(env, row["id"])  # D-066/D-068: nothing added or deducted
+            assert row["status"] == "UNDER_REVIEW"
             assert reason in await _held_reasons(env, row["id"])
+            assert {reason, "AMOUNT_MISMATCH_AUTO_REVIEW"} <= set(
+                await _review_reasons(env, row["id"])
+            )
+            for sql in (
+                "SELECT count(*) FROM core.payments WHERE order_id = :o",
+                "SELECT count(*) FROM core.owned_items WHERE order_id = :o",
+                "SELECT count(*) FROM ledger.reward_ledger WHERE source_order_id = :o",
+                "SELECT count(*) FROM ledger.resale_capacity_adjustments WHERE source_ref = :o",
+                "SELECT count(*) FROM ledger.resale_capacity_lots WHERE source_order_id = :o",
+            ):
+                assert await scalar(env, sql, {"o": row["id"]}) == 0, sql
 
 
 async def test_reused_and_identical_evidence_go_to_review(db_urls: DbUrls) -> None:
@@ -455,7 +473,7 @@ async def test_staff_roles_and_approval(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         _, _, listing_id, order_id = await _under_review(env)
         async with database(db_urls.admin) as admin:
-            for principal in (SUPPORT, MODERATOR, object()):
+            for principal in (ADMIN, object()):
                 with pytest.raises(AppError) as denied:
                     async with admin.transaction() as session:
                         await review.approve_payment(
@@ -469,7 +487,7 @@ async def test_staff_roles_and_approval(db_urls: DbUrls) -> None:
             async with admin.transaction() as session:
                 outcome = await review.approve_payment(
                     session,
-                    FINANCE,
+                    SUPER,
                     order_public_id=order_id,
                     amount_received_paise=PRICE,
                     reason="Bank statement checked",
@@ -479,7 +497,7 @@ async def test_staff_roles_and_approval(db_urls: DbUrls) -> None:
                 async with admin.transaction() as session:
                     await review.approve_payment(
                         session,
-                        FINANCE,
+                        SUPER,
                         order_public_id=order_id,
                         amount_received_paise=PRICE,
                         reason="again",
@@ -494,7 +512,7 @@ async def test_staff_roles_and_approval(db_urls: DbUrls) -> None:
                 "WHERE order_id = :o",
                 {"o": row["id"]},
             )
-            == "STAFF:ADM-FIN000000001"
+            == "STAFF:ADM-SUPER0000001"
         )
         assert (
             await scalar(
@@ -522,7 +540,7 @@ async def test_an_underpayment_is_never_approved_and_an_overpayment_is_never_ded
                 async with admin.transaction() as session:
                     await review.approve_payment(
                         session,
-                        FINANCE,
+                        SUPER,
                         order_public_id=order_id,
                         amount_received_paise=PRICE - 1,
                         reason="short",
@@ -531,7 +549,7 @@ async def test_an_underpayment_is_never_approved_and_an_overpayment_is_never_ded
             async with admin.transaction() as session:
                 outcome = await review.approve_payment(
                     session,
-                    FINANCE,
+                    SUPER,
                     order_public_id=order_id,
                     amount_received_paise=PRICE + 5000,
                     reason="Received ₹50 extra",
@@ -569,7 +587,7 @@ async def test_staff_rejection_releases_the_listing(db_urls: DbUrls) -> None:
         _, _, listing_id, order_id = await _under_review(env)
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             await review.reject_payment(
-                session, FINANCE, order_public_id=order_id, reason="Payment not found"
+                session, SUPER, order_public_id=order_id, reason="Payment not found"
             )
         row = await order_row(env, order_id)
         assert row["status"] == "REJECTED"
@@ -600,14 +618,14 @@ async def test_staff_rejection_releases_the_listing(db_urls: DbUrls) -> None:
             )
 
 
-async def test_support_may_only_request_evidence(db_urls: DbUrls) -> None:
+async def test_super_admin_requests_evidence_and_admin_is_refused(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         _, buyer, _, order_id = await _under_review(env)
         async with database(db_urls.admin) as admin:
             async with admin.transaction() as session:
                 case_id = await review.request_additional_evidence(
                     session,
-                    SUPPORT,
+                    SUPER,
                     order_public_id=order_id,
                     party="BUYER",
                     note="Please send a video of the transaction history.",
@@ -615,7 +633,7 @@ async def test_support_may_only_request_evidence(db_urls: DbUrls) -> None:
             with pytest.raises(AppError):
                 async with admin.transaction() as session:
                     await review.reject_payment(
-                        session, SUPPORT, order_public_id=order_id, reason="no"
+                        session, ADMIN, order_public_id=order_id, reason="no"
                     )
         view = await env.api.get(f"/v1/orders/{order_id}", buyer)
         assert view.json()["data"]["next_action"] == "SUBMIT_ADDITIONAL_EVIDENCE"
@@ -641,13 +659,13 @@ async def test_freeze_and_unfreeze_keep_a_frozen_settlement_frozen(db_urls: DbUr
         async with database(db_urls.admin) as admin:
             async with admin.transaction() as session:
                 await review.freeze_order(
-                    session, FINANCE, order_public_id=order_id, reason="fraud check"
+                    session, SUPER, order_public_id=order_id, reason="fraud check"
                 )
             row = await order_row(env, order_id)
             assert (row["status"], row["frozen_from_status"]) == ("FROZEN", "UNDER_REVIEW")
             async with admin.transaction() as session:
                 back = await review.unfreeze_order(
-                    session, FINANCE, order_public_id=order_id, reason="cleared"
+                    session, SUPER, order_public_id=order_id, reason="cleared"
                 )
         assert back == "UNDER_REVIEW"
         row = await order_row(env, order_id)
@@ -770,7 +788,7 @@ async def test_staff_open_review_on_a_customer_request(db_urls: DbUrls) -> None:
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             case_id = await review.open_review_on_request(
                 session,
-                SUPPORT,
+                SUPER,
                 order_public_id=order_id,
                 reason="Buyer called customer care",
             )

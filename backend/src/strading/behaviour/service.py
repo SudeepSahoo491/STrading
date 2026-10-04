@@ -42,6 +42,7 @@ from strading.db.models.conduct import CaseHelpRequest, ReferralAccountabilityCa
 from strading.db.models.orders import Order
 from strading.orders.policies import BEHAVIOUR_RULES_KEY
 from strading.runtime_config import get_current_policy
+from strading.support.tickets import open_linked_ticket
 
 _HISTORY: Final = "behaviour"
 _DESCRIPTIONS: Final[dict[str, str]] = {
@@ -197,6 +198,18 @@ class BehaviourService:
                         resource_type="case",
                         resource_id=case.case_id,
                         after={"case_type": case.case_type},
+                    )
+                    # P9 (D-078): the help request continues as a Customer Care conversation.
+                    await open_linked_ticket(
+                        session,
+                        user_id=auth.user_id,
+                        user_public_id=auth.user_public_id,
+                        source="CASE_HELP_REQUEST",
+                        source_ref=case.case_id,
+                        category="ACCOUNT",
+                        subject="Help with my account review",
+                        body=f"I asked for help with my account review ({case.case_id}).",
+                        related_case_ref=case.case_id,
                     )
             requested = await self._open_cases(session, auth.user_id)
         return HelpRequestOut(requested=requested)

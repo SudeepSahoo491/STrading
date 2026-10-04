@@ -1,20 +1,19 @@
-"""Referral commissions (PDF §20, §21, §29; owner decisions D-064 item 6, D-065, D-069).
+"""Referral commissions (PDF §20, §21, §29; owner decisions D-065, D-069, D-080 item 5).
 
-0.5 % of a referred user's completed purchase, rounded down, one level only; ``PENDING`` until
-7 days after completion, then ``CONFIRMED`` by the worker with the referrer's capacity credit;
-cancelled or reversed only with new rows. Never cash, never a wallet.
+0.5 % of a referred user's completed purchase, rounded down, one level only, credited to the
+referrer **immediately** in the purchase's finalization transaction together with the
+referrer's capacity credit (the 7-day waiting period is removed, D-080 item 5); reversed only
+with new rows. Never cash, never a wallet.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Any
 
 import pytest
 
 from strading.audit.writer import Actor
-from strading.db.engine import Database
 from strading.referrals import commissions
 from tests.integration.auth_helpers import Account, bearer
 from tests.integration.conftest import DbUrls
@@ -26,7 +25,7 @@ from tests.integration.db_helpers import (
     set_user_status,
 )
 from tests.integration.listing_helpers import user_id
-from tests.integration.order_helpers import RUPEE, P6Env, owner_sql, p6_env, run_jobs, scalar
+from tests.integration.order_helpers import RUPEE, P6Env, p6_env, run_jobs, scalar
 from tests.integration.referral_helpers import completed_purchase, referred_member
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -61,20 +60,7 @@ async def _credits(env: P6Env, account: Account) -> list[tuple[Any, ...]]:
     return [tuple(row) for row in rows]
 
 
-async def _make_due(env: P6Env) -> None:
-    """Time travel: the 7-day delay has passed (commission facts are immutable by design)."""
-    await owner_sql(
-        env.db_urls,
-        "UPDATE ledger.referral_commissions SET confirm_after = now() - interval '1 minute'",
-    )
-
-
-async def _confirm(db_urls: DbUrls) -> int:
-    async with database(db_urls.admin) as admin:
-        return await commissions.confirm_due(admin, actor=ACTOR)
-
-
-async def test_a_referred_purchase_earns_a_pending_commission_one_level_only(
+async def test_a_referred_purchase_credits_the_commission_at_once_one_level_only(
     db_urls: DbUrls,
 ) -> None:
     async with p6_env(db_urls) as env:
@@ -83,22 +69,21 @@ async def test_a_referred_purchase_earns_a_pending_commission_one_level_only(
         buyer = await referred_member(env, referrer, "leveltwo")
         seller = await env.member("anyseller")
         await completed_purchase(env, seller, buyer, price=PRICE)
-        # Level A: the buyer's own referrer earns 0.5 %, rounded down, pending for 7 days.
-        assert await _commissions(env, referrer) == [(1_064, 50, "PENDING", PRICE)]
+        # Level A: the buyer's own referrer earns 0.5 %, rounded down, credited at once.
+        assert await _commissions(env, referrer) == [(1_064, 50, "CONFIRMED", PRICE)]
+        assert await _credits(env, referrer) == [("REFERRAL_COMMISSION", 1_064)]
         # Level B: the referrer's referrer earns nothing, ever (§19).
         assert await _commissions(env, grandparent) == []
-        # Nothing counts before confirmation.
-        assert await _credits(env, referrer) == []
-        due_in = await scalar(
+        waited = await scalar(
             env,
             "SELECT extract(epoch FROM confirm_after - created_at) "
             "FROM ledger.referral_commissions",
         )
-        assert round(float(due_in)) == 7 * 24 * 3600  # owner D-064: 7 days
+        assert float(waited) <= 0  # no waiting period (owner D-080 item 5)
         policy_version = await scalar(
             env, "SELECT commission_policy_version FROM ledger.referral_commissions"
         )
-        assert policy_version == 1
+        assert policy_version == 2  # the policy version without the delay
 
 
 async def test_no_commission_without_a_referrer_and_none_twice(db_urls: DbUrls) -> None:
@@ -111,99 +96,65 @@ async def test_no_commission_without_a_referrer_and_none_twice(db_urls: DbUrls) 
         assert await scalar(env, "SELECT count(*) FROM ledger.referral_commissions") == 0
 
 
-async def test_confirmation_after_seven_days_credits_capacity_once(db_urls: DbUrls) -> None:
+async def test_the_commission_and_its_credit_are_written_once(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         referrer = await env.member("confirmer")
         buyer = await referred_member(env, referrer, "confirmbuyer")
         seller = await env.member("confirmseller")
         await completed_purchase(env, seller, buyer, price=PRICE)
-        assert await _confirm(db_urls) == 0  # not due yet
-        await _make_due(env)
-        assert await _confirm(db_urls) == 1
-        assert await _commissions(env, referrer) == [(1_064, 50, "CONFIRMED", PRICE)]
-        assert await _credits(env, referrer) == [("REFERRAL_COMMISSION", 1_064)]
-        assert await _confirm(db_urls) == 0  # never twice
-        await run_jobs(db_urls)
+        await run_jobs(db_urls)  # no worker adds anything later
         assert await _credits(env, referrer) == [("REFERRAL_COMMISSION", 1_064)]
         actions = await execute(
             db_urls.migrator,
             "SELECT action FROM audit.audit_logs WHERE action LIKE 'referral.commission%' "
             "ORDER BY created_at",
         )
-        assert [a[0] for a in actions] == [
-            "referral.commission_pending",
-            "referral.commission_confirmed",
-        ]
+        assert [a[0] for a in actions] == ["referral.commission_confirmed"]
 
 
-async def test_confirmation_waits_for_an_active_referrer_and_a_clean_order(
-    db_urls: DbUrls,
-) -> None:
+async def test_a_restricted_referrer_is_still_credited_but_cannot_list(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         referrer = await env.member("heldref")
         buyer = await referred_member(env, referrer, "heldbuyer")
         seller = await env.member("heldseller")
-        _, order_uuid = await completed_purchase(env, seller, buyer, price=PRICE)
-        await _make_due(env)
         referrer_id = await user_id(db_urls, referrer.public_id)
         await set_user_status(db_urls.migrator, "FROZEN", user_id=referrer_id)
-        assert await _confirm(db_urls) == 0
-        await set_user_status(db_urls.migrator, "ACTIVE", user_id=referrer_id)
-        await owner_sql(
-            db_urls,
-            "INSERT INTO core.fraud_signals (id, order_id, user_id, signal_code, severity, "
-            "blocking, score) VALUES (gen_random_uuid(), :o, :u, 'TEST_SIGNAL', 'HIGH', true, 90)",
-            {"o": order_uuid, "u": referrer_id},
-        )
-        assert await _confirm(db_urls) == 0  # §20: a flagged transaction is not paid
-        assert await _commissions(env, referrer) == [(1_064, 50, "PENDING", PRICE)]
+        await completed_purchase(env, seller, buyer, price=PRICE)
+        # D-080 item 5: credited when the purchase completes; a frozen account has no can_sell,
+        # so the capacity cannot be used until the account is restored (D-076 item 3).
+        assert await _commissions(env, referrer) == [(1_064, 50, "CONFIRMED", PRICE)]
+        assert await _credits(env, referrer) == [("REFERRAL_COMMISSION", 1_064)]
 
 
-async def test_cancel_before_and_reverse_after_confirmation_add_rows_only(
-    db_urls: DbUrls,
-) -> None:
+async def test_a_refund_reversal_adds_rows_only(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         referrer = await env.member("reverser")
-        first_buyer = await referred_member(env, referrer, "cancelbuyer")
-        second_buyer = await referred_member(env, referrer, "reversebuyer")
+        buyer = await referred_member(env, referrer, "reversebuyer")
         seller = await env.member("revseller")
-        _, cancelled_order = await completed_purchase(env, seller, first_buyer, price=PRICE)
-        _, reversed_order = await completed_purchase(env, seller, second_buyer, price=PRICE)
+        _, reversed_order = await completed_purchase(env, seller, buyer, price=PRICE)
         before = await execute(
             db_urls.migrator,
-            "SELECT id, commission_amount_paise, confirm_after FROM ledger.referral_commissions "
-            "ORDER BY id",
+            "SELECT id, commission_amount_paise, confirm_after FROM ledger.referral_commissions",
         )
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             status = await commissions.cancel_or_reverse_for_order(
-                session, order_id=cancelled_order, reason="Refund before confirmation", actor=ACTOR
-            )
-        assert status == "CANCELLED"
-        await _make_due(env)
-        assert await _confirm(db_urls) == 1  # only the other one
-        async with database(db_urls.admin) as admin, admin.transaction() as session:
-            status = await commissions.cancel_or_reverse_for_order(
-                session, order_id=reversed_order, reason="Refund after confirmation", actor=ACTOR
+                session, order_id=reversed_order, reason="Refund", actor=ACTOR
             )
             again = await commissions.cancel_or_reverse_for_order(
                 session, order_id=reversed_order, reason="again", actor=ACTOR
             )
         assert status == "REVERSED"
         assert again is None
-        assert sorted(row[2] for row in await _commissions(env, referrer)) == [
-            "CANCELLED",
-            "REVERSED",
-        ]
+        assert [row[2] for row in await _commissions(env, referrer)] == ["REVERSED"]
         assert await _credits(env, referrer) == [
             ("REFERRAL_COMMISSION", 1_064),
             ("REFERRAL_COMMISSION_REVERSAL", -1_064),
         ]
-        # The commission rows themselves never changed (only the time-travel fixture above).
         after = await execute(
             db_urls.migrator,
-            "SELECT id, commission_amount_paise FROM ledger.referral_commissions ORDER BY id",
+            "SELECT id, commission_amount_paise, confirm_after FROM ledger.referral_commissions",
         )
-        assert [(r[0], r[1]) for r in after] == [(r[0], r[1]) for r in before]
+        assert after == before  # the commission row itself never changes
 
 
 async def test_the_database_guards_commissions(db_urls: DbUrls) -> None:
@@ -224,53 +175,32 @@ async def test_the_database_guards_commissions(db_urls: DbUrls) -> None:
                 "'test')"
             )
 
-        # Not before the delay; never confirmed and cancelled; no reversal without confirmation.
-        await expect_sqlstate(db_urls.admin, event("CONFIRMED"), CHECK_VIOLATION)
-        await expect_sqlstate(db_urls.admin, event("REVERSED"), CHECK_VIOLATION)
+        # PENDING only first; confirmed once; never confirmed and cancelled.
         await expect_sqlstate(db_urls.admin, event("PENDING"), CHECK_VIOLATION)
-        await execute(db_urls.admin, event("CANCELLED"))
-        await _make_due(env)
         await expect_sqlstate(db_urls.admin, event("CONFIRMED"), UNIQUE_VIOLATION)
+        await expect_sqlstate(db_urls.admin, event("CANCELLED"), UNIQUE_VIOLATION)
         # A second commission for the same order, or a wrong amount, is refused.
         insert = (
             "INSERT INTO ledger.referral_commissions (id, public_id, referral_id, "
             "referrer_user_id, referred_user_id, source_order_id, gross_transaction_value_paise, "
             "commission_rate_bps, commission_amount_paise, commission_policy_version, "
             f"confirm_after) VALUES (gen_random_uuid(), 'COM-7F42K91QXM3A', '{referral_id}', "
-            f"'{referrer_id}', '{buyer_id}', '{order_uuid}', {PRICE}, 50, {{amount}}, 1, "
-            "now() + interval '7 days')"
+            f"'{referrer_id}', '{buyer_id}', '{order_uuid}', {PRICE}, 50, {{amount}}, 2, now())"
         )
         await expect_sqlstate(db_urls.admin, insert.format(amount=1_064), UNIQUE_VIOLATION)
         await expect_sqlstate(db_urls.admin, insert.format(amount=1_065), CHECK_VIOLATION)
         # The consumer API role never writes commissions or their events.
         await expect_sqlstate(db_urls.app, insert.format(amount=1_064), PERMISSION_DENIED)
         await expect_sqlstate(db_urls.app, event("CONFIRMED"), PERMISSION_DENIED)
-        # And no commission capacity credit exists without a confirmed commission.
+        # And no commission capacity credit exists without its confirmed commission.
         await expect_sqlstate(
             db_urls.admin,
             "INSERT INTO ledger.resale_capacity_adjustments (id, public_id, user_id, "
             "amount_paise, adjustment_kind, reason, actor_type, source_type, source_ref) VALUES "
             f"(gen_random_uuid(), 'ADJ-7F42K91QXM3A', '{referrer_id}', 1064, 'DELTA', 'probe', "
-            f"'SYSTEM', 'REFERRAL_COMMISSION', '{commission_id}')",
+            "'SYSTEM', 'REFERRAL_COMMISSION', gen_random_uuid())",
             CHECK_VIOLATION,
         )
-
-
-async def test_concurrent_confirmations_credit_once(db_urls: DbUrls) -> None:
-    async with p6_env(db_urls) as env:
-        referrer = await env.member("racecomm")
-        buyer = await referred_member(env, referrer, "racebuyer")
-        seller = await env.member("raceseller")
-        await completed_purchase(env, seller, buyer, price=PRICE)
-        await _make_due(env)
-        async with database(db_urls.admin, pool_size=8) as admin:
-
-            async def confirm(db: Database) -> int:
-                return await commissions.confirm_due(db, actor=ACTOR)
-
-            results = await asyncio.gather(*(confirm(admin) for _ in range(6)))
-        assert sum(results) == 1
-        assert await _credits(env, referrer) == [("REFERRAL_COMMISSION", 1_064)]
 
 
 async def test_the_team_tab_shows_level_a_fully_and_level_b_masked(db_urls: DbUrls) -> None:
@@ -280,8 +210,6 @@ async def test_the_team_tab_shows_level_a_fully_and_level_b_masked(db_urls: DbUr
         await referred_member(env, direct, "secondlevel")
         seller = await env.member("teamseller")
         await completed_purchase(env, seller, direct, price=PRICE)
-        await _make_due(env)
-        await _confirm(db_urls)
         headers = bearer(referrer.access_token)
         client = env.api.client
 

@@ -48,8 +48,9 @@ from tests.integration.product_helpers import (
 )
 
 ADMIN_ACTOR = Actor("ADMIN", "ADM-TEST")
-MODERATOR = StaffPrincipal("ADM-MOD000000001", frozenset({"MODERATOR"}))
-SUPPORT = StaffPrincipal("ADM-SUP000000001", frozenset({"SUPPORT_AGENT"}))
+# D-080 item 1: SUPER_ADMIN acts; ADMIN has no permission yet.
+SUPER = StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"}))
+ADMIN = StaffPrincipal("ADM-ADMIN0000001", frozenset({"ADMIN"}))
 RUPEE = 100
 
 

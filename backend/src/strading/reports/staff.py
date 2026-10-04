@@ -26,6 +26,7 @@ from strading.core.ids import normalize_public_id
 from strading.db.models.conduct import REVIEW_OPEN, ContentReport, RiskReviewCase
 from strading.db.models.listings import Listing
 from strading.listings import lifecycle
+from strading.ops.outbox import enqueue_event
 
 SOURCE: Final = "P8_REPORT_CASE"
 
@@ -136,10 +137,28 @@ async def close(
             updated_at=func.now(),
         )
     )
-    await session.execute(
-        update(ContentReport)
-        .where(ContentReport.review_case_id == case.id, ContentReport.status.in_(REVIEW_OPEN))
-        .values(status=outcome, updated_at=func.now())
+    closed = (
+        (
+            await session.execute(
+                update(ContentReport)
+                .where(
+                    ContentReport.review_case_id == case.id,
+                    ContentReport.status.in_(REVIEW_OPEN),
+                )
+                .values(status=outcome, updated_at=func.now())
+                .returning(ContentReport.public_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # P9 (§80): each reporter sees "Report resolved" in the Message Box report section.
+    await enqueue_event(
+        session,
+        aggregate_type="risk_review_case",
+        aggregate_id=case.public_id,
+        event_type="report.case_closed",
+        payload={"case_id": case.public_id, "report_ids": sorted(closed), "outcome": outcome},
     )
     await record_audit(
         session,

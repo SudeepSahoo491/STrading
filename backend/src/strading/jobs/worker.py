@@ -5,8 +5,10 @@
 
 Each pass runs, in order: order expiry (29-minute lock), evidence acceptance, the seller
 evidence timers, automatic verification and commission confirmation
-(``strading.payments.jobs``). The first-1000 bonus is never a job (D-074). Every job is
-idempotent and uses row locks, so several workers (or a retried pass) never double-apply.
+(``strading.payments.jobs``), then the P9 notification passes: the Message Box projection and
+the push deliveries (``strading.notifications.jobs``). The first-1000 bonus is never a job
+(D-074). Every job is idempotent and uses row locks or unique keys, so several workers (or a
+retried pass) never double-apply.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import signal
 from strading.core.logging_config import configure_logging
 from strading.db.engine import Database
 from strading.jobs.settings import JobsSettings
+from strading.notifications import jobs as notification_jobs
 from strading.payments.jobs import run_once
 
 logger = logging.getLogger(__name__)
@@ -37,6 +40,7 @@ async def run(settings: JobsSettings, *, once: bool) -> None:
         while not stop.is_set():
             try:
                 counts = await run_once(db)
+                counts.update(await notification_jobs.run_once(db))
                 logger.info("order_jobs_pass", extra={"counts": counts})
             except Exception:
                 logger.exception("order_jobs_loop_error")

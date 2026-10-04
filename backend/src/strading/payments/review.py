@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import record_audit
-from strading.auth.staff import StaffPrincipal, StaffRole, require_staff_role
+from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.db.models.evidence import PaymentReviewCase, TransactionVerificationRecord
@@ -49,8 +49,8 @@ from strading.payments.finalization import (
 from strading.payments.verification import open_review_case, request_review
 
 # D-062 item 4 (Q-038): who may decide; support agents may only request evidence.
-DECISION_ROLES: Final[frozenset[StaffRole]] = frozenset({"FINANCE", "ADMIN", "SUPER_ADMIN"})
-EVIDENCE_REQUEST_ROLES: Final[frozenset[StaffRole]] = DECISION_ROLES | {"SUPPORT_AGENT"}
+DECISION_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
+EVIDENCE_REQUEST_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 StaffCancelReason = Literal["SELLER_EVIDENCE_MISSING", "STAFF_DECISION"]
 
 

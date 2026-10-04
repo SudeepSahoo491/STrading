@@ -34,7 +34,8 @@ CHECK_VIOLATION = "23514"
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 PRICE = 2129 * RUPEE
-FINANCE = StaffPrincipal("ADM-FIN000000001", frozenset({"FINANCE"}))
+# D-080 item 1: SUPER_ADMIN decides; ADMIN has no permission yet.
+SUPER = StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"}))
 
 
 async def _pair(env: P6Env) -> tuple[Account, Account]:
@@ -259,7 +260,7 @@ async def test_buyer_cancellation_rules(db_urls: DbUrls) -> None:
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             await review.cancel_order(
                 session,
-                FINANCE,
+                SUPER,
                 order_public_id=order_id,
                 reason_code="STAFF_DECISION",
                 reason="Customer support request",

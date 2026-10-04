@@ -392,7 +392,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
   - any format beyond the V1 allowlist (owner approval required, D-067);
   - KMS phone-key custody (P12, Q-042).
 - **Still open for the owner:**
-  - the rest of C-004 (a ceiling or second approval for raising a rate above the maximum; P10);
+  - the rest of C-004 (a hard ceiling for raising a rate above the maximum; the second approval is removed by D-080; P10);
   - Q-006 (b)–(d) (P8);
   - Q-019 (P7) — *resolved 2026-09-29 by D-069; Q-052, opened by D-070, resolved by D-073*;
   - the consent document texts and versions (legal content, published before launch; Phase 14);
@@ -402,7 +402,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ## Phase 7 — Post-purchase: Owned Things delivery, licences, referrals and commissions
 **Goal:** protected content access and one-level referral economics.
-**Prerequisites:** P6. ✅ **Q-008** resolved (D-065 item 1): a `CONFIRMED` commission calls `capacity.credit_capacity(source="REFERRAL_COMMISSION")` and a reversal after confirmation calls `reverse_capacity_credit`, both already built and tested in P6; a cancelled commission is never credited. ✅ **Q-019** resolved (D-069): no manual code field; attribution only from a referrer's deep link, explicitly confirmed by the user, recorded at account creation; Level B masked, no amounts. ✅ **D-019** approved (D-071): online authorization only, no offline viewing, no device binding. ✅ **D-024** approved (D-069 item 6). ✅ **C-014** confirmed (D-072). ✅ The licence certificate content is set (D-072). ✅ **Q-052** resolved (D-073): the first-1000 bonus slot is taken when a new account completes registration (OTP, mandatory terms, registration transaction); freezes lock it, a permanent ban revokes it. ✅ The commission confirmation delay is 7 days after `COMPLETED` (owner, D-064 item 6, versioned policy, stored on each commission). ✅ No reward-credit payment exists (D-065 item 1), so the commission base is the completed purchase value minus the other §20 exclusions. ✅ Q-023 resolved (D-071): V1 has no offline viewing.
+**Prerequisites:** P6. ✅ **Q-008** resolved (D-065 item 1): a `CONFIRMED` commission calls `capacity.credit_capacity(source="REFERRAL_COMMISSION")` and a reversal after confirmation calls `reverse_capacity_credit`, both already built and tested in P6; a cancelled commission is never credited. ✅ **Q-019** resolved (D-069): no manual code field; attribution only from a referrer's deep link, explicitly confirmed by the user, recorded at account creation; Level B masked, no amounts. ✅ **D-019** approved (D-071): online authorization only, no offline viewing, no device binding. ✅ **D-024** approved (D-069 item 6). ✅ **C-014** confirmed (D-072). ✅ The licence certificate content is set (D-072). ✅ **Q-052** resolved (D-073): the first-1000 bonus slot is taken when a new account completes registration (OTP, mandatory terms, registration transaction); freezes lock it, a permanent ban revokes it. ✅ The commission confirmation delay is 7 days after `COMPLETED` (owner, D-064 item 6, versioned policy, stored on each commission) *(superseded by D-080 item 5: credited immediately)*. ✅ No reward-credit payment exists (D-065 item 1), so the commission base is the completed purchase value minus the other §20 exclusions. ✅ Q-023 resolved (D-071): V1 has no offline viewing.
 **Scope**
 - `POST /v1/owned-items/{id}/open-session`, `/sync-access`, `GET /v1/owned-items`, `owned_item_access_events`, `local_content_cache_metadata` (metadata only). Short-lived content sessions bound to the user and backend session (no device binding) and wrapped keys; no offline access (D-071). Watermarking stays deferred (D-048).
 - `GET /v1/licenses`, `/{id}`, `/{id}/certificate` (certificates worker; the PDF with the D-072 fields, regenerated on status changes, served through a short-lived grant, never a bucket URL), `POST /v1/licenses/{id}/transfer/resale` (internal, invoked by finalization).
@@ -499,7 +499,7 @@ Built to the owner's D-076, with the engineering specifics in D-077.
 ---
 
 ## Phase 9 — Support, reports, reviews, notifications, refunds and disputes
-**Prerequisites:** P8. 🔴 **Q-014** (refund semantics). 🟡 **C-005**/D-010 (message revisions), **C-010**/D-026 (channels).
+**Prerequisites:** P8. Q-014 (refund semantics), C-005/D-010 (message revisions) and C-010/D-026 (channels) were resolved by the owner at the P9 go-ahead (D-078).
 **Scope**
 - `support_tickets`, `support_messages` (+ revisions), `content_reports` follow-up (the table and `POST /v1/products/{id}/report` are built in P8, D-048; P9 adds the report status in the message box), `reviews` (eligibility and anti-manipulation), `notifications` inbox, FCM notifier (emulated or logged locally), `refunds`, `pricing_disputes`, `adjustments` (+ approvals).
 - Refund and dispute use cases produce reversal and adjustment entries only (§38, §64).
@@ -510,21 +510,33 @@ Built to the owner's D-076, with the engineering specifics in D-077.
 - Notification text contains no sensitive details (a test inspects payloads).
 - Refunds reverse reward, commission and capacity through new entries, and history is intact.
 
+### P9 status (2026-10-04): implemented on `feature/p9-support-refunds-notifications` with the owner's final P9 rules
+Built to the owner's D-078 and D-080, with the engineering specifics in D-079 and D-081.
+- **Migrations:** `0011_support_refunds_notices` (reversible): support tickets, messages, reply revisions and attachments; notifications, push deliveries, the projection watermark, targeted alerts and revisions, broadcasts and recipients; refund cases and events, seller holds, refund evidence, the seller refund-obligation ledger, adjustments; product reviews and moderation events. Seeds `uploads.rules` v2. `0012_final_p9_rules` (reversible): commission guards without the delay and `referrals.commission` v2; referral milestones and claims with the trusted claim function and the `REFERRAL_MILESTONE` capacity source; the OCR fields; the review cases' paid amount and shortfall.
+- **APIs:** `POST/GET /v1/support/tickets`, `GET /v1/support/tickets/{id}`, `POST /v1/support/tickets/{id}/messages`, `POST /v1/support/attachment-uploads`, `GET /v1/notifications`, `POST /v1/notifications/{id}/read`, `GET /v1/refunds`, `GET /v1/refunds/{id}`, `POST /v1/refunds/{id}/evidence-uploads`, `POST /v1/refunds/{id}/evidence`, `GET/POST /v1/products/{id}/reviews`, `GET /v1/referral/milestones`, `POST /v1/referral/milestones/{code}/claim`; `POST /v1/products/{id}/report` accepts attachments; the order view shows an underpayment's shortfall.
+- **Worker:** the order-jobs pass projects the Message Box and delivers pushes (logged locally; FCM in P11/P12); it no longer confirms commissions.
+- **Owner's final rules (D-080):** SUPER_ADMIN is the only active staff role and ADMIN has no permission yet; no second-approval threshold anywhere; payment evidence read from many UPI and bank apps (date, time, payer, payee, UPI/bank identifiers, status) and compared with the other screenshot and the frozen instruction, failing safe to review; the 0.5 % commission credited when the purchase completes; over- and underpayment freeze the seller-side settlement and open review automatically (an underpayment fails until the remainder is verified); three referral milestone boxes in My Tab.
+- **Integrations:** the P6 payment help request and the P8 case help request open linked tickets; report case closure announces the outcome; purchase-reward totals count refund reversals.
+- **Service-layer staff use cases (no endpoints until P10):** `support.staff`, `notifications.staff`, `refunds.staff`, `adjustments.capacity`, `reviews.staff`, and every earlier staff use case, all SUPER_ADMIN only.
+- **Secret SUPER_ADMIN capacity override (D-080 item 3, Q-058 resolved):** hidden from users, ADMIN, histories and reports, with no ordinary ledger entry; one tamper-evident security record per override in its own hash chain, SUPER_ADMIN only; no delete path (the owner's deletion request is open as Q-059).
+- **Not built:** device push-token registration and the FCM sender (P11/P12); admin endpoints (P10); account deletion (Q-022, Q-053).
+- **Corrections during verification (2026-10-04):** the P9 audit-seed count in `test_permissions`; the P6 under/overpayment test uses a fresh UTR per order (a reused UTR correctly holds the order); the open-ticket partial index predicate is a literal (SAST); the "UPI Ref No" OCR label no longer leaks into the reference.
+- **Still open:** Q-055 (P12), Q-057 (a seller's refund obligation at purchase time), Q-059 (hiding, not deleting, override security records), the rest of C-004 (a hard ceiling; P10).
+
 ---
 
 ## Phase 10 — Admin API and Admin Web
-**Prerequisites:** P9. 🔴 **Q-020**/D-011 (super admin bootstrap), **Q-021**/D-012 (recruitment). ✅ Owner values (D-064 item 6): second-admin approval at ₹10,000 or more; admin idle timeout 15 minutes.
-**Owner decisions to build here (D-064):** the SUPER_ADMIN payment-review queue, with assignment to FINANCE or an authorized ADMIN and the assignment check in the review use cases, before any decision endpoint is exposed (item 4); the delegated reward-override capability, with the override record's case reference, previous rate and order target (item 3); the `uploads.rules` publish flow, if the evidence values were not seeded earlier (item 7).
+**Prerequisites:** P9. 🔴 **Q-020**/D-011 (super admin bootstrap), **Q-021**/D-012 (recruitment, needed only when ADMIN permissions are delegated). ✅ Owner values: admin idle timeout 15 minutes (D-064 item 6); SUPER_ADMIN is the only active staff role and there is no second approval (D-080 items 1 and 2).
+**Owner decisions to build here (D-064):** the SUPER_ADMIN payment-review queue (SUPER_ADMIN decides every case, D-080 item 1; assignment returns only if the owner delegates review to ADMIN); the delegated reward-override capability, with the override record's case reference, previous rate and order target (item 3); the `uploads.rules` publish flow, if the evidence values were not seeded earlier (item 7).
 **Scope**
-- `admin_users`, `admin_roles`, `admin_invitations`, `admin_mfa_factors`, `admin_sessions`, `admin_actions`, `approval_requests`.
-- Bootstrap (one-time token), MFA, invitations, step-up, second-admin approvals, remote config/feature flags (D-032).
+- `admin_users`, `admin_roles` (`SUPER_ADMIN`, `ADMIN`), `admin_invitations`, `admin_mfa_factors`, `admin_sessions`, `admin_actions`, and the record of the permissions the owner later delegates to ADMIN.
+- Bootstrap (one-time token), MFA, invitations, step-up, remote config/feature flags (D-032). No second-admin approval (D-080 item 2).
 - All `/v1/admin/*` endpoints (§59) plus the proposed action endpoints (see API_CONTRACT.md).
 - Admin web (D-013): queues for verification, moderation, reports, cases and support; per-user ledger views (A-002); the audit viewer; system health.
 
 **Verification**
 - A consumer token is rejected on admin-api.
-- Each admin role can reach only the permissions in its matrix (a test per role per endpoint).
-- High-value adjustments are blocked without a second approver, and the approver must differ from the requester.
+- SUPER_ADMIN reaches every staff endpoint; an ADMIN reaches none until a permission is delegated (a test per endpoint).
 - Bootstrap can run only once. Replaying or re-using the token fails.
 - XSS/CSRF test suite passes. The CSP is enforced.
 

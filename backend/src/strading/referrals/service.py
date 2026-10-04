@@ -26,6 +26,7 @@ from strading.db.models.identity import User
 from strading.db.models.referrals import Referral, ReferralCommission, ReferralCommissionEvent
 from strading.db.views import commission_statuses
 from strading.referrals.codes import get_or_create_code, share_link
+from strading.referrals.milestones import MilestonesOut, milestones_view
 from strading.referrals.views import (
     CommissionListOut,
     CommissionOut,
@@ -77,6 +78,11 @@ class ReferralService:
 
     async def team(self, auth: AuthContext) -> TeamOut:
         return TeamOut(referral=await self.code(auth), dashboard=await self.dashboard(auth))
+
+    async def milestones(self, auth: AuthContext) -> MilestonesOut:
+        """My Tab's referral milestone boxes (owner, D-080 item 8)."""
+        async with self._db.transaction() as session:
+            return await milestones_view(session, auth)
 
     async def dashboard(self, auth: AuthContext) -> ReferralDashboardOut:
         async with self._db.transaction() as session:

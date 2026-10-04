@@ -137,13 +137,16 @@ def allocate_with_shortfall(
 
 
 # ---- availability ----------------------------------------------------------------------------
-# The pool credit: admin adjustments not tied to a lot, minus what sales took from it. It may
-# be negative (a deficit carried forward, D-054). Both queries spell it out in full.
+# The pool credit: admin adjustments not tied to a lot, plus the total of any secret SUPER_ADMIN
+# overrides (D-080 item 3: only the total is readable, through a trusted function), minus what
+# sales took from it. It may be negative (a deficit carried forward, D-054). Both queries spell
+# it out in full.
 _CREDIT = text(
     """
     SELECT
       COALESCE((SELECT SUM(amount_paise) FROM ledger.resale_capacity_adjustments
                 WHERE user_id = :u AND lot_id IS NULL), 0)
+      + ledger.capacity_override_total(:u)
       - COALESCE((SELECT SUM(consumed_amount_paise) FROM ledger.resale_capacity_consumptions
                   WHERE user_id = :u AND lot_id IS NULL), 0) AS credit
     """
@@ -155,6 +158,7 @@ _POOLED_AVAILABLE = text(
                 WHERE user_id = :u), 0)
       + COALESCE((SELECT SUM(amount_paise) FROM ledger.resale_capacity_adjustments
                   WHERE user_id = :u AND lot_id IS NULL), 0)
+      + ledger.capacity_override_total(:u)
       - COALESCE((SELECT SUM(consumed_amount_paise) FROM ledger.resale_capacity_consumptions
                   WHERE user_id = :u AND lot_id IS NULL), 0)
       - COALESCE((SELECT SUM(r.reserved_paise) FROM ledger.resale_capacity_reservations r

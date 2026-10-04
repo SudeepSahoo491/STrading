@@ -16,12 +16,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -29,6 +30,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
     text,
@@ -38,7 +40,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from strading.db.base import Base
 
-EVIDENCE_PURPOSES = ("PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE", "PAYMENT_QR")
+EVIDENCE_PURPOSES = (
+    "PAYMENT_EVIDENCE",
+    "ADDITIONAL_EVIDENCE",
+    "PAYMENT_QR",
+    "SUPPORT_ATTACHMENT",  # P9 (D-078)
+    "REFUND_EVIDENCE",  # P9 (D-078)
+)
 FILE_STATUSES = ("CLEAN", "REJECTED", "FAILED")
 PARTIES = ("BUYER", "SELLER")
 SUBMISSION_STATUSES = ("SUBMITTED", "ACCEPTED", "REJECTED", "SUPERSEDED")
@@ -192,6 +200,23 @@ class EvidenceOcrResult(Base):
     txn_datetime_text: Mapped[str | None] = mapped_column(String(40))
     payee_text: Mapped[str | None] = mapped_column(String(120))
     payee_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    # Owner D-080 item 4 (migration 0012): more fields, read where the screenshot shows them.
+    txn_date: Mapped[date | None] = mapped_column(Date)
+    txn_time: Mapped[time | None] = mapped_column(Time)
+    datetime_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    payer_name: Mapped[str | None] = mapped_column(String(120))
+    payer_name_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    payer_vpa: Mapped[str | None] = mapped_column(String(255))
+    payer_account_last4: Mapped[str | None] = mapped_column(String(4))
+    payer_identifier_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    payee_name: Mapped[str | None] = mapped_column(String(120))
+    payee_name_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    payee_vpa: Mapped[str | None] = mapped_column(String(255))
+    payee_account_last4: Mapped[str | None] = mapped_column(String(4))
+    payee_ifsc: Mapped[str | None] = mapped_column(String(11))
+    payee_identifier_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    transaction_status: Mapped[str | None] = mapped_column(String(16))
+    transaction_status_confidence: Mapped[int | None] = mapped_column(SmallInteger)
     mean_confidence: Mapped[int | None] = mapped_column(SmallInteger)
     fields_detected: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     created_at: Mapped[datetime] = _now()
@@ -283,6 +308,10 @@ class PaymentReviewCase(Base):
     opened_at: Mapped[datetime] = _now()
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_reason: Mapped[str | None] = mapped_column(String(500))
+    # Owner D-080 items 6 and 7 (migration 0012): the amount the matching evidence shows was
+    # paid, and for an underpayment what the buyer still has to pay.
+    detected_paid_amount_paise: Mapped[int | None] = mapped_column(BigInteger)
+    payment_shortfall_paise: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class ReviewCaseEvidence(Base):

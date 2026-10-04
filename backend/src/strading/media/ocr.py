@@ -8,12 +8,15 @@ passed authentication, type and size validation, malware scanning, binding and h
 * **Engine.** Tesseract (``tesseract`` CLI, TSV output) through ``ToolRunner``: a fixed argument
   list, a local temporary path, no shell, a timeout and resource limits (D-047 item 6). The image
   is first normalized with Pillow (greyscale, dark mode inverted, small images upscaled).
-* **Extraction** (pure, testable without Tesseract): the UTR/reference (a labelled token, or a
+* **Extraction** (pure, testable without Tesseract), written for screenshots of many UPI and
+  bank apps, not one provider (owner, D-080 item 4): the UTR/reference (a labelled token, or a
   12-digit UPI reference), the amount (a currency-marked value, preferring a labelled line), the
   route (UPI or bank keywords; a QR payment is a UPI payment), the provider, the transaction
-  date/time text and the payee/beneficiary. Each value carries the confidence of the words it
-  came from (0–100). Ambiguous readings get no value, so the matcher sends the order to review.
-* The date/time is stored for staff only; nothing compares it (D-058 removed that check).
+  date and time (parsed from the common Indian formats), the payee and the payer (name, UPI ID,
+  masked account digits; the payee's IFSC) and the transaction status (successful, failed,
+  pending). Each value carries the confidence of the words it came from (0–100).
+* **Never a guess.** A field that is unclear, malformed or read in two contradictory ways gets
+  no value; the matcher then holds the order for review instead of trusting OCR.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import re
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date, time
 from pathlib import Path
 from typing import Final
 
@@ -40,7 +44,8 @@ _DIGIT_CONFUSIONS: Final[dict[str, str | int | None]] = {
 _MIN_WORDS: Final = 3
 
 _UTR_LABEL = re.compile(
-    r"(?:\bUTR\b|\bRRN\b|\bUPI\s*(?:transaction\s*)?(?:Ref(?:erence)?|ID)\b|"
+    r"(?:\bUTR\b(?:\s*(?:No\.?|Number))?|\bRRN\b|"
+    r"\bUPI\s*(?:transaction\s*)?(?:Ref(?:erence)?|ID)\b(?:\s*(?:No\.?|Number))?|"
     r"\bRef(?:erence)?\b(?:\s*(?:No\.?|Number|ID))?|"
     r"\bTransaction\s*(?:ID|No\.?|Ref(?:erence)?)\b|\bTxn\s*(?:ID|No\.?)|\bIMPS\s*Ref\b|"
     r"\bBank\s*Ref(?:erence)?(?:\s*No\.?)?)",
@@ -72,6 +77,19 @@ _PROVIDERS: Final = (
     ("PHONEPE", re.compile(r"\bPhonePe\b", re.IGNORECASE)),
     ("PAYTM", re.compile(r"\bPaytm\b", re.IGNORECASE)),
     ("BHIM", re.compile(r"\bBHIM\b", re.IGNORECASE)),
+    ("AMAZON_PAY", re.compile(r"\bAmazon\s*Pay\b", re.IGNORECASE)),
+    ("CRED", re.compile(r"\bCRED\b")),
+    ("MOBIKWIK", re.compile(r"\bMobiKwik\b", re.IGNORECASE)),
+    ("WHATSAPP_PAY", re.compile(r"\bWhatsApp\b", re.IGNORECASE)),
+    ("FREECHARGE", re.compile(r"\bFreecharge\b", re.IGNORECASE)),
+    (
+        "BANK_APP",
+        re.compile(
+            r"\b(?:YONO|SBI|HDFC|ICICI|iMobile|Axis|Kotak|PNB|Bank\s+of\s+Baroda|Canara|"
+            r"Union\s+Bank|IDFC|Yes\s+Bank|IndusInd|Federal\s+Bank)\b",
+            re.IGNORECASE,
+        ),
+    ),
 )
 _MONTHS = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*"
 _DATETIME = re.compile(
@@ -84,6 +102,46 @@ _PAYEE_LABEL = re.compile(
     re.IGNORECASE,
 )
 _VPA = re.compile(r"\b[a-z0-9][a-z0-9._-]{1,255}@[a-z][a-z0-9.-]{1,63}\b", re.IGNORECASE)
+# Party labels across UPI and bank apps. The payee is who received the money; the payer who
+# sent it (a seller's "Received from" line names the payer).
+_PAYEE_PARTY = re.compile(
+    r"^\s*(?:Paid\s+to|Sent\s+to|Transferred\s+to|Credited\s+to|Payment\s+to|To|"
+    r"Banking\s+name|Beneficiary(?:\s+(?:name|account|a/c))?|Payee(?:\s+name)?|Receiver)\b"
+    r"\s*:?\s*(.*)$",
+    re.IGNORECASE,
+)
+_PAYER_PARTY = re.compile(
+    r"^\s*(?:Received\s+from|Paid\s+by|From|Sender(?:\s+name)?|Remitter(?:\s+name)?|"
+    r"Debited\s+from|Payer(?:\s+name)?)\b\s*:?\s*(.*)$",
+    re.IGNORECASE,
+)
+_MASKED_ACCOUNT = re.compile(
+    r"(?:[Xx*•]{2,}[\s-]*(\d{4})\b)|(?:\bending\s+(?:in|with)\s*(\d{4})\b)|"
+    r"(?:\bA/?c(?:count)?\s*(?:No\.?|Number)?\s*[:.-]?\s*\d{0,14}?(\d{4})\b)",
+    re.IGNORECASE,
+)
+_IFSC = re.compile(r"\b([A-Z]{4}0[A-Z0-9]{6})\b")
+_NAME = re.compile(r"^[A-Za-z][A-Za-z .'-]{1,118}[A-Za-z.]$")
+_FAILED_WORDS = re.compile(
+    r"\b(?:unsuccessful|failed|failure|declined|rejected|reversed)\b", re.IGNORECASE
+)
+_PENDING_WORDS = re.compile(r"\b(?:pending|processing|in\s+progress|awaiting)\b", re.IGNORECASE)
+_SUCCESS_WORDS = re.compile(r"\b(?:successful(?:ly)?|success|completed)\b", re.IGNORECASE)
+_MONTH_NUMBERS: Final = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}  # fmt: skip
+_DATE_FORMS: Final = (
+    # 12 Mar 2026 / 12 March, 2026
+    re.compile(rf"\b(?P<d>\d{{1,2}})\s+(?P<mon>{_MONTHS})\s*,?\s+(?P<y>\d{{4}})\b", re.I),
+    # Mar 12, 2026
+    re.compile(rf"\b(?P<mon>{_MONTHS})\s+(?P<d>\d{{1,2}})\s*,?\s+(?P<y>\d{{4}})\b", re.I),
+    # 2026-03-12
+    re.compile(r"\b(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})\b"),
+    # 12/03/2026, 12-03-26 (day first, as Indian apps show it)
+    re.compile(r"\b(?P<d>\d{1,2})[/-](?P<m>\d{1,2})[/-](?P<y>\d{4}|\d{2})\b"),
+)
+_TIME = re.compile(r"\b(?P<h>\d{1,2}):(?P<min>\d{2})(?::(?P<s>\d{2}))?\s*(?P<ap>[AaPp][Mm])?\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +184,25 @@ class OcrExtraction:
     payee_confidence: int | None = None
     mean_confidence: int | None = None
     fields: list[str] = field(default_factory=list)
+    txn_date: date | None = None
+    txn_time: time | None = None
+    datetime_confidence: int | None = None
+    payer: PartyReading | None = None
+    payee_party: PartyReading | None = None
+    transaction_status: str | None = None  # SUCCESS, FAILED, PENDING
+    transaction_status_confidence: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PartyReading:
+    """One side of the transfer as the screenshot shows it (any part may be missing)."""
+
+    name: str | None = None
+    name_confidence: int | None = None
+    vpa: str | None = None
+    account_last4: str | None = None
+    ifsc: str | None = None
+    identifier_confidence: int | None = None
 
 
 def parse_tsv(tsv: str) -> list[OcrWord]:
@@ -256,6 +333,143 @@ def _payee(lines: list[OcrLine]) -> tuple[str | None, int | None]:
     return None, None
 
 
+def _clean_name(raw: str) -> str | None:
+    text = _VPA.sub(" ", raw)
+    text = _MASKED_ACCOUNT.sub(" ", text)
+    text = re.sub(r"\b[A-Za-z]{4}0[A-Za-z0-9]{6}\b", " ", text)  # an IFSC
+    text = re.sub(r"\b(?:IFSC|UPI|ID|A/?c|Account|No\.?|Number)\b", " ", text, flags=re.I)
+    text = re.sub(r"[()\[\]{}:|,]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" .-")
+    if not text or not _NAME.fullmatch(text) or sum(ch.isalpha() for ch in text) < 2:
+        return None
+    return text[:120]
+
+
+def _party(lines: list[OcrLine], label: re.Pattern[str]) -> PartyReading | None:
+    """The party a label names: the rest of its line, plus the next line when that line carries
+    no label of its own. Two labelled lines that disagree give no value for that field."""
+    names: dict[str, int] = {}
+    spelled: dict[str, str] = {}  # the name as shown, by its case-folded form
+    vpas: dict[str, int] = {}
+    accounts: dict[str, int] = {}
+    ifscs: dict[str, int] = {}
+    for index, line in enumerate(lines):
+        match = label.match(line.text)
+        if match is None:
+            continue
+        context = [(match.group(1), line)]
+        if index + 1 < len(lines):
+            following = lines[index + 1]
+            if not (_PAYEE_PARTY.match(following.text) or _PAYER_PARTY.match(following.text)):
+                context.append((following.text, following))
+        for fragment, source in context:
+            name = _clean_name(fragment)
+            if name is not None and name.upper() not in names:
+                names[name.upper()] = source.conf_of(name)
+                spelled[name.upper()] = name
+            for vpa in _VPA.findall(fragment):
+                vpas.setdefault(vpa.lower(), source.conf_of(vpa))
+            for groups in _MASKED_ACCOUNT.findall(fragment):
+                digits = next((g for g in groups if g), None)
+                if digits:
+                    accounts.setdefault(digits, source.conf_of(digits))
+            for code in _IFSC.findall(fragment.upper()):
+                ifscs.setdefault(code, source.conf_of(code))
+
+    def one(values: dict[str, int]) -> tuple[str | None, int | None]:
+        if len(values) != 1:
+            return None, None  # absent, or contradictory
+        return next(iter(values.items()))
+
+    name, name_conf = one(names)
+    name = None if name is None else spelled[name]
+    vpa, vpa_conf = one(vpas)
+    account, account_conf = one(accounts)
+    ifsc, ifsc_conf = one(ifscs)
+    identifier = [c for c in (vpa_conf, account_conf, ifsc_conf) if c is not None]
+    if name is None and vpa is None and account is None and ifsc is None:
+        return None
+    return PartyReading(
+        name=name,
+        name_confidence=name_conf,
+        vpa=vpa,
+        account_last4=account,
+        ifsc=ifsc,
+        identifier_confidence=min(identifier) if identifier else None,
+    )
+
+
+def _date_of(match: re.Match[str]) -> date | None:
+    parts = match.groupdict()
+    try:
+        year = int(parts["y"])
+        if year < 100:
+            year += 2000
+        month = _MONTH_NUMBERS[parts["mon"][:3].lower()] if parts.get("mon") else int(parts["m"])
+        return date(year, month, int(parts["d"]))
+    except (KeyError, ValueError):
+        return None  # malformed: no value
+
+
+def _time_of(match: re.Match[str]) -> time | None:
+    hour, minute = int(match.group("h")), int(match.group("min"))
+    second = int(match.group("s") or 0)
+    meridiem = (match.group("ap") or "").lower()
+    if meridiem:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if meridiem == "pm" else 0)
+    try:
+        return time(hour, minute, second)
+    except ValueError:
+        return None
+
+
+def _datetime(lines: list[OcrLine]) -> tuple[date | None, time | None, int | None]:
+    """The transaction date (and its time, from the same line or the only time shown). Two
+    different dates, or a malformed one, give no date."""
+    dates: dict[date, tuple[OcrLine, re.Match[str]]] = {}
+    for line in lines:
+        for form in _DATE_FORMS:
+            for match in form.finditer(line.text):
+                parsed = _date_of(match)
+                if parsed is None:
+                    return None, None, None
+                dates.setdefault(parsed, (line, match))
+    if len(dates) != 1:
+        return None, None, None
+    found, (line, match) = next(iter(dates.items()))
+    times = [t for t in (_time_of(m) for m in _TIME.finditer(line.text)) if t is not None]
+    if not times:
+        times = [
+            t
+            for t in (_time_of(m) for other in lines for m in _TIME.finditer(other.text))
+            if t is not None
+        ]
+    found_time = times[0] if len(set(times)) == 1 else None
+    return found, found_time, line.conf_of(match.group(0))
+
+
+def _status(lines: list[OcrLine]) -> tuple[str | None, int | None]:
+    hits: dict[str, int] = {}
+    for line in lines:
+        if _PAYER_PARTY.match(line.text):
+            continue  # "Received from …" names a party, not a status
+        for code, pattern in (
+            ("FAILED", _FAILED_WORDS),
+            ("PENDING", _PENDING_WORDS),
+            ("SUCCESS", _SUCCESS_WORDS),
+        ):
+            match = pattern.search(line.text)
+            if match is not None and not (
+                code == "SUCCESS" and _FAILED_WORDS.search(line.text) is not None
+            ):
+                hits.setdefault(code, line.conf_of(match.group(0)))
+    if len(hits) != 1:
+        return None, None  # absent, or contradictory (for example "successful" and "failed")
+    return next(iter(hits.items()))
+
+
 def extract(words: list[OcrWord]) -> OcrExtraction:
     """Payment fields from OCR words. Pure and deterministic."""
     if len(words) < _MIN_WORDS:
@@ -269,6 +483,10 @@ def extract(words: list[OcrWord]) -> OcrExtraction:
     provider = next((name for name, pattern in _PROVIDERS if pattern.search(text)), None)
     datetime_match = _DATETIME.search(text)
     payee, payee_conf = _payee(lines)
+    txn_date, txn_time, datetime_conf = _datetime(lines)
+    payer_party = _party(lines, _PAYER_PARTY)
+    payee_party = _party(lines, _PAYEE_PARTY)
+    txn_status, status_conf = _status(lines)
     fields = [
         name
         for name, value in (
@@ -278,6 +496,11 @@ def extract(words: list[OcrWord]) -> OcrExtraction:
             ("PROVIDER", provider),
             ("DATETIME", datetime_match),
             ("PAYEE", payee),
+            ("TXN_DATE", txn_date),
+            ("TXN_TIME", txn_time),
+            ("PAYER_PARTY", payer_party),
+            ("PAYEE_PARTY", payee_party),
+            ("TXN_STATUS", txn_status),
         )
         if value is not None
     ]
@@ -301,6 +524,13 @@ def extract(words: list[OcrWord]) -> OcrExtraction:
         payee_confidence=payee_conf,
         mean_confidence=mean,
         fields=fields,
+        txn_date=txn_date,
+        txn_time=txn_time,
+        datetime_confidence=datetime_conf,
+        payer=payer_party,
+        payee_party=payee_party,
+        transaction_status=txn_status,
+        transaction_status_confidence=status_conf,
     )
 
 

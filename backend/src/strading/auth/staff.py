@@ -1,11 +1,13 @@
-"""Staff principals for service-layer use cases (D-031; D-049 item 5).
+"""Staff principals for service-layer use cases (D-031; D-049 item 5; owner D-080 item 1).
 
 Staff are separate identities, never consumer accounts (§36). The admin identity, its
 sessions and MFA arrive with the admin API in P10, which will build a ``StaffPrincipal`` for
-each authenticated staff request. Until then, P5 staff use cases (product moderation, listing
-freeze) exist at the service layer only, with **no endpoint**, and authorize the principal
-they are given against the staff role model (D-031) and the proposed permission matrix in
-SECURITY_MODEL §4 (finalized in P10).
+each authenticated staff request. Until then, staff use cases exist at the service layer only,
+with **no endpoint**, and authorize the principal they are given.
+
+**Two staff roles (owner, D-080 item 1).** ``SUPER_ADMIN`` is the only active role and controls
+every staff use case. ``ADMIN`` exists for later delegation only: it is a valid identity but
+authorizes nothing until the owner assigns ADMIN permissions after production readiness.
 """
 
 from __future__ import annotations
@@ -16,11 +18,12 @@ from typing import Final, Literal
 from strading.audit.writer import Actor
 from strading.core.errors import AppError, ErrorCode
 
-StaffRole = Literal["SUPPORT_AGENT", "MODERATOR", "FINANCE", "ADMIN", "SUPER_ADMIN"]
-STAFF_ROLES: Final = frozenset({"SUPPORT_AGENT", "MODERATOR", "FINANCE", "ADMIN", "SUPER_ADMIN"})
+StaffRole = Literal["ADMIN", "SUPER_ADMIN"]
+STAFF_ROLES: Final = frozenset({"ADMIN", "SUPER_ADMIN"})
 
-# SECURITY_MODEL §4, rows "Product/listing moderation" and "Hide/freeze listing".
-MODERATION_ROLES: Final[frozenset[StaffRole]] = frozenset({"MODERATOR", "ADMIN", "SUPER_ADMIN"})
+# D-080 item 1: every staff use case is SUPER_ADMIN-controlled; no ADMIN permission is active.
+SUPER_ADMIN_ONLY: Final[frozenset[StaffRole]] = frozenset({"SUPER_ADMIN"})
+MODERATION_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY
 
 
 @dataclass(frozen=True, slots=True)

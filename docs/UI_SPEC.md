@@ -99,7 +99,11 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
  → Order status screen (always re-fetched): AWAITING_SELLER_EVIDENCE → VERIFYING ("Verifying payment...")
      → details did not match (still VERIFYING, next_action REQUEST_HELP): "The payment details did not
        match automatically. If you need help, ask for a review." + [Ask for help] (D-068)
-     → UNDER_REVIEW ("Payment verification pending.", only after a help request) → VERIFIED/COMPLETED → "Open in Owned Things"
+     → UNDER_REVIEW ("Payment verification pending.", after a help request, or automatically
+       when only the paid amount differs from the order amount, D-078) → VERIFIED/COMPLETED → "Open in Owned Things"
+      → underpaid (UNDER_REVIEW, next_action PAY_REMAINING_AMOUNT, D-080 item 7): "Payment failed: the
+        amount paid is less than the order price…" + the remaining amount + the same payment details +
+        [Add evidence of the remaining payment]; the purchase completes only after the full amount is verified
      → REJECTED ("Payment could not be verified." + Contact support)
      → EXPIRED / CANCELLED / FROZEN (with explanation)
 ```
@@ -142,7 +146,7 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 - **Cards:** Total Direct Referrals · Level A Transactions · Commission Earned (**Daily** + **Total**).
 - **LEVEL A list:** username, eligible transactions, commission (PDF §29, D-069). Never a phone number.
 - **LEVEL B list:** users referred by Level A, display only: masked usernames and counts, with the label "Commission: ₹0 from Level B". Never phone numbers or amounts (D-069).
-- **Referral dashboard:** total referrals, active direct referrals, eligible transaction volume, commission earned, pending commission, reversed commission.
+- **Referral dashboard:** total referrals, active direct referrals, eligible transaction volume, commission earned, reversed commission. A commission is credited when the purchase completes (D-080 item 5), so nothing waits as pending.
 - Commission wording: "Referral commission (platform credit)". Never "cash".
 
 ## 9. MY (§21A, §30, §31, §32)
@@ -153,6 +157,7 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 - **Report product (§11, §33, P8):** every public product has *Report*: a category and a written reason; the confirmation says the report was sent for review and does not mean the product is illegal.
 - **Order with an outstanding penalty (P8, D-076):** the buyer's order screen shows the order amount payable to the seller and, separately, the outstanding account penalty and the total obligation, with the note that the penalty is never paid to the seller and is settled with STrading support.
 - **Session replaced (P8):** signing in on another device ends the previous session; the old device shows "You signed in on another device" and returns to sign-in.
+- **Referral milestone boxes (D-080 item 8):** three independent boxes: 50 completed direct referrals → ₹3,500, 80 → ₹6,000, 150 → ₹10,000, each with progress ("32 / 50 referrals with a completed purchase") and a Claim button once reached (claimed once; then "Claimed"). Label: "Listing capacity credit: not cash, not withdrawable, not usable at checkout." Never shown as a balance or as part of Total Reward.
 - **Sections:** **Owned Things** · Balance History · Purchases · Sales · Reward History · Commission History · Security (sessions list/revoke, step-up) · Privacy · Account Settings · Log Out · Terms · Privacy Policy. **Customer Care** is an icon at the bottom.
 - **Owned Things (§30):**
   - A library grid showing type icon, title, licence status (Active / Revoked / Transferred) and the last sync time.
@@ -164,7 +169,8 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
   - Filter chips ALL · BUY · REWARD · SELL · COMMISSION.
   - Each row: transaction ID, date, description, amount, status. Examples: "Purchased Premium Course ₹5,000"; "Purchase Reward +₹…"; "Sold Premium Course ₹5,800"; "Level-1 referral commission +₹29".
   - **No combined balance.**
-- **Customer Care (§32):** ticket list; new ticket (category: Payment, Purchase, Sale, Reward, Commission, Licence, Copyright, Fraud, Account, Other); chat thread; admin replies arrive in the inbox and reopen the same thread (§80); "edited" markers (D-010).
+- **Customer Care (§32):** ticket list; new ticket (category: Payment, Purchase, Sale, Reward, Commission, Licence, Copyright, Fraud, Account, Other); chat thread; admin replies arrive in the inbox and reopen the same thread (§80); "edited" markers (D-010). **P9 (D-078):** up to 5 attachments per message (JPG/PNG/WebP/SVG ≤ 8 MiB, PDF ≤ 15 MiB, MP4/MKV ≤ 50 MiB, MP3 ≤ 100 MiB) shown with their processing status only (never re-downloadable); staff replies are signed "Customer Care"; the user cannot choose priority or status. A buyer asks for a refund here, with proof; the **Refunds** view (from the order or the ticket) then shows the case status to the buyer, and to the seller the refund instruction, the amount on hold and an upload for the refund evidence. Works while the account is restricted.
+- **Reviews (§74, P9):** on a completed, unrefunded purchase the buyer can rate 1–5 with optional text, once; a posted review cannot be edited. Product detail shows visible reviews with masked names and the average.
 
 ## 10. Admin web (summary; §35–§39)
 - **Responsive**, PC and phone.
@@ -179,7 +185,8 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
   - Reports/Copyright, Fraud cases, Behaviour & intervention cases, Referral-accountability cases
   - Support, Reviews, Notifications
   - Remote config, Feature flags, Audit logs, System health
-- **Every destructive or financial action** has a confirm dialog with a mandatory reason, step-up, and a second-approver flow above the threshold.
+- **Every destructive or financial action** has a confirm dialog with a mandatory reason and step-up. There is no second-approver flow (D-080 item 2).
+- **Staff roles (D-080 item 1):** the Super Admin panel controls everything; ADMIN accounts see nothing until the owner delegates permissions.
 
 ## 11. Notifications (§80, D-026)
 | Event | Inbox section | Push |
@@ -200,3 +207,5 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 | Seller +₹5 reward | All | — |
 
 Push text never contains amounts, UTRs or bank details. Example: "Update on order ORD-7K2Q".
+
+**P9 (owner D-078, built):** the Message Box also shows every reward message (purchase reward, sale reward, confirmed commission, promotional bonus, reward adjustments) and every behaviour-point increase or decrease; **targeted admin alerts** (read-only cards from a fixed template, e.g. a refund instruction with the amount and order, marked "edited" when staff revise them; never pushed); and **broadcast announcements** (new version, maintenance, announcements; read-only; never pushed). Nothing in the Message Box is editable by the user except marking it read. Texts come from the server's template catalogue; the app never composes them.

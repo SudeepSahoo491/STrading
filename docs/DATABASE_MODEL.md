@@ -266,9 +266,9 @@ id, user_id, sale_order_id, listing_id, lot_id, reservation_id, consumed_amount_
 
 ### `ledger.resale_capacity_adjustments` (PDF)
 id, user_id, lot_id (nullable), case_id, amount_paise (±), reason, admin_id, approval_id, old_derived_paise, new_derived_paise, adjustment_kind (`DELTA`, `SET_TO_TARGET`; D-039, which superseded D-009 with the same two kinds), actor_type (`ADMIN`, or `SYSTEM` for automatic deductions; `admin_id` only for ADMIN), source_type + source_ref, created_at. Unique on (source_type, source_ref): a SYSTEM entry happens once per source. Append-only.
-- SYSTEM sources: `SELLER_OVERPAYMENT` (a deduction, D-054; no automatic caller since D-066, kept for a staff-initiated correction); **capacity credits** `SELLER_SALE_REWARD` (the seller's ₹5 of a `COMPLETED` order; source_ref = the order; P6) and `REFERRAL_COMMISSION` (a `CONFIRMED` commission; P7), each positive, without a lot; and their reversals `SELLER_SALE_REWARD_REVERSAL` / `REFERRAL_COMMISSION_REVERSAL`, negative (D-065). Migration 0008 extends the source `CHECK`, adds a sign `CHECK`, and a trigger (`ledger.guard_capacity_credit`) that lets a reversal exist only after its credit, for the same user, negating it exactly.
+- SYSTEM sources: `SELLER_OVERPAYMENT` (a deduction, D-054; no automatic caller since D-066, kept for a staff-initiated correction); **capacity credits** `SELLER_SALE_REWARD` (the seller's ₹5 of a `COMPLETED` order; source_ref = the order; P6) `REFERRAL_COMMISSION` (a `CONFIRMED` commission; P7) and `REFERRAL_MILESTONE` (a claimed referral milestone box; migration 0012, D-080 item 8), each positive, without a lot; and their reversals `SELLER_SALE_REWARD_REVERSAL` / `REFERRAL_COMMISSION_REVERSAL`, negative (D-065). Migration 0008 extends the source `CHECK`, adds a sign `CHECK`, and a trigger (`ledger.guard_capacity_credit`) that lets a reversal exist only after its credit, for the same user, negating it exactly.
 
-**Resale-listing capacity (owner, D-065 item 1).** Capacity = the purchase value + its purchase reward (the lot) + confirmed referral commission + the ₹5 successful-sale reward (capacity credits); e.g. ₹2,000 + ₹129 + ₹20 + ₹5 = ₹2,154. It is an internal listing limit, never cash, a payment balance or a settlement balance, and no checkout reads it.
+**Resale-listing capacity (owner, D-065 item 1).** Capacity = the purchase value + its purchase reward (the lot) + confirmed referral commission + the ₹5 successful-sale reward (capacity credits), plus the first-1000 bonus (D-070) and claimed referral milestone boxes (D-080 item 8); e.g. ₹2,000 + ₹129 + ₹20 + ₹5 = ₹2,154. It is an internal listing limit, never cash, a payment balance or a settlement balance, and no checkout reads it.
 
 **Derived available capacity** (the total may be negative after a deduction and is never clamped in the ledger; only the listing ceiling is floored at zero, D-054; the pool credit = adjustments without a lot − consumptions without a lot):
 - ITEM_BOUND: per licence = the lot for that licence, minus reservations and consumptions, plus adjustments.
@@ -344,7 +344,7 @@ id, order_id **UNIQUE**, destination_id, seller_user_id, route, beneficiary_name
 id, upload_id (unique), purpose (`PAYMENT_EVIDENCE`, `ADDITIONAL_EVIDENCE`, `PAYMENT_QR`), order_id, uploader_user_id, bucket, object_key, mime_type_detected, size_bytes, sha256, phash, status (`CLEAN`, `REJECTED`, `FAILED`), scan_status, rejection_reason, scan_detail, created_at. Written by the media-processor role only. `CLEAN` requires a clean scan and a SHA-256. Indexes on sha256, phash and order_id.
 
 ### `core.evidence_ocr_results` (proposed, D-060)
-id, evidence_file_id (unique), engine, engine_version, status (`READ`, `PARTIAL`, `UNREADABLE`, `FAILED`), utr_value + utr_confidence, amount_paise + amount_confidence, route_value + route_confidence, provider, txn_datetime_text (stored, never compared, D-058), payee_text + payee_confidence, mean_confidence, fields_detected, created_at. Staff-only.
+id, evidence_file_id (unique), engine, engine_version, status (`READ`, `PARTIAL`, `UNREADABLE`, `FAILED`), utr_value + utr_confidence, amount_paise + amount_confidence, route_value + route_confidence, provider, txn_datetime_text, payee_text + payee_confidence, mean_confidence, fields_detected, created_at; from migration 0012 (owner D-080 item 4): txn_date, txn_time and datetime_confidence; payer_name + confidence, payer_vpa, payer_account_last4, payer_identifier_confidence; payee_name + confidence, payee_vpa, payee_account_last4, payee_ifsc, payee_identifier_confidence; transaction_status (`SUCCESS`, `FAILED`, `PENDING`) + confidence. Staff-only. The matcher compares the confidently read values with the other screenshot and the frozen instruction (D-081).
 
 ### `core.evidence_integrity_results` (proposed, D-060)
 id, evidence_file_id (unique), analysis_version, status (`CLEAN`, `SUSPICIOUS`, `INCONCLUSIVE`, `FAILED`), risk_score (0–100), signals JSONB, created_at. Staff-only; a signal, never proof.
@@ -370,8 +370,8 @@ id, order_id, adapter (`EVIDENCE_MATCH`, `MANUAL_REVIEW`), result (`MATCHED`, `M
 id, order_id, event_type, actor, detail, created_at. Append-only.
 
 ### `core.payment_review_cases` (PDF)
-id, public_id (`CASE-…`, 20 characters), order_id, status (`OPEN`, `AWAITING_EVIDENCE`, `RESOLVED_VERIFIED`, `RESOLVED_REJECTED`, `CLOSED_CANCELLED`), priority, reasons, requested_party, request_note, assigned_staff_id, opened_at, closed_at, decision_reason. At most one open case per order (partial unique index).
-- **Escalation (owner, D-064 item 4):** a new case appears in the SUPER_ADMIN queue; `assigned_staff_id` records an assignment to FINANCE or an authorized ADMIN, who may then decide; SUPER_ADMIN always may. The assignment events and the check are built in P10 (D-064 item 9b).
+id, public_id (`CASE-…`, 20 characters), order_id, status (`OPEN`, `AWAITING_EVIDENCE`, `RESOLVED_VERIFIED`, `RESOLVED_REJECTED`, `CLOSED_CANCELLED`), priority, reasons, requested_party, request_note, assigned_staff_id, opened_at, closed_at, decision_reason, detected_paid_amount_paise and payment_shortfall_paise (migration 0012, D-080 items 6 and 7: the amount the agreeing evidence shows; for an underpayment what the buyer still has to pay, readable by the consumer API). At most one open case per order (partial unique index).
+- **Who decides (owner, D-080 item 1, superseding D-064 item 4):** SUPER_ADMIN alone; ADMIN gets no permission until the owner delegates it. An amount-only mismatch opens the case automatically with the settlement frozen: `OPEN` for an overpayment, `AWAITING_EVIDENCE` from the buyer with the shortfall for an underpayment (D-081).
 
 ### `core.review_case_evidence` (proposed, §15)
 id, case_id, order_id, submitted_by_user_id, upload_id (unique), utr_reference, note, created_at. Additional evidence a staff request asked for.
@@ -397,8 +397,8 @@ Not built. id, provider, event_id UNIQUE, signature_valid, received_at, payload_
 | `listing.step_up` | ₹5,000 (500,000 paise) | seeded and enforced (D-065) |
 | `uploads.rules` (whole policy) | the strict V1 allowlist (D-067): JPG/JPEG, PNG, WebP, SVG, PDF, MP4, MKV, MP3; no archives; SOFTWARE, 3D_ASSET and OTHER allow nothing | seeded; the validator refuses anything wider |
 | `usernames.reserved` | prefix terms and token terms (D-067 item 3) | seeded and enforced at sign-up |
-| adjustment second approval | ₹10,000 (1,000,000 paise), a different approver | P10 |
-| commission confirmation delay | 7 days after `COMPLETED` | P7 |
+| adjustment second approval | none: removed by the owner (D-080 item 2) | no policy, no table |
+| commission confirmation delay | none: credited when the purchase completes (D-080 item 5) | `referrals.commission` version 2 (migration 0012) |
 | admin session idle timeout | 15 minutes | P10 |
 
 ---
@@ -472,15 +472,20 @@ With no device binding (D-071) the server keeps no per-device cache state; `sync
 id, public_id (`COM-`), referral_id, referrer_user_id, referred_user_id, source_order_id **UNIQUE**, gross_transaction_value_paise, commission_rate_bps, commission_amount_paise, commission_policy_version, confirm_after, created_at. **Immutable** (append-only for every role).
 - One commission per completed order, created only in the §56 finalization transaction, for the buyer's one referrer, never Level B.
 - **Eligible value (§20; D-065):** the completed order amount, the whole external payment: there is no reward-credit payment and no fee.
-- A guard requires `commission_amount_paise = floor(gross × rate / 10000)` (D-053), a `COMPLETED` order bought by the referred user, the recorded referral, and `confirm_after` in the future.
-- **Confirmation (owner, D-064 item 6):** `confirm_after` = completion + 7 days, from the versioned `referrals.commission` policy.
+- A guard requires `commission_amount_paise = floor(gross × rate / 10000)` (D-053), a `COMPLETED` order bought by the referred user, and the recorded referral.
+- **Credited at once (owner, D-080 item 5; supersedes the 7-day delay of D-064 item 6):** created with `PENDING` and `CONFIRMED` events and the capacity credit in the finalization transaction; `confirm_after` = the creation time (migration 0012 removed the delay checks).
 
 ### `ledger.referral_commission_events` (built in P7)
 id, commission_id, to_status (`PENDING`, `CONFIRMED`, `CANCELLED`, `REVERSED`), reason, actor, created_at. Append-only.
 - `UNIQUE(commission_id, to_status)`; `CONFIRMED` and `CANCELLED` are mutually exclusive (a partial unique index).
-- A guard enforces the order: `PENDING` first; `CONFIRMED` only after `confirm_after`; `REVERSED` only after `CONFIRMED`.
+- A guard enforces the order: `PENDING` first; `CONFIRMED` (or `CANCELLED`) only after `PENDING`; `REVERSED` only after `CONFIRMED`.
 - `ledger.referral_commission_statuses` (view) derives the current status.
 - A confirmed commission is the referrer's `REFERRAL_COMMISSION` capacity credit; a reversal adds `REFERRAL_COMMISSION_REVERSAL` (§21: "never mutate old commission records").
+
+### `core.referral_milestones` and `ledger.referral_milestone_claims` (owner D-080 item 8; migration 0012)
+- `core.referral_milestones`: code (PK), required_referrals, amount_paise. Seeded and never changed: `A` 50 → ₹3,500, `B` 80 → ₹6,000, `C` 150 → ₹10,000.
+- `ledger.referral_milestone_claims`: id, public_id (`RMC-…`), user_id, milestone_code, completed_referrals (the count when claimed), amount_paise, actor, created_at. Append-only; `UNIQUE(user_id, milestone_code)`; a guard requires the threshold and exactly the box's amount.
+- Written only by the `SECURITY DEFINER` function `ledger.claim_referral_milestone(user, code, actor)`, which counts the caller's direct referrals with a `COMPLETED` purchase (each referred user once), refuses a non-`ACTIVE` account and a second claim, and writes the claim and its `REFERRAL_MILESTONE` capacity credit (the capacity-source guard requires the claim). The consumer role has EXECUTE only.
 
 ---
 
@@ -514,30 +519,48 @@ Cases: id, public_id (`CASE-…`), referrer_user_id, rule_code (`TEN_DISTINCT_RE
 
 ## 12. Refunds, adjustments, disputes
 
-### `ledger.refunds` (PDF §64)
-id, public_id, order_id, amount_paise, method (`EXTERNAL_MANUAL`, `CAPACITY_CREDIT`, per Q-014), evidence_file_id, status, case_id, approved_by, approval_id, created_at.
+**Built in P9** (migration `0011_support_refunds_notices`; owner D-078, specifics D-079). Q-014 is resolved: a refund is money the seller returns outside the app; STrading moves none. The planned single `ledger.refunds` table became the refund case, hold, evidence and obligation tables below.
 
-### `ledger.adjustments` (PDF §37)
-adjustment_id (id, `ADJ-…`), user_id, type (`RESALE_CAPACITY_ADJUSTMENT`, `REWARD_ADJUSTMENT`, `COMMISSION_ADJUSTMENT`, `SETTLEMENT_ADJUSTMENT`, `PENALTY`, `BEHAVIOUR_ADJUSTMENT`), amount (units per type), kind (`DELTA`, `SET_TO_TARGET`), case_or_ticket_id, reason, old_derived_state JSONB, new_derived_state JSONB, admin_actor_id, approval_id (for high-value), created_at. Append-only. **"Delete" hides an adjustment from normal admin-panel views only (D-039):** recorded as an append-only `ledger.adjustment_visibility_events` row (id, adjustment_id, action `HIDE`/`UNHIDE`, actor (SUPER_ADMIN), reason, created_at) plus an audit entry. The current visibility is the latest event. The adjustment and its balance effect always remain. Only SUPER_ADMIN can see hidden entries and unhide them.
+### `core.refund_cases` (PDF §38, §64; built in P9)
+id, public_id (`RFD-…`), kind (`REFUND`, `PRICING_DISPUTE`), order_id, buyer_user_id, seller_user_id, ticket_id (the buyer's own support ticket), status (`INVESTIGATING`, `AWAITING_SELLER_REFUND`, `REFUND_VERIFIED`, `SELLER_DEFAULTED`, `RESOLVED`, `REJECTED`), cap_paise (the highest of the order amount, the amount received and the buyer's accepted evidence amount), refund_amount_paise (fixed once instructed; 1..cap), opened_by, opened_reason, decision_reason, decided_by, decided_at, created_at, updated_at. One open case per order. A guard allows only the flow's transitions and keeps the order, parties and cap fixed; never deleted. **`core.refund_case_events`** (append-only): event_code (`OPENED`, `HOLD_PLACED`, `HOLD_RELEASED`, `HOLD_APPLIED`, `INSTRUCTED`, `EVIDENCE_SUBMITTED`, `EVIDENCE_ACCEPTED`, `EVIDENCE_REJECTED`, `SELLER_DEFAULTED`, `APPROVAL_REQUESTED`, `REVERSAL_APPLIED`, `RESOLVED`, `REJECTED`), from/to status, actor, detail.
 
-### `core.approval_requests` (proposed; §37 second-admin approval)
-id, action_type, payload_hash, requested_by, approved_by (≠ requested_by), status, created_at, decided_at.
+### `ledger.seller_holds` (built in P9)
+id, public_id (`HLD-…`), refund_case_id, order_id, seller_user_id, settlement_id, amount_paise (within the case's cap), status (`ACTIVE`, `RELEASED`, `APPLIED`), placed_by, reason, ended_by, end_reason, ended_at, created_at. One active hold per case; ended once; never deleted. It marks the seller-side amount of one order as disputed; the seller's other capacity stays usable.
 
-### `core.pricing_disputes` (PDF §38)
-id, public_id (`CASE-…`), order_id, opened_by, status, findings, resolution, closed_at.
+### `core.refund_evidence` (built in P9)
+id, public_id (`RFE-…`), refund_case_id, order_id, submitted_by_user_id (the instructed seller), upload_id UNIQUE (`REFUND_EVIDENCE`, the approved evidence limits), utr_reference, note, created_at. Append-only; accepted only while the case awaits the seller's refund.
+
+### `ledger.refund_obligation_entries` (built in P9, owner D-078 item 1)
+id, public_id (`OBL-…`), user_id (the seller), entry_type (`REFUND_OBLIGATION` negative, once per case and equal to the instructed amount; `SETTLEMENT`, `REVERSAL` positive), amount_paise, refund_case_id, reverses_entry_id UNIQUE, approval_id, actor (`ADMIN`), reason, created_at. Append-only. The `ledger.refund_obligation_balances` view may be negative; a settlement or reversal never makes it a credit. Separate from rewards, commission, capacity and the P8 penalty ledger, and not part of the purchase-time `outstanding_penalty` snapshot (Q-057).
+
+### `ledger.adjustments` (PDF §37; built in P9)
+id, public_id (`ADJ-…`), user_id, adjustment_type (`RESALE_CAPACITY_ADJUSTMENT`, `REWARD_ADJUSTMENT`, `COMMISSION_ADJUSTMENT`, `SETTLEMENT_ADJUSTMENT`, `LICENCE_REVOCATION`, `REFUND_OBLIGATION`), amount_paise (signed; NULL only for a licence revocation), kind (`DELTA`, `SET_TO_TARGET`), refund_case_id, case_ref (the case or ticket public ID), order_id, target_table and target_ref (the entry it made in its own ledger), old_derived JSONB, new_derived JSONB, reason, staff_id, created_at. Append-only. One per type, party and refund case (a replay adds nothing). **"Delete" hides an adjustment from normal admin-panel views only (D-039):** recorded as an append-only `ledger.adjustment_visibility_events` row (id, adjustment_id, action `HIDE`/`UNHIDE`, actor (SUPER_ADMIN), reason, created_at) plus an audit entry. The current visibility is the latest event. The adjustment and its balance effect always remain. Only SUPER_ADMIN can see hidden entries and unhide them.
+
+### The secret SUPER_ADMIN capacity override (owner D-080 item 3; migration 0012)
+- `ledger.capacity_overrides`: id, public_id (`OVR-…`), request_key UNIQUE (idempotency), user_id, kind (`DELTA`, `SET_TO_TARGET`), amount_paise (the signed change, never 0), previous_total_paise, new_total_paise (= previous + amount), staff_id, reason, created_at. Append-only; admin role only. Not a ledger adjustment: it appears in no history, report or user view; the capacity calculation adds only `ledger.capacity_override_total(user)`.
+- `audit.capacity_override_audit`: id, chain_position UNIQUE, override_id UNIQUE, override_public_id, actor_staff_id, target_user_id, target_user_public_id, previous_total_paise, new_total_paise, amount_paise, kind, reason, created_at, prev_hash, row_hash. Its own SHA-256 chain (`audit.compute_override_hash`), assigned by a trigger that also requires the row to repeat its override exactly. Append-only for every role, no delete path; admin role only (the SUPER_ADMIN security area), never the reporting role. A deferred constraint trigger refuses an override without its record.
+
+### Second-admin approval (§37) — not built
+The owner removed the ₹10,000 second-approval threshold before the P9 commit (D-080 item 2): there is no approval table or policy, and SUPER_ADMIN performs refunds, obligations, penalties, settlements, reversals and adjustments directly.
+
+### Pricing disputes (PDF §38)
+The planned `core.pricing_disputes` table is a refund case of kind `PRICING_DISPUTE` (P9). A paid amount that differs from the order amount, with otherwise matching evidence, opens a payment review case automatically (D-078 item 3).
 
 ---
 
 ## 13. Reports, reviews, support, notifications
 
 - **`core.content_reports` (PDF §11/§33; built in P8):** id, public_id (`RPT-…`), product_id, listing_id, reporter_user_id, category (the §11 and §33 categories, merged), reason (the written evidence; files arrive in P9), status (`OPEN`, `UNDER_REVIEW`, `ACTION_REQUIRED`, `RESOLVED`, `REJECTED`), review_case_id, created_at, updated_at. One open report per reporter and product; a creator cannot report their own product.
-- **`core.reviews` (PDF §74):** id, product_id, order_id UNIQUE (one review per purchase), reviewer_user_id, rating SMALLINT CHECK 1–5, text, status (`VISIBLE`, `HIDDEN_BY_MODERATION`), created_at. Eligibility means a COMPLETED order held by the reviewer who is not the seller.
-- **`core.support_tickets` (PDF §32):** ticket_id (`TKT-…`), user_id, category (Payment, Purchase, Sale, Reward, Commission, Licence, Copyright, Fraud, Account, Other), priority, status, related_order_id, related_case_id, created_at, updated_at.
-- **`core.support_messages` (PDF):** id, ticket_id, author_type (`USER`, `ADMIN`), author_id, body, attachment_file_ids, created_at. Immutable.
-- **`core.support_message_revisions` (proposed, D-010):** id, message_id, revision_no, body, edited_by, created_at.
-- **`core.notifications` (PDF §80):** id, user_id, category (`GENERAL`, `ORDER`, `REPORT`, `SUPPORT`, `SECURITY`, `BEHAVIOUR`), event_type, title, body (no sensitive details), deep_link, read_at, created_at.
-- **`ops.notification_deliveries` (proposed):** notification_id, channel (`INBOX`, `FCM`), status, attempts, sent_at.
-- **`core.device_push_tokens` (proposed):** user_id, device_id, fcm_token_encrypted, updated_at.
+- **`core.product_reviews` (PDF §74; built in P9):** id, public_id (`REV-…`), product_id, order_id UNIQUE (one review per purchase), listing_id, reviewer_user_id, seller_user_id (CHECK reviewer ≠ seller), rating SMALLINT CHECK 1–5, body (≤ 2000), status (`VISIBLE`, `HIDDEN`), moderation_reason_code (`SPAM`, `ABUSIVE_LANGUAGE`, `PERSONAL_DATA`, `ILLEGAL_CONTENT`, `OFF_TOPIC`, `MANIPULATION`; never negativity), moderated_by, moderated_at, created_at, updated_at. `UNIQUE(product_id, reviewer_user_id)` (no repeated reviews). A guard requires the reviewer's `COMPLETED` order of the product and refuses the product's creator; the content never changes; never deleted. **`core.review_moderation_events`** (append-only): action (`HIDE`, `UNHIDE`), reason_code, reason, staff_id.
+- **`core.support_tickets` (PDF §32; built in P9):** id, public_id (`TKT-…`), user_id, category (`PAYMENT`, `PURCHASE`, `SALE`, `REWARD`, `COMMISSION`, `LICENCE`, `COPYRIGHT`, `FRAUD`, `ACCOUNT`, `OTHER`), subject, priority (`LOW`, `NORMAL`, `HIGH`, `URGENT`; server-set), status (`OPEN`, `IN_PROGRESS`, `AWAITING_USER`, `RESOLVED`, `CLOSED`), source (`USER`, `PAYMENT_HELP_REQUEST`, `CASE_HELP_REQUEST`, `STAFF`) and source_ref (one open ticket per help-request source), related_order_id, related_product_id, related_case_ref, assigned_staff_id, last_message_at, created_at, updated_at, closed_at. Owner, category and origin never change; a closed ticket never changes; never deleted.
+- **`core.support_messages` (PDF §32; built in P9):** id, public_id (`MSG-…`), ticket_id, author_type (`USER`, `STAFF`), author_user_id (the ticket's owner) or author_staff_id, body, created_at. Append-only; none on a closed ticket.
+- **`core.support_message_revisions` (D-010, approved by D-078; built in P9):** id, message_id (a staff reply only), revision_no (≥ 2, the next number), body, edited_by_staff_id, reason, created_at. Append-only; the original message stays.
+- **`core.support_attachments` (owner D-078; built in P9):** id, public_id (`ATT-…`), upload_id UNIQUE (`SUPPORT_ATTACHMENT`, the uploader's own), owner_user_id, and exactly one binding: ticket_id + message_id (the author's message) or report_id (the reporter's report); at most five per message or report. Append-only.
+- **`core.notifications` (PDF §80; built in P9):** id, public_id (`NTF-…`), user_id, category (`ORDER`, `PAYMENT`, `REWARD`, `BEHAVIOUR`, `REPORT`, `SUPPORT`, `SECURITY`, `LISTING`, `ACCOUNT`, `REFUND`, `ALERT`, `ANNOUNCEMENT`), kind (`SYSTEM`, `ALERT`, `ANNOUNCEMENT`), template_code, template_version, title, body (catalogue text, no sensitive details), target_type + target_public_id, source_type (`OUTBOX_EVENT`, `BEHAVIOUR_EVENT`, `REWARD_ENTRY`, `ADMIN_ALERT`, `BROADCAST`), source_ref, push_eligible (only `SYSTEM`), read_at, created_at. `UNIQUE(user_id, source_type, source_ref)`; only `read_at` is ever set, once; never deleted.
+- **`ops.notification_deliveries` (built in P9):** id, notification_id + channel (`PUSH`) UNIQUE, status (`PENDING`, `SENT`, `FAILED`, `DEAD`), provider, attempts, last_error_type, next_attempt_at, sent_at, created_at, updated_at. Only for a pushable notification; sent once. **`ops.projection_watermarks`**: where the notification projector starts.
+- **`core.admin_alerts` and `core.admin_alert_revisions` (owner D-078; built in P9):** the alert's user, template code and version, validated params (order, case, amount, note), rendered title and body, target, created_by_staff_id, reason; revisions numbered from 2. Append-only.
+- **`core.broadcasts` and `core.broadcast_recipients` (owner D-078; built in P9):** template code (`ANNOUNCEMENT`, `NEW_VERSION`, `MAINTENANCE`) and version, title, body, audience (`ALL`, `USERS`), recipient_count, created_by_staff_id, reason; the listed recipients. Append-only.
+- **`core.device_push_tokens` (proposed; P11/P12 with FCM):** user_id, device_id, fcm_token_encrypted, updated_at. Not built in P9.
 
 ---
 
@@ -554,7 +577,7 @@ Never exposed through consumer APIs (§41).
 ## 15. Staff, configuration, audit, ops
 
 - **`core.admin_users` (PDF):** id, public_id, username UNIQUE, email_verified (Google subject), phone_encrypted/lookup_hash, password_hash (Argon2id), status (`INVITED`, `PENDING_APPROVAL`, `ACTIVE`, `SUSPENDED`), is_super_admin BOOL, created_at. A partial `UNIQUE(is_super_admin) WHERE is_super_admin` ensures exactly one super admin (D-011).
-- **`core.admin_roles` (PDF):** admin_user_id, role (`SUPPORT_AGENT`, `MODERATOR`, `FINANCE`, `ADMIN`, `SUPER_ADMIN`), granted_by, granted_at.
+- **`core.admin_roles` (PDF):** admin_user_id, role (`ADMIN`, `SUPER_ADMIN`; owner D-080 item 1, superseding the five PDF roles), granted_by, granted_at; plus a record of the permissions the owner later delegates to ADMIN (none now).
 - **Delegated staff capabilities (owner, D-064 items 3 and 4; P10):** SUPER_ADMIN grants selected ADMIN accounts specific capabilities (the reward-rate override; payment-review decisions arrive by case assignment). Recorded append-only with grantor, grantee, capability, granted_at and revoked_at, and audited.
 - **(proposed)** `core.admin_invitations`, `core.admin_mfa_factors` (TOTP secret encrypted / passkey credential), `core.admin_sessions`, `core.system_bootstrap` (single row: bootstrapped_at).
 - **`core.admin_actions` (PDF):** id, admin_user_id, action, target refs, request_id, created_at. It is a fast operational index; the authoritative trail is `audit_logs`.

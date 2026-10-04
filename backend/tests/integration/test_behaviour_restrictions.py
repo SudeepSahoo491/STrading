@@ -25,7 +25,7 @@ from tests.integration.order_helpers import P6Env, p6_env, run_jobs, scalar, see
 from tests.integration.p8_helpers import (
     ADMIN,
     PRICE,
-    SUPPORT,
+    SUPER,
     admin_session,
     awaiting_seller,
     behaviour_events,
@@ -201,20 +201,20 @@ async def test_admin_restoration_and_a_second_restriction(db_urls: DbUrls) -> No
         user = seller.public_id
 
         # Only after the user asks for help, only staff with the role, only their own case.
-        assert await _restore_error(db_urls, ADMIN, user, case1, 5) == "CONFLICT_STATE"
+        assert await _restore_error(db_urls, SUPER, user, case1, 5) == "CONFLICT_STATE"
         await _help(env, seller)
-        assert await _restore_error(db_urls, SUPPORT, user, case1, 5) == "FORBIDDEN"
+        assert await _restore_error(db_urls, ADMIN, user, case1, 5) == "FORBIDDEN"
         consumer = AuthContext(uid, user, uid, "SES-0000000000AA", "FROZEN", None)
         assert await _restore_error(db_urls, consumer, user, case1, 5) == "FORBIDDEN"
         other = await env.member("othermember")
-        assert await _restore_error(db_urls, ADMIN, other.public_id, case1, 5) == "NOT_FOUND"
+        assert await _restore_error(db_urls, SUPER, other.public_id, case1, 5) == "NOT_FOUND"
         # The first restoration is exactly +0.5 (owner D-076).
-        assert await _restore_error(db_urls, ADMIN, user, case1, 10) == "VALIDATION_ERROR"
-        assert await _restore(db_urls, ADMIN, user, case1, 5) == 45
+        assert await _restore_error(db_urls, SUPER, user, case1, 10) == "VALIDATION_ERROR"
+        assert await _restore(db_urls, SUPER, user, case1, 5) == 45
         assert await status(db_urls, uid) == "ACTIVE"
         assert await restrictions(db_urls, uid) == [("BEHAVIOUR_FLOOR", True)]
         assert (await intervention_cases(db_urls, uid))[0][1:] == ("DECIDED", "RESTORE_POINTS")
-        assert await _restore_error(db_urls, ADMIN, user, case1, 5) == "CONFLICT_STATE"
+        assert await _restore_error(db_urls, SUPER, user, case1, 5) == "CONFLICT_STATE"
 
         # Another -2.0: the floor holds at 4.0 (never 2.5), restricted again, a new case.
         await clock_back(env, order_b, 12)
@@ -228,7 +228,7 @@ async def test_admin_restoration_and_a_second_restriction(db_urls: DbUrls) -> No
         # The admin may keep the account restricted ...
         async with admin_session(db_urls) as session:
             await behaviour_staff.keep_restricted(
-                session, ADMIN, user_public_id=user, case_public_id=case2, reason="Keep for now"
+                session, SUPER, user_public_id=user, case_public_id=case2, reason="Keep for now"
             )
         assert await status(db_urls, uid) == "FROZEN"
         # ... and a later floor event opens a new case, where the admin chooses the amount.
@@ -242,8 +242,8 @@ async def test_admin_restoration_and_a_second_restriction(db_urls: DbUrls) -> No
         ]
         await _help(env, seller)
         case3 = cases[2][0]
-        assert await _restore_error(db_urls, ADMIN, user, case3, 61) == "VALIDATION_ERROR"
-        assert await _restore(db_urls, ADMIN, user, case3, 30) == 70
+        assert await _restore_error(db_urls, SUPER, user, case3, 61) == "VALIDATION_ERROR"
+        assert await _restore(db_urls, SUPER, user, case3, 30) == 70
         assert await status(db_urls, uid) == "ACTIVE"
         # The bonus followed every status change: locked, unlocked, locked, unlocked.
         events = await execute(
