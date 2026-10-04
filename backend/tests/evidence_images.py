@@ -33,6 +33,8 @@ def payment_screenshot(
     amount: str = "2,129.00",
     route_line: str = "Paid via UPI",  # a route word, not a reference label
     payee: str = "Rahul Sharma",
+    payee_vpa: str = "rahul.sharma@okaxis",
+    paid_at: str = "12 Sept 2026, 10:42 am",
     seed: int = 1,
 ) -> Image.Image:
     """A synthetic UPI payment confirmation (portrait phone screenshot)."""
@@ -44,10 +46,10 @@ def payment_screenshot(
     draw.text((60, 50), "Payment successful", fill=(255, 255, 255), font=font)
     lines = [
         f"Paid to {payee}",
-        "rahul.sharma@okaxis",
+        payee_vpa,
         f"Rs. {amount}",
         f"UTR {utr}",
-        "12 Sept 2026, 10:42 am",
+        paid_at,
         route_line,
         "From: HDFC Bank 1234",
     ]

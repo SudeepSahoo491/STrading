@@ -14,6 +14,7 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import httpx2
@@ -25,6 +26,7 @@ from strading.media.objects import ObjectStore
 from strading.media.ocr import EvidenceOcrService, OcrExtraction
 from strading.media.tools import ToolRunner
 from strading.media.worker import process_pending
+from strading.payments.matching import IST
 from tests.evidence_images import jpeg_bytes, payment_screenshot, png_bytes
 from tests.integration.auth_helpers import Account, api_client, build_app
 from tests.integration.conftest import DbUrls, GcsEmulator
@@ -40,6 +42,7 @@ from tests.integration.order_helpers import (
     order_row,
     publish_p6_policies,
     run_jobs,
+    upi_destination,
 )
 from tests.integration.product_helpers import BUCKETS, file_name_for, media_processor
 
@@ -128,15 +131,25 @@ async def _upload(env: PipelineEnv, account: Account, order_id: str, data: bytes
     return str(body["upload_id"])
 
 
+def _shown_time(moment: datetime) -> str:
+    """As a UPI app shows it, e.g. ``4 Oct 2026, 11:07 am``."""
+    return f"{moment.day} {moment:%b %Y, %I:%M} {moment.strftime('%p').lower()}"
+
+
 async def test_a_screenshot_goes_through_the_whole_pipeline(
     db_urls: DbUrls, gcs_emulator: GcsEmulator
 ) -> None:
     async with pipeline_env(db_urls, gcs_emulator) as env:
         seller = await env.member(f"ps{secrets.token_hex(3)}")
         buyer = await env.member(f"pb{secrets.token_hex(3)}")
-        listing = await listing_for_sale(env, seller)
+        # The screenshots must agree with the frozen instruction and the order's time (D-080
+        # item 4): the seller's own UPI ID, paid after the order was created.
+        vpa = f"rahul{secrets.token_hex(3)}@okaxis"
+        destination = await upi_destination(env, seller, vpa)
+        listing = await listing_for_sale(env, seller, destinations=[destination])
         order_id = str((await create_order(env, buyer, listing))["order_id"])
-        shot = payment_screenshot(seed=11)
+        paid_at = _shown_time(datetime.now(IST))
+        shot = payment_screenshot(payee_vpa=vpa, paid_at=paid_at, seed=11)
         upload = await _upload(env, buyer, order_id, png_bytes(shot), "image/png")
         submitted = await env.api.submit(
             buyer, order_id, "BUYER", upload_id=upload, amount_paise=PRICE
@@ -160,7 +173,7 @@ async def test_a_screenshot_goes_through_the_whole_pipeline(
         assert integrity == "CLEAN"
         await run_jobs(db_urls)
         assert (await order_row(env, order_id))["status"] == "AWAITING_SELLER_EVIDENCE"
-        seller_shot = payment_screenshot(seed=12)
+        seller_shot = payment_screenshot(payee_vpa=vpa, paid_at=paid_at, seed=12)
         upload2 = await _upload(env, seller, order_id, jpeg_bytes(seller_shot, 92), "image/jpeg")
         await env.api.submit(seller, order_id, "SELLER", upload_id=upload2, amount_paise=PRICE)
         assert await env.process() == 1
