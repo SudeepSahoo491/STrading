@@ -511,6 +511,7 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - Filters: ALL, BUY, REWARD, SELL, COMMISSION.
   - Each event: transaction ID, date, description, amount, status.
   - Never one combined fake wallet balance.
+  - *Owner decision D-084 (2026-10-04), overriding the last point for this view:* the **Balance Record** has Income (All, Buy, Reward, Commission, System) and Expense (All, Sell, System) tabs and shows the **remaining selling capacity** after each recorded event (never a wallet or cash; private overrides excluded; hidden while pooled capacity is not legally enabled).
 - **UI states (§62):**
   - Every async screen has INITIAL, LOADING, SUCCESS, EMPTY, ERROR and RETRY.
   - Manual-payment states: ORDER_LOCKED, PAYMENT_INSTRUCTION_SHOWN, AWAITING_BUYER_EVIDENCE, AWAITING_SELLER_EVIDENCE, VERIFYING, UNDER_REVIEW, VERIFIED, REJECTED, FROZEN, EXPIRED, CANCELLED, COMPLETED.
@@ -611,7 +612,7 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - On **first opening the panel**, the Super Admin sets their own ID and password with **Gmail + phone-number two-step verification**. The Super Admin must be able to recover a forgotten username or password.
   - The Super Admin controls all Admins.
 
-  (Secure bootstrap design: DECISIONS D-011.)
+  (Secure bootstrap design: DECISIONS D-011. Owner decision D-082: two trusted Gmail accounts through Google OIDC, Firebase phone OTP, an authenticator app; recovery with phone and both Gmail accounts after 24 hours. D-083: invitations with zero ADMIN permissions; a separate Android Super Admin app.)
 - **Adjustments (§37).**
   - "Only the **super admin** can directly execute `UPDATE users SET balance = …`" and "can manually overwrite financial/reward values". ⚠ CONFLICT C-003 with §52/§67.
   - Ordinary admins create **immutable adjustment transactions**. Example: `RESALE_CAPACITY_ADJUSTMENT +₹500, reason "Verified pricing dispute CASE-8832", ADMIN7, timestamp`.

@@ -26,10 +26,12 @@ from strading.db.models.referrals import ReferralCommission, ReferralCommissionE
 from strading.db.models.rewards import RewardLedgerEntry
 from strading.db.views import commission_statuses, grant_states
 from strading.promotions.first_1000 import user_bonus
+from strading.rewards.balance_record import RecordCategory, RecordSide, balance_record
 from strading.rewards.views import (
     PROMOTION_DESCRIPTION,
     BalanceEventOut,
     BalanceHistoryOut,
+    BalanceRecordOut,
     PromotionalBonusOut,
     RewardEntryOut,
     RewardHistoryOut,
@@ -264,6 +266,21 @@ class RewardService:
             if len(rows) > limit
             else None,
         )
+
+    async def balance_record(
+        self,
+        auth: AuthContext,
+        *,
+        side: RecordSide,
+        category: RecordCategory,
+        cursor: str | None,
+        limit: int,
+    ) -> BalanceRecordOut:
+        """The Balance Record (owner, D-084): the caller's selling-capacity events."""
+        async with self._db.transaction() as session:
+            return await balance_record(
+                session, auth, side=side, category=category, cursor=cursor, limit=limit
+            )
 
 
 def _describe(kind: str) -> str:

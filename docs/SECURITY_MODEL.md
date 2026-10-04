@@ -68,9 +68,12 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 ### 3.2 Staff (§36, D-011, D-012, D-013)
 - Staff accounts are separate identities in `admin_users`, never consumer accounts, and **never shared** (§36).
-- **Layers:** IAP (admin Google identity allow-list) → username + Argon2id password → **MFA** (TOTP/passkey; the super admin also has Gmail + phone verification) → RBAC → step-up for sensitive actions → short idle and absolute session timeouts (owner, D-064 item 6: **15 minutes idle**; the absolute timeout is set in P10).
-- **Super admin bootstrap** uses a one-time token and **recovery** needs dual-channel verification with a cooling-off period (D-011).
-- **Admin onboarding** is by invitation and super-admin approval. The super admin never learns admin passwords (D-012).
+- **Layers:** IAP (admin Google identity allow-list, web) → username + Argon2id password → **MFA** → RBAC → step-up for sensitive actions → idle and absolute session timeouts.
+- **Super Admin login (owner, D-082):** password → phone OTP (Firebase Phone Auth) → Google OAuth/OIDC with the **primary** trusted Gmail → authenticator-app (TOTP) code. A second trusted Gmail is the recovery and security channel. No STrading email codes; no Google credentials stored.
+- **Super Admin recovery (D-082):** forgot password or username, changing the primary Gmail or the phone, and account recovery need phone OTP **and both** trusted Gmail accounts (plus the current session where available), then a **24-hour wait** with alerts to every channel; fully audited, older sessions revoked. Never weakened to one Gmail.
+- **Super admin bootstrap** uses a one-time, single-use token from Secret Manager; afterwards the endpoint is disabled and only one SUPER_ADMIN can exist (D-011, D-082 item 7).
+- **Sessions (owner, D-064 item 6, D-083 item 3):** web 15 minutes idle and **8 hours** absolute; the separate Android Super Admin app keeps a rotating-refresh session across restarts for at most **12 hours**; then full re-login. Logout revokes; password or factor changes and security events can revoke every session; sensitive actions need fresh step-up.
+- **Admin onboarding** is by invitation and super-admin approval. The super admin never learns admin passwords (D-012, approved by D-083 item 1). Every ADMIN has zero permissions until the owner delegates.
 - Every admin login, successful or failed, is audited (§67).
 
 ---
@@ -93,16 +96,18 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 | View payment evidence; decide `UNDER_REVIEW` payments (approve, reject, request evidence, open on request, cancel, freeze/unfreeze) | — | 🔐 |
 | Freeze/unfreeze settlement | — | 🔐 |
 | Refunds, holds, seller refund obligations (record, settle, reverse), reversals (D-078, D-079) | — | 🔐 |
-| Resale-capacity adjustments (`DELTA`, `SET_TO_TARGET`, D-039); hide/unhide an adjustment and see hidden ones | — | 🔐 |
-| Secret capacity/balance override for selected users (D-080 item 3): hidden from users, ADMIN, histories and reports; one tamper-evident security record each | — | 🔐 |
-| Read and verify the override security records (Super Admin security area; append-only, no delete) | — | 🔐 |
-| Reward-rate override (one product or listing, D-065 item 2); exceeding the global maximum (ceiling still open, C-004) | — | 🔐 |
+| Method 1: recorded resale-capacity adjustments (`DELTA`, `SET_TO_TARGET`, D-039), each shown in the admin history and in the user's Balance Record (D-084); hide/unhide an adjustment and see hidden ones | — | 🔐 |
+| Method 2: private balance override for a selected user (D-080 item 3, D-084): a signed delta only; hidden from users, ADMIN, histories and reports; one tamper-evident security record each | — | 🔐 |
+| Revoke / reinstate a private override's effect (D-084; recorded in its own append-only chain, nothing deleted) | — | 🔐 |
+| Read and verify the override security records (Super Admin security area; append-only, no delete); hide/unhide one, kept in the chain (D-083 item 2) | — | 🔐 |
+| Reward-rate override (one product or listing, D-065 item 2), never above the global maximum (D-085) | — | 🔐 |
+| Change the global reward rate and fixed reward (a new versioned policy with an effective time; D-085) | — | 🔐 |
 | Behaviour restoration (first +0.5, later the admin's amount; D-076) and keep-restricted decisions | — | 🔐 |
 | Freeze/block/unblock users, referrer-accountability decisions, blocked phones | — | 🔐 |
 | Rename a consumer username (D-043; audited, reason required) | — | ✅ |
 | Mark a false-UTR incident; set the exact false-UTR penalty; settle or reverse a penalty (Q-054, D-076) | — | 🔐 |
-| Remote UI config; economic policy changes (D-032); feature flags / security config | — | 🔐 |
-| Invite, approve and suspend admins; delegate ADMIN permissions (P10, D-012) | — | 🔐 |
+| Remote UI config; feature flags / security config (D-083 item 6); the referral commission and platform fee are not editable (D-080 item 5, D-057) | — | 🔐 |
+| Invite, approve and suspend admins (P10, D-012, D-083 item 1); delegate ADMIN permissions (later, by owner decision) | — | 🔐 |
 | View audit logs; decrypt full phone / bank numbers (audited reveal) | — | 🔐 |
 
 The service layer enforces this today (`auth.staff.SUPER_ADMIN_ONLY`; an ADMIN principal is refused everywhere, D-081). Step-up, MFA and the admin session arrive with the admin API in P10.

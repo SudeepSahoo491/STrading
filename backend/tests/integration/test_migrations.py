@@ -77,6 +77,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0010_behaviour_fraud_controls",
         "0011_support_refunds_notices",
         "0012_final_p9_rules",
+        "0013_private_override_actions",
     ]
     for revision in revisions:
         command.upgrade(config, revision)

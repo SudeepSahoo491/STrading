@@ -49,7 +49,7 @@ The original conflict:
   - §67: audit is append-only.
 - **Proposal (D-009):** the super admin can **set a target value**. The system writes an immutable "set-to-target" adjustment (delta, before and after) with mandatory reason and audit. No raw SQL mutation. **The owner must confirm** that this meets the intent.
 
-### C-004 ◐ Admin reward override: lower only, or also above the maximum? *(resolved in part by the owner, 2026-09-28: D-064 item 3, SUPER_ADMIN overrides and may delegate the lowering capability to selected ADMIN accounts, FINANCE has none; D-065 item 2, an override targets **one product or one listing only**, never a user, a seller, all products or an order. Still open (P10): a hard ceiling for raising above the maximum (D-080 item 2 removed every second approval); until answered, raising stays SUPER_ADMIN-only with a reason and an expiry.)*
+### C-004 ✅ RESOLVED (owner, 2026-10-04; D-085) Admin reward override: lower only, or also above the maximum? *(A product- or listing-level override never exceeds the global maximum, so no hard ceiling is needed; SUPER_ADMIN may change the global reward rate itself as a new versioned policy with step-up, a reason and an effective time; orders keep their snapshot. The private capacity override (D-084) is unrelated.)* *(Earlier, resolved in part by the owner, 2026-09-28: D-064 item 3, SUPER_ADMIN overrides and may delegate the lowering capability to selected ADMIN accounts, FINANCE has none; D-065 item 2, an override targets **one product or one listing only**, never a user, a seller, all products or an order. Still open (P10): a hard ceiling for raising above the maximum (D-080 item 2 removed every second approval); until answered, raising stays SUPER_ADMIN-only with a reason and an expiry.)*
 - §9 calls 6.2% the "MAXIMUM REWARD RATE". §10 says "Administrators can lower the reward percentage". §10 also says "Admin (developer) should be allowed to exceed or decrease the global maximum value set through ordinary configuration."
 - **Questions:**
   - Who may exceed the maximum: only SUPER_ADMIN, or any ADMIN?
@@ -142,6 +142,11 @@ The original conflict:
 - §0 says never combine value concepts into one generic balance. §30 defines "Total Reward Earned Today = Purchase Rewards + Confirmed Referral Commission".
 - **Proposal:** show the combined total **with its two components visible underneath**, and label it "rewards", never "cash" or "balance". This is pending confirmation.
 - **Owner (2026-09-29, D-072):** confirmed. "Total Reward Earned Today" and "Total Reward" show **Purchase Rewards** and **Confirmed Referral Commission**, both labelled as rewards, never as cash or a withdrawable wallet balance.
+
+### C-016 ✅ RESOLVED (owner, 2026-10-04; D-084) The Balance Record's remaining value vs §31 "no combined balance"
+- §31: "Do not combine all values into one fake wallet balance"; D-065 shows resale capacity only on the Sell screen.
+- The owner asked for a Balance Record with Income and Expense tabs whose rows show the remaining value after each event (reference screenshots).
+- **Owner decision:** the remaining value is the **remaining selling capacity**, labelled as such and never as a wallet or cash; recorded events only (private overrides excluded); hidden while pooled capacity is not legally enabled; Sell when a listing is published. This overrides §31 and D-065 for the Balance Record only.
 
 ### C-015 ✅ RESOLVED (owner, P6, 2026-09-27; D-061) When does the seller settlement record come into existence?
 - **Owner:** a provisional record is created with the order in `PENDING_BUYER_EVIDENCE`, with no completed proceeds; it follows the order through the §18 states, freezes at the 12-hour seller timeout, stays frozen until a staff decision, and completes only in the §56 transaction (D-036 as tightened).
@@ -279,7 +284,7 @@ The original question:
 - Everywhere else, rewards are only non-cash, non-withdrawable and non-transferable, and feed resale capacity. No section describes spending them.
 - **Question:** can a buyer pay part of a price with reward credit? The docs assume **no** until confirmed.
 
-**Q-038 ✅ RESOLVED (owner, P6, 2026-09-27; D-062 item 4; superseded 2026-09-28 by D-064 item 4) Which staff roles may approve or reject payment verification?**
+**Q-038 ✅ RESOLVED (owner, P6, 2026-09-27; D-062 item 4; superseded 2026-09-28 by D-064 item 4; superseded again 2026-10-04 by D-080 item 1: SUPER_ADMIN decides every case, with no FINANCE role and no assignment) Which staff roles may approve or reject payment verification?**
 - **Owner (2026-09-28):** an `UNDER_REVIEW` order appears first in the SUPER_ADMIN queue; SUPER_ADMIN decides it or assigns it to FINANCE or an authorized ADMIN, who then decides; SUPER_ADMIN keeps final authority; SUPPORT_AGENT never approves. All steps audited, with staff step-up. Built in P10 (D-064 item 9b).
 - **Owner:** FINANCE, ADMIN and SUPER_ADMIN approve or reject; SUPPORT_AGENT may only request additional evidence.
 
@@ -290,13 +295,13 @@ The original question:
 **Q-018 ✅ RESOLVED (owner values D-064 item 6; engineering defaults D-065 item 3, 2026-09-28) Configuration values the PDF leaves unset.** *All values below are now versioned policy, seeded or assigned to their phase; none is claimed to come from the PDF.*
 - ~~minimum and maximum listing price~~ decided by the owner (D-049 item 12): minimum **₹101**, maximum **₹10,000**, backend-enforced from versioned policy configuration. The effective maximum for a listing is the lower of the configured maximum and the user's available capacity.
 - ~~the cancellation-limit consequence~~ owner (2026-09-28, D-064 item 6): exceeding 4 per hour only blocks further cancellations; no behaviour penalty.
-- ~~the high-value adjustment threshold that needs second-admin approval~~ owner: **₹10,000 or more**, with a different authorized approver (P10).
-- ~~the commission PENDING → CONFIRMED delay~~ owner: **7 days** after `COMPLETED`, the policy version stored on each commission (P7).
+- ~~the high-value adjustment threshold that needs second-admin approval~~ owner: ~~**₹10,000 or more**, with a different authorized approver (P10)~~ removed by the owner (D-080 item 2): no second approval anywhere.
+- ~~the commission PENDING → CONFIRMED delay~~ owner: ~~**7 days** after `COMPLETED`~~ removed by the owner (D-080 item 5): credited when the purchase completes, the policy version stored on each commission.
 - ~~the "large-value listing" threshold that needs step-up authentication~~ owner: **₹5,000 or more** (not yet built; D-064 item 9e).
 - ~~per-type upload size limits and allowed file types~~ **owner's strict V1 allowlist (D-067), superseding the D-065 table:** only JPG/JPEG, PNG, WebP, SVG (strictly validated), PDF, MP4 and MKV (H.264 + AAC, probed) and MP3; everything else is rejected, including ZIP and every archive, 3D formats and software. SOFTWARE, 3D_ASSET and OTHER are disabled by policy. Extension, declared type, magic bytes, codec, size, malware scan and SHA-256 are all checked. Seeded as `uploads.rules` version 1; the validator refuses any wider policy. Sizes stay the D-065 engineering defaults.
 - evidence size and format limits: payment screenshots JPEG/PNG/WebP up to 8 MiB, seller QR images up to 4 MiB, additional evidence images up to 8 MiB, PDF up to 15 MiB, MP4 up to 50 MiB (owner, D-064 item 7); rights evidence images 10 MiB, PDF 25 MiB, MP4/MKV/MP3 100 MiB (engineering, D-065/D-067). Evidence is never SVG. All published in `uploads.rules` version 1.
 - ~~access and refresh token lifetimes~~ set for consumers: access about 10 minutes (D-005), refresh 30 days from each successful rotation (D-042)
-- ~~admin session timeout~~ owner (2026-09-28, D-064 item 6): **15 minutes idle** (P10).
+- ~~admin session timeout~~ owner (2026-09-28, D-064 item 6): **15 minutes idle** (P10); owner (2026-10-04, D-083 item 3): web **8 hours** absolute; the Android Super Admin app up to **12 hours**.
 
 The owner's values and the engineering defaults above are V1 policy choices, not PDF numbers, and are stored as versioned policy configuration (§89). Nothing in Q-018 is open.
 
@@ -323,7 +328,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - How does the referral link carry the code: a deep link at install?
 - What Level B information may the referrer see? Privacy suggests masked usernames only.
 
-**Q-020 🔴 (P10) Super Admin identity.**
+**Q-020 ✅ RESOLVED (owner, 2026-10-04; D-082) Super Admin identity.** *One profile with a changeable password, one verified phone and two trusted Gmail accounts. Ordinary login: password, Firebase phone OTP, Google OIDC with the primary Gmail and an authenticator-app code. Sensitive recovery: phone OTP and both Gmail accounts, then a 24-hour wait with alerts. Google through OAuth/OIDC only; no STrading email codes; no Google credentials stored.*
 - §36: the Super Admin sets an ID and password with "**Gmail + phone number** two-step verification" and can recover a forgotten username or password.
 - **Questions:**
   - Should the Gmail verification use Google Sign-In (OIDC) or an emailed code? The latter needs an email-sending service.
@@ -331,7 +336,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
   - Is TOTP or a passkey acceptable as an added factor?
 - **Proposal:** D-011.
 
-**Q-021 🟡 (P10, when ADMIN permissions are delegated) Admin recruitment.** *(D-080 item 1: ADMIN has no permission now; recruitment matters once the owner delegates.)*
+**Q-021 ✅ RESOLVED (owner, 2026-10-04; D-083 item 1, approves D-012) Admin recruitment.** *P10 builds invitation, approval (the Super Admin verifies the UID), suspension and the delegation record; every ADMIN account keeps zero permissions until the owner delegates.*
 - §36: an admin can open the backend "after the Super admin will verify admin's UID and password".
 - **Proposal (D-012):** an invitation plus approval flow in which the Super Admin never learns admin passwords. Confirm.
 
@@ -458,7 +463,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - **A-003:** ORIGINAL (§0A) = ORIGINAL_CREATION (§6). PLATFORM_CREATED is reserved for content the platform itself publishes.
 - **A-004:** `FEATURE_FLAG_POOLED_RESALE_CAPACITY` is FALSE in **all** environments by default. It may be switched on in dev/staging for testing only.
 - **A-005:** `FEATURE_FLAG_EXTERNAL_PAYMENT_PROVIDER` is FALSE in all environments. No provider SDK is added until a future, explicitly approved phase.
-- **A-006:** The admin web app is not distributed through any app store.
+- **A-006:** The admin web app is not distributed through any app store. (The separate Android Super Admin app, D-083 item 4, is Q-060.)
 
 ### Found in P8
 
@@ -474,4 +479,8 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 
 **Q-058 ✅ RESOLVED (owner, 2026-10-04; D-080 item 3, D-081) How the secret SUPER_ADMIN capacity override is recorded.** *Hidden from users, ADMIN, histories and reports, with no normal ledger transaction; every override writes one tamper-evident security record in its own hash chain, readable only by SUPER_ADMIN, and an override cannot commit without it.*
 
-**Q-059 🟡 (owner) Removing override security records from view.** The owner asked that SUPER_ADMIN be able to delete the override security records. That is **not implemented**: deleting them would make the overrides untraceable, which D-080 item 3 itself forbids, and every audit record is append-only. *Suggestion:* a SUPER_ADMIN "hide" action, as D-039 does for adjustments: the record leaves the panel's normal view, but the record, its hash chain and the hide action itself remain.
+**Q-059 ✅ RESOLVED (owner, 2026-10-04; D-083 item 2) Removing override security records from view.** *Deletion stays impossible. SUPER_ADMIN may hide and unhide a record (reason, step-up); the record, its hash chain and the hide and unhide actions are kept, and hidden records stay viewable by SUPER_ADMIN. Built at the service layer with D-084 (2026-10-04), together with revoke/reinstate of an override's effect; the panel is P10.*
+
+### Found in the P10 prerequisite audit
+
+**Q-060 🟡 (before Phase 11A) The Android Super Admin app's distribution and device security.** The owner wants a separate Android Super Admin app (D-083 item 4); A-006 keeps the admin web out of app stores. How is the admin app distributed (for example a private Managed Google Play or internal-testing track, or a signed APK installed directly), and which device controls apply (Play Integrity, certificate pinning, Keystore, screen-capture blocking, rooted-device policy)? Not needed for P10.

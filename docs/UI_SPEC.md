@@ -165,19 +165,23 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
   - Licence certificate (D-072): "View certificate" opens the server-generated PDF in the in-app viewer; no download, share or export.
   - **No** download, save-as, share, "open with" or export controls.
   - Errors: "Licence no longer active", "Connect to the internet to open this item", "Access suspended — contact support".
-- **Balance History (§31):**
-  - Filter chips ALL · BUY · REWARD · SELL · COMMISSION.
-  - Each row: transaction ID, date, description, amount, status. Examples: "Purchased Premium Course ₹5,000"; "Purchase Reward +₹…"; "Sold Premium Course ₹5,800"; "Level-1 referral commission +₹29".
-  - **No combined balance.**
+- **Balance Record (owner, D-084; replaces the §31 Balance History presentation):**
+  - Two tabs: **Income** (chips All · Buy · Reward · Commission · System) and **Expense** (chips All · Sell · System).
+  - Each row: the description (e.g. "Purchased Premium Course", "Purchase reward", "Level-1 referral commission", "Listed for sale", "Listing returned", "Selling-capacity correction"), the signed amount (+₹500.00 / −₹299.00), the exact date and time (IST, with seconds), and **"Remaining selling capacity: ₹…"** after that event. Newest first; infinite scroll on the cursor.
+  - Empty state with an illustration and "No records yet" when a chip has none.
+  - While pooled capacity is not legally enabled, the remaining line is not shown (`remaining_shown = false`).
+  - A footer label: selling capacity is the most you can set when listing; not cash, not withdrawable, not an investment. Never "wallet", "balance to withdraw" or "cash".
+  - Private SUPER_ADMIN overrides never appear. The reference screenshots are layout hints only; STrading's design differs.
 - **Customer Care (§32):** ticket list; new ticket (category: Payment, Purchase, Sale, Reward, Commission, Licence, Copyright, Fraud, Account, Other); chat thread; admin replies arrive in the inbox and reopen the same thread (§80); "edited" markers (D-010). **P9 (D-078):** up to 5 attachments per message (JPG/PNG/WebP/SVG ≤ 8 MiB, PDF ≤ 15 MiB, MP4/MKV ≤ 50 MiB, MP3 ≤ 100 MiB) shown with their processing status only (never re-downloadable); staff replies are signed "Customer Care"; the user cannot choose priority or status. A buyer asks for a refund here, with proof; the **Refunds** view (from the order or the ticket) then shows the case status to the buyer, and to the seller the refund instruction, the amount on hold and an upload for the refund evidence. Works while the account is restricted.
 - **Reviews (§74, P9):** on a completed, unrefunded purchase the buyer can rate 1–5 with optional text, once; a posted review cannot be edited. Product detail shows visible reviews with masked names and the average.
 
 ## 10. Admin web (summary; §35–§39)
 - **Responsive**, PC and phone.
 - **Screens:**
-  - Login (password → MFA), first-run bootstrap (token-gated, D-011), invitations and approvals
+  - Login (Super Admin, D-082: password → phone OTP → Google sign-in with the primary Gmail → authenticator code), recovery (phone and both Gmail accounts, 24-hour wait), first-run bootstrap (token-gated, D-011), invitations and approvals (D-083 item 1)
   - Dashboard
   - Users (per-user tabs: profile, orders, reward ledger, capacity lots/consumptions/adjustments, commissions, behaviour events, sessions, cases, audit — A-002)
+  - Balance/Capacity (D-084): **Normal Balance/Capacity Adjustments** (Method 1, recorded, visible to the user) and, separately, **Private Balance Overrides** (Method 2, SUPER_ADMIN only: add a signed delta, hide/unhide, revoke/reinstate, action history, chain verification)
   - Sellers & destinations
   - Products & moderation queue
   - Orders & **verification queue** (evidence viewer with signed URLs, risk signals, VERIFY/REJECT/REQUEST EVIDENCE)
@@ -187,6 +191,7 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
   - Remote config, Feature flags, Audit logs, System health
 - **Every destructive or financial action** has a confirm dialog with a mandatory reason and step-up. There is no second-approver flow (D-080 item 2).
 - **Staff roles (D-080 item 1):** the Super Admin panel controls everything; ADMIN accounts see nothing until the owner delegates permissions.
+- **Sessions (D-083 item 3):** web 15 minutes idle, 8 hours at most. The separate **Android Super Admin app** (D-083 item 4, Phase 11A) stays signed in across restarts for up to 12 hours.
 
 ## 11. Notifications (§80, D-026)
 | Event | Inbox section | Push |

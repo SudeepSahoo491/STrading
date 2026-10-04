@@ -90,6 +90,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/rewards/summary",
         "/v1/rewards/history",
         "/v1/balance-history",
+        "/v1/balance-record",  # the Balance Record (owner, D-084)
         # P8: behaviour points and help requests, and product reports (D-076, D-048).
         "/v1/behaviour/summary",
         "/v1/behaviour/history",

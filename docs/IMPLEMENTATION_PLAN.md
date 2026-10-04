@@ -392,7 +392,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
   - any format beyond the V1 allowlist (owner approval required, D-067);
   - KMS phone-key custody (P12, Q-042).
 - **Still open for the owner:**
-  - the rest of C-004 (a hard ceiling for raising a rate above the maximum; the second approval is removed by D-080; P10);
+  - the rest of C-004 (a hard ceiling for raising a rate above the maximum; the second approval is removed by D-080; P10) *(resolved by D-085)*;
   - Q-006 (b)–(d) (P8);
   - Q-019 (P7) — *resolved 2026-09-29 by D-069; Q-052, opened by D-070, resolved by D-073*;
   - the consent document texts and versions (legal content, published before launch; Phase 14);
@@ -510,7 +510,7 @@ Built to the owner's D-076, with the engineering specifics in D-077.
 - Notification text contains no sensitive details (a test inspects payloads).
 - Refunds reverse reward, commission and capacity through new entries, and history is intact.
 
-### P9 status (2026-10-04): implemented on `feature/p9-support-refunds-notifications` with the owner's final P9 rules
+### P9 status (2026-10-04): COMPLETE and merged into `develop` (`feature/p9-support-refunds-notifications`, commits `1d23f44` and `dc0aa32`, merge commits `c629f1f` and `b030a31`; CI green on `b030a31`) with the owner's final P9 rules
 Built to the owner's D-078 and D-080, with the engineering specifics in D-079 and D-081.
 - **Migrations:** `0011_support_refunds_notices` (reversible): support tickets, messages, reply revisions and attachments; notifications, push deliveries, the projection watermark, targeted alerts and revisions, broadcasts and recipients; refund cases and events, seller holds, refund evidence, the seller refund-obligation ledger, adjustments; product reviews and moderation events. Seeds `uploads.rules` v2. `0012_final_p9_rules` (reversible): commission guards without the delay and `referrals.commission` v2; referral milestones and claims with the trusted claim function and the `REFERRAL_MILESTONE` capacity source; the OCR fields; the review cases' paid amount and shortfall.
 - **APIs:** `POST/GET /v1/support/tickets`, `GET /v1/support/tickets/{id}`, `POST /v1/support/tickets/{id}/messages`, `POST /v1/support/attachment-uploads`, `GET /v1/notifications`, `POST /v1/notifications/{id}/read`, `GET /v1/refunds`, `GET /v1/refunds/{id}`, `POST /v1/refunds/{id}/evidence-uploads`, `POST /v1/refunds/{id}/evidence`, `GET/POST /v1/products/{id}/reviews`, `GET /v1/referral/milestones`, `POST /v1/referral/milestones/{code}/claim`; `POST /v1/products/{id}/report` accepts attachments; the order view shows an underpayment's shortfall.
@@ -518,19 +518,20 @@ Built to the owner's D-078 and D-080, with the engineering specifics in D-079 an
 - **Owner's final rules (D-080):** SUPER_ADMIN is the only active staff role and ADMIN has no permission yet; no second-approval threshold anywhere; payment evidence read from many UPI and bank apps (date, time, payer, payee, UPI/bank identifiers, status) and compared with the other screenshot and the frozen instruction, failing safe to review; the 0.5 % commission credited when the purchase completes; over- and underpayment freeze the seller-side settlement and open review automatically (an underpayment fails until the remainder is verified); three referral milestone boxes in My Tab.
 - **Integrations:** the P6 payment help request and the P8 case help request open linked tickets; report case closure announces the outcome; purchase-reward totals count refund reversals.
 - **Service-layer staff use cases (no endpoints until P10):** `support.staff`, `notifications.staff`, `refunds.staff`, `adjustments.capacity`, `reviews.staff`, and every earlier staff use case, all SUPER_ADMIN only.
-- **Secret SUPER_ADMIN capacity override (D-080 item 3, Q-058 resolved):** hidden from users, ADMIN, histories and reports, with no ordinary ledger entry; one tamper-evident security record per override in its own hash chain, SUPER_ADMIN only; no delete path (the owner's deletion request is open as Q-059).
+- **Secret SUPER_ADMIN capacity override (D-080 item 3, Q-058 resolved):** hidden from users, ADMIN, histories and reports, with no ordinary ledger entry; one tamper-evident security record per override in its own hash chain, SUPER_ADMIN only; no delete path (Q-059 resolved by D-083 item 2).
+- **Owner clarification after the merge (2026-10-04, D-084; branch `feature/p9-private-override`):** two capacity mechanisms. Method 1 (recorded adjustment) appears one row per adjustment in the admin history and the user's new **Balance Record** (`GET /v1/balance-record`: Income/Expense tabs, chips, signed amounts, exact times, remaining selling capacity; recorded events only). Method 2 (private override) is delta only, never in any history, with hide/unhide and revoke/reinstate recorded in their own hash chain (migration `0013_private_override_actions`).
 - **Not built:** device push-token registration and the FCM sender (P11/P12); admin endpoints (P10); account deletion (Q-022, Q-053).
-- **Corrections during verification (2026-10-04):** the P9 audit-seed count in `test_permissions`; the P6 under/overpayment test uses a fresh UTR per order (a reused UTR correctly holds the order); the open-ticket partial index predicate is a literal (SAST); the "UPI Ref No" OCR label no longer leaks into the reference.
-- **Still open:** Q-055 (P12), Q-057 (a seller's refund obligation at purchase time), Q-059 (hiding, not deleting, override security records), the rest of C-004 (a hard ceiling; P10).
+- **Corrections during verification (2026-10-04):** the evidence-pipeline test's synthetic screenshots now show the seller's UPI ID and a time after the order (with real Tesseract in CI the D-080 item 4 checks correctly held the old fixture; commit `dc0aa32`); the P9 audit-seed count in `test_permissions`; the P6 under/overpayment test uses a fresh UTR per order (a reused UTR correctly holds the order); the open-ticket partial index predicate is a literal (SAST); the "UPI Ref No" OCR label no longer leaks into the reference.
+- **Still open:** Q-055 (P12), Q-057 (a seller's refund obligation at purchase time), Q-059 and C-004 were resolved at the P10 prerequisite audit (D-083, D-085).
 
 ---
 
 ## Phase 10 — Admin API and Admin Web
-**Prerequisites:** P9. 🔴 **Q-020**/D-011 (super admin bootstrap), **Q-021**/D-012 (recruitment, needed only when ADMIN permissions are delegated). ✅ Owner values: admin idle timeout 15 minutes (D-064 item 6); SUPER_ADMIN is the only active staff role and there is no second approval (D-080 items 1 and 2).
-**Owner decisions to build here (D-064):** the SUPER_ADMIN payment-review queue (SUPER_ADMIN decides every case, D-080 item 1; assignment returns only if the owner delegates review to ADMIN); the delegated reward-override capability, with the override record's case reference, previous rate and order target (item 3); the `uploads.rules` publish flow, if the evidence values were not seeded earlier (item 7).
+**Prerequisites:** P9 ✅ (merged, CI green). ✅ Q-020 resolved by D-082 (Super Admin identity: password, Firebase phone OTP, Google OIDC with the primary of two trusted Gmail accounts, authenticator app; recovery with phone and both Gmail accounts, 24-hour wait). ✅ Q-021 and Q-059 resolved by D-083; ✅ C-004 resolved by D-085 (an override never exceeds the global maximum; SUPER_ADMIN may change the global reward rate as a versioned policy). ✅ Owner values: web session 15 minutes idle and 8 hours absolute, Android admin app up to 12 hours (D-064 item 6, D-083 item 3); SUPER_ADMIN is the only active staff role and there is no second approval (D-080 items 1 and 2).
+**Owner decisions to build here:** the SUPER_ADMIN payment-review queue (SUPER_ADMIN decides every case, D-080 item 1; assignment returns only if the owner delegates review to ADMIN); the reward-rate override for one product or listing, never above the global maximum (D-064 item 3, D-065 item 2, D-085), and the SUPER_ADMIN global reward-rate change as a new versioned policy with an effective time (D-085), with the delegation record but no delegation granted; ADMIN invitation, approval and suspension with zero permissions (D-083 item 1); the Super Admin panel's **Normal Balance/Capacity Adjustments** and separate **Private Balance Overrides** sections on the D-084 service layer (signed delta, hide/unhide, revoke/reinstate; D-083 item 2); the Super Admin authentication and recovery of D-082; admin sessions ready for the separate Android Super Admin app (D-083 items 3 and 4); configuration per D-083 item 6; the `uploads.rules` publish flow, if the evidence values were not seeded earlier (D-064 item 7).
 **Scope**
 - `admin_users`, `admin_roles` (`SUPER_ADMIN`, `ADMIN`), `admin_invitations`, `admin_mfa_factors`, `admin_sessions`, `admin_actions`, and the record of the permissions the owner later delegates to ADMIN.
-- Bootstrap (one-time token), MFA, invitations, step-up, remote config/feature flags (D-032). No second-admin approval (D-080 item 2).
+- Bootstrap (one-time token), the D-082 factors and recovery, invitations, step-up, remote config/feature flags (D-032 as reconciled by D-083 item 6). No second-admin approval (D-080 item 2).
 - All `/v1/admin/*` endpoints (§59) plus the proposed action endpoints (see API_CONTRACT.md).
 - Admin web (D-013): queues for verification, moderation, reports, cases and support; per-user ledger views (A-002); the audit viewer; system health.
 
@@ -548,7 +549,7 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 **Carried-in follow-ups:** B6, a per-IP rate limit on `/v1/auth/refresh`, built before mobile integration (D-046).
 **Scope:** everything in [UI_SPEC.md](UI_SPEC.md):
 - auth, the 5 tabs, product detail, the checkout/evidence flow and states, the sell wizard, team, my, Owned Things
-- the secure viewer (D-019), message box, support, behaviour history, balance history
+- the secure viewer (D-019), message box, support, behaviour history, the Balance Record (D-084: Income/Expense tabs, chips, remaining selling capacity, empty states)
 - terms acceptance, Play Integrity, pinning, Keystore storage
 - a release build with R8
 
@@ -561,6 +562,13 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 - Deep-link tests.
 - `FLAG_SECURE` is active on viewers. No share/export intents exist.
 - Offline mode: only Owned Things is visible.
+
+---
+
+## Phase 11A — Android Super Admin app (owner, D-083 item 4)
+**Prerequisites:** P10 (the admin-api and its sessions); 🟡 Q-060 (distribution and device security).
+**Scope:** a separate Android app for the Super Admin only, never part of the consumer APK (§61), on the admin-api: the D-082 login and recovery, the 12-hour rotating-refresh session (D-083 item 3), step-up for sensitive actions, and the Super Admin panel's queues and actions.
+**Verification:** the consumer APK contains no admin code (automated scan); logout revokes the session; re-login is required after 12 hours; a password or factor change revokes the app's session.
 
 ---
 

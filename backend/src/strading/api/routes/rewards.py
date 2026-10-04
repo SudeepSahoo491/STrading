@@ -5,6 +5,9 @@
 * ``GET /v1/rewards/history``: reward-ledger entries, plus the first-1000 promotional bonus as
   its own line.
 * ``GET /v1/balance-history``: §31's separate categories, never one combined balance.
+* ``GET /v1/balance-record``: the Balance Record (owner, D-084): Income and Expense tabs with
+  category chips, each selling-capacity event with its exact time and the remaining selling
+  capacity after it (recorded events only; never the private override).
 
 Read-only. Rewards are never cash, never withdrawable and never a wallet (§22, D-065).
 """
@@ -19,8 +22,14 @@ from strading.api.routes.schemas import error_responses
 from strading.auth.dependencies import CurrentAuth
 from strading.core.envelope import SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
+from strading.rewards.balance_record import RecordCategory, RecordSide
 from strading.rewards.service import BalanceFilter, RewardService
-from strading.rewards.views import BalanceHistoryOut, RewardHistoryOut, RewardSummaryOut
+from strading.rewards.views import (
+    BalanceHistoryOut,
+    BalanceRecordOut,
+    RewardHistoryOut,
+    RewardSummaryOut,
+)
 
 router = APIRouter(prefix="/v1", tags=["rewards"])
 _ERRORS = error_responses(401, 422, 503)
@@ -61,3 +70,17 @@ async def balance_history(
     limit: Limit = 20,
 ) -> SuccessEnvelope[BalanceHistoryOut]:
     return success(await service.balance_history(auth, category=filter, cursor=cursor, limit=limit))
+
+
+@router.get("/balance-record", response_model=SuccessEnvelope[BalanceRecordOut], responses=_ERRORS)
+async def balance_record(
+    auth: CurrentAuth,
+    service: Rewards,
+    side: RecordSide = "INCOME",
+    category: RecordCategory = "ALL",
+    cursor: Cursor = None,
+    limit: Limit = 20,
+) -> SuccessEnvelope[BalanceRecordOut]:
+    return success(
+        await service.balance_record(auth, side=side, category=category, cursor=cursor, limit=limit)
+    )
