@@ -278,6 +278,160 @@
         "title": "BalanceHistoryOut",
         "type": "object"
       },
+      "BalanceRecordEventOut": {
+        "additionalProperties": false,
+        "description": "One Balance Record row (owner, D-084): what happened, the signed amount, the exact time\nand the remaining selling capacity after it (``None`` while pooled capacity is not legally\nenabled).",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "category": {
+            "enum": [
+              "BUY",
+              "REWARD",
+              "COMMISSION",
+              "SYSTEM",
+              "SELL"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "remaining_selling_capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signed_amount": {
+            "title": "Signed Amount",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "BUY",
+              "PURCHASE_REWARD",
+              "SALE_REWARD",
+              "SALE_REWARD_REVERSED",
+              "COMMISSION",
+              "COMMISSION_REVERSED",
+              "PROMOTIONAL_BONUS",
+              "BONUS_LOCKED",
+              "BONUS_UNLOCKED",
+              "BONUS_REVOKED",
+              "MILESTONE_REWARD",
+              "OVERPAYMENT_CORRECTION",
+              "REFUND_CORRECTION",
+              "CAPACITY_CORRECTION",
+              "LISTED",
+              "LISTING_RETURNED",
+              "SALE_DIFFERENCE"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "type",
+          "category",
+          "description",
+          "reference",
+          "amount",
+          "signed_amount",
+          "occurred_at",
+          "remaining_selling_capacity"
+        ],
+        "title": "BalanceRecordEventOut",
+        "type": "object"
+      },
+      "BalanceRecordOut": {
+        "additionalProperties": false,
+        "description": "The Balance Record (owner, D-084): one tab (INCOME or EXPENSE) and one category chip,\nnewest first. An empty ``items`` list is the empty state.",
+        "properties": {
+          "category": {
+            "enum": [
+              "ALL",
+              "BUY",
+              "REWARD",
+              "COMMISSION",
+              "SYSTEM",
+              "SELL"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceRecordEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "default": "Selling capacity is the most you can set when listing. It is not cash, cannot be withdrawn or transferred, and is not an investment.",
+            "title": "Label",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "remaining_label": {
+            "title": "Remaining Label",
+            "type": "string"
+          },
+          "remaining_shown": {
+            "title": "Remaining Shown",
+            "type": "boolean"
+          },
+          "side": {
+            "enum": [
+              "INCOME",
+              "EXPENSE"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "category",
+          "remaining_shown",
+          "remaining_label",
+          "items",
+          "next_cursor"
+        ],
+        "title": "BalanceRecordOut",
+        "type": "object"
+      },
       "BehaviourEventOut": {
         "additionalProperties": false,
         "properties": {
@@ -5150,6 +5304,30 @@
         "title": "SuccessEnvelope[BalanceHistoryOut]",
         "type": "object"
       },
+      "SuccessEnvelope_BalanceRecordOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BalanceRecordOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[BalanceRecordOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_BehaviourHistoryOut_": {
         "additionalProperties": false,
         "properties": {
@@ -8799,6 +8977,135 @@
           }
         ],
         "summary": "Balance History",
+        "tags": [
+          "rewards"
+        ]
+      }
+    },
+    "/v1/balance-record": {
+      "get": {
+        "operationId": "balance_record_v1_balance_record_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "default": "INCOME",
+              "enum": [
+                "INCOME",
+                "EXPENSE"
+              ],
+              "title": "Side",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "enum": [
+                "ALL",
+                "BUY",
+                "REWARD",
+                "COMMISSION",
+                "SYSTEM",
+                "SELL"
+              ],
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_BalanceRecordOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Balance Record",
         "tags": [
           "rewards"
         ]

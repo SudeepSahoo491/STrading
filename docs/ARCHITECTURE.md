@@ -96,7 +96,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 ### 3.3 Admin API (`admin-api` service) and Admin Web (`/admin-web`) — §35–§39, D-013
 - A separate Cloud Run service, service account, hostname and frontend. Consumer tokens are never accepted.
 - Identity-Aware Proxy + admin login (password + MFA) + RBAC + step-up for sensitive actions + short session timeout (§36).
-- Includes the super admin bootstrap/recovery (D-011), admin invitations (D-012), SUPER_ADMIN-only staff actions with no second approval (D-080; ADMIN permissions are delegated later), remote config and feature flags (§39, D-032) and audit log viewing (§67).
+- Includes the super admin bootstrap, login and recovery (D-011, D-082), admin invitations (D-012, D-083 item 1), sessions for the web and the separate Android Super Admin app (D-083 items 3 and 4), SUPER_ADMIN-only staff actions with no second approval (D-080; ADMIN permissions are delegated later), remote config and feature flags (§39, D-032) and audit log viewing (§67).
 - It shares the domain/service package with `api`, so business rules are not duplicated. It only exposes admin use cases.
 
 ### 3.4 Workers — §2, §16, §17, §44, §58, §73, §80
@@ -291,7 +291,8 @@ The rights and resale check (§6, 7 conditions) → capacity reservation → lis
 | Android upload key / app signing key | owner's secure keystore / Play App Signing, never in repo | P11 release |
 | TLS certificates / domains for api + admin hosts | Google-managed certificates, DNS | P12 |
 | IAP OAuth consent/client for the admin host | GCP | P10/P12 |
-| Email-sending provider (only if email OTP is chosen for the super admin, D-011) | Secret Manager | P10 |
+| ~~Email-sending provider (only if email OTP is chosen for the super admin, D-011)~~ not needed: Google OIDC only (D-082) | — | — |
+| Google OAuth client for the Super Admin's Gmail verification (D-082; client configuration, any secret in Secret Manager) | Secret Manager | P12 |
 | Third-party SMS OTP provider (only if Firebase is replaced) | Secret Manager | optional |
 | Git hosting (GitHub) and CI identity via Workload Identity Federation | CI config, no stored keys | P1 (owner creates the remote) |
 | Future: payment provider / payout provider / bank reconciliation credentials | Secret Manager, per env, sandbox in non-prod | not in current scope |

@@ -68,7 +68,11 @@ from strading.db.models.orders import (
     PayoutDestination,
     SellerPaymentStatement,
 )
-from strading.db.models.overrides import CapacityOverride, CapacityOverrideAudit
+from strading.db.models.overrides import (
+    CapacityOverride,
+    CapacityOverrideAction,
+    CapacityOverrideAudit,
+)
 from strading.db.models.products import (
     ContentMatchSignal,
     FingerprintBand,
@@ -138,6 +142,7 @@ __all__ = [
     "CapacityConsumption",
     "CapacityLot",
     "CapacityOverride",
+    "CapacityOverrideAction",
     "CapacityOverrideAudit",
     "CapacityReservation",
     "CapacityReservationClosure",

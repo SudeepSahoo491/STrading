@@ -205,6 +205,7 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 | GET `/v1/rewards/summary` | [PDF] D-072 | **Built in P7.** `{today, total}`, each `{purchase_rewards, confirmed_referral_commission, total_reward}` (C-014), plus the non-cash label. "Today" is the India Standard Time day. The ₹5 sale reward and the promotional bonus are not components. |
 | GET `/v1/rewards/history` | [PDF] | **Built in P7.** Reward-ledger entries (purchase reward, the ₹5 "Bonus for successful selling"), cursor-paginated, plus `promotional_bonus: {bonus_id, amount, state (USABLE, LOCKED, REVOKED), description, granted_at}` as its own line (D-070). |
 | GET `/v1/balance-history?filter=ALL\|BUY\|REWARD\|SELL\|COMMISSION` | [proposed] §31 | **Built in P7.** Separate categories; the promotional bonus is its own REWARD entry (D-070). Each event has `{transaction_id, date, description, amount{paise,display}, status}`. No combined wallet. |
+| GET `/v1/balance-record?side=INCOME\|EXPENSE&category=ALL\|BUY\|REWARD\|COMMISSION\|SYSTEM\|SELL` | [owner] D-084 | **Built 2026-10-04.** The Balance Record: Income chips ALL, BUY, REWARD, COMMISSION, SYSTEM; Expense chips ALL, SELL, SYSTEM (another chip is `422`). Newest first, cursor-paginated; an empty `items` list is the empty state. Each row `{event_id, type, category, description, reference, amount{paise,display}, signed_amount, occurred_at, remaining_selling_capacity}`; `remaining_selling_capacity` and `remaining_shown` are null/false while pooled capacity is not legally enabled. Recorded events only: Method 1 adjustments appear one row each; the private override never appears and is excluded from the values. `remaining_label` = "Remaining selling capacity"; never a wallet or cash. |
 | GET `/v1/behaviour/summary` | [PDF] | **Built in P8.** `{points_display:"8.0 / 10", points, restricted, restrictions[] (BEHAVIOUR_FLOOR, REFERRAL_ACCOUNTABILITY, ADMIN_DECISION), open_cases[{case_id, case_type, help_requested}], rules_version, rules_text}`. Works while restricted. |
 | GET `/v1/behaviour/history` | [PDF] | **Built in P8.** Events newest first: `{rule_code, description, change, points_before, points_after, order_id, created_at}`, cursor-paginated. |
 | POST `/v1/behaviour/help-request` | [proposed] D-076 | **Built in P8.** Records a help request on each of the caller's open intervention or referral-accountability cases (an admin restores points only after the user asks). Idempotent; `409` when no case is open. |
@@ -262,21 +263,21 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 | POST `/v1/admin/adjustments/{id}/unhide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Audited. |
 | POST `/v1/admin/freezes` | 🔁 | `{subject_type: USER\|LISTING\|SETTLEMENT\|ORDER\|REFERRAL_CODE, subject_id, action: FREEZE\|UNFREEZE\|BLOCK\|UNBLOCK, reason, case_id}` 🔐 |
 | POST `/v1/admin/penalties` | 🔁 | `{incident_id, case_id, amount_paise (the exact amount the admin enters), reason}` 🔐. No formula or policy amount (owner, Q-054, D-076 item 4). |
-| POST `/v1/admin/config` | 🔁 | `{key, value, class, reason, effective_from}`. Rules per D-032. |
+| POST `/v1/admin/config` | 🔁 | `{key, value, class, reason, effective_from}`. Rules per D-032 as reconciled by D-083 item 6 and D-085: SUPER_ADMIN only; the global reward rate and fixed reward are published as a new versioned `rewards.default` policy with step-up, reason and `effective_from` (orders keep their snapshot); the referral commission and platform fee are not editable. |
 
 **Action endpoints [proposed]:** needed so that PDF admin capabilities are explicit, typed and audited rather than generic.
 
 | Method & path | Purpose (PDF §) |
 |---|---|
 | POST `/v1/admin/bootstrap` | one-time super admin setup (§36, D-011) |
-| POST `/v1/admin/auth/login`, `/mfa/verify`, `/step-up`, `/logout`, `/recovery/*` | admin authentication (§36) |
-| POST `/v1/admin/invitations`, POST `/v1/admin/admins/{id}/approve \| suspend \| roles` | recruitment (§36, D-012) |
+| POST `/v1/admin/auth/login`, `/mfa/verify`, `/step-up`, `/logout`, `/recovery/*` | admin authentication (§36). Super Admin (D-082): password, Firebase phone OTP, Google OIDC with the primary trusted Gmail, authenticator code; recovery needs phone OTP and both Gmail accounts, then a 24-hour wait. Sessions per D-083 item 3 (web, Android admin app). |
+| POST `/v1/admin/invitations`, POST `/v1/admin/admins/{id}/approve \| suspend \| roles` | recruitment (§36, D-012, D-083 item 1); approved ADMIN accounts have zero permissions |
 | POST `/v1/admin/payment-review-cases/{id}/decision` | VERIFY/REJECT → triggers finalization (§15, §56) 🔐 🔁. SUPER_ADMIN (D-080 item 1). VERIFY is never allowed without the seller's required evidence (D-059), nor below the order amount (D-058 item e, D-080 item 7). |
 | ~~POST `/v1/admin/payment-review-cases/{id}/assign`~~ | Withdrawn for now: SUPER_ADMIN decides every case (D-080 item 1). Assignment returns only if the owner delegates review to ADMIN. |
 | POST `/v1/admin/payment-review-cases/{id}/request-evidence` | §15 |
 | POST `/v1/admin/moderation/{id}/decision` | approve/reject listing (§13, §34) |
 | POST `/v1/admin/reports/{id}/action` | §11 and §33 actions |
-| POST `/v1/admin/reward-overrides` | §10 🔐 🔁: SUPER_ADMIN, or an ADMIN holding the delegated capability; lowering only for a delegated ADMIN; targets **exactly one product or one listing** (never a user, a seller, all products or an order; D-065 item 2); records actor, rate, fixed component, previous value, reason or case, start, expiry. Affects future orders only. |
+| POST `/v1/admin/reward-overrides` | §10 🔐 🔁: SUPER_ADMIN, or an ADMIN holding the delegated capability; lowering only for a delegated ADMIN; never above the global maximum in force (D-085); targets **exactly one product or one listing** (never a user, a seller, all products or an order; D-065 item 2); records actor, rate, fixed component, previous value, reason or case, start, expiry. Affects future orders only. |
 | POST `/v1/admin/admins/{id}/capabilities` | SUPER_ADMIN only 🔐: grant or revoke a delegated capability such as the reward override (D-064 item 3). Audited. |
 | POST `/v1/admin/refunds` | §64 🔐 🔁 (the "POST /refunds" in the §57 list) |
 | POST `/v1/admin/pricing-disputes/{id}/resolve` | §38 |
@@ -287,6 +288,7 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 | POST `/v1/admin/support/tickets/{id}/messages`, PATCH `…/messages/{mid}` (creates a revision) | §32, D-010 |
 | ~~POST `/v1/admin/approvals/{id}/approve \| reject`~~ | Withdrawn: no second approval (D-080 item 2). |
 | POST `/v1/admin/feature-flags` | §35, D-032 (super admin 🔐) |
+| GET/POST `/v1/admin/private-overrides`, POST `…/{id}/hide \| unhide \| revoke \| reinstate`, GET `…/{id}/actions`, GET `…/verify` | the **Private Balance Overrides** section (Method 2; D-080 item 3, D-083 item 2, D-084), SUPER_ADMIN 🔐 only: a signed delta for a selected user (never `SET_TO_TARGET`), the security records (hidden ones on request), hide/unhide (visibility) and revoke/reinstate (effect), all recorded in append-only hash chains; nothing is deleted. Service layer built 2026-10-04; endpoints in P10. Separate from **Normal Balance/Capacity Adjustments** (`POST /v1/admin/adjustments`, Method 1). |
 | GET `/v1/admin/system-health` | §35 |
 
 ---

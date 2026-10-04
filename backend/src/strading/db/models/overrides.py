@@ -12,6 +12,11 @@ Deliberately separate from every financial ledger:
   in its own SHA-256 hash chain assigned by a database trigger. Readable only by the admin role
   (the SUPER_ADMIN security area), never by the reporting role that reads the general audit log.
   A deferred database trigger refuses to commit an override without its record.
+* ``CapacityOverrideAction`` (``audit.capacity_override_actions``, append-only; migration
+  ``0013_private_override_actions``, D-084): every later ``HIDE``/``UNHIDE`` (visibility in the
+  Private Balance Overrides list) and ``REVOKE``/``REINSTATE`` (the operational effect), in its
+  own hash chain; a trigger allows only a valid change of state. Since 0013 an override is
+  ``DELTA`` only.
 """
 
 from __future__ import annotations
@@ -25,7 +30,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from strading.db.base import Base
 
-OVERRIDE_KINDS = ("DELTA", "SET_TO_TARGET")
+OVERRIDE_KINDS = ("DELTA", "SET_TO_TARGET")  # 0012; new rows are DELTA only (0013, D-084)
+OVERRIDE_ACTIONS = ("HIDE", "UNHIDE", "REVOKE", "REINSTATE")
 
 
 def _now() -> Mapped[datetime]:
@@ -36,6 +42,7 @@ class CapacityOverride(Base):
     __tablename__ = "capacity_overrides"
     __table_args__ = (
         CheckConstraint("kind IN ('DELTA', 'SET_TO_TARGET')", name="kind"),
+        CheckConstraint("kind = 'DELTA'", name="delta_only"),
         CheckConstraint("amount_paise <> 0", name="amount"),
         CheckConstraint("new_total_paise = previous_total_paise + amount_paise", name="totals"),
         CheckConstraint("char_length(reason) BETWEEN 1 AND 2000", name="reason"),
@@ -73,6 +80,30 @@ class CapacityOverrideAudit(Base):
     new_total_paise: Mapped[int] = mapped_column(BigInteger)
     amount_paise: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    row_hash: Mapped[str] = mapped_column(String(64))
+
+
+class CapacityOverrideAction(Base):
+    __tablename__ = "capacity_override_actions"
+    __table_args__ = (
+        CheckConstraint("action IN ('HIDE', 'UNHIDE', 'REVOKE', 'REINSTATE')", name="action"),
+        CheckConstraint("char_length(reason) BETWEEN 1 AND 2000", name="reason"),
+        Index("ix_capacity_override_actions_override_id", "override_id"),
+        {"schema": "audit"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    chain_position: Mapped[int] = mapped_column(BigInteger, unique=True)
+    request_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True)
+    override_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ledger.capacity_overrides.id")
+    )
+    override_public_id: Mapped[str] = mapped_column(String(20))
+    action: Mapped[str] = mapped_column(String(16))
+    actor_staff_id: Mapped[str] = mapped_column(String(32))
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     prev_hash: Mapped[str] = mapped_column(String(64))

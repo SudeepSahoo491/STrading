@@ -76,3 +76,56 @@ class BalanceHistoryOut(StrictModel):
 
     items: list[BalanceEventOut]
     next_cursor: str | None
+
+
+BalanceRecordType = Literal[
+    "BUY",
+    "PURCHASE_REWARD",
+    "SALE_REWARD",
+    "SALE_REWARD_REVERSED",
+    "COMMISSION",
+    "COMMISSION_REVERSED",
+    "PROMOTIONAL_BONUS",
+    "BONUS_LOCKED",
+    "BONUS_UNLOCKED",
+    "BONUS_REVOKED",
+    "MILESTONE_REWARD",
+    "OVERPAYMENT_CORRECTION",
+    "REFUND_CORRECTION",
+    "CAPACITY_CORRECTION",
+    "LISTED",
+    "LISTING_RETURNED",
+    "SALE_DIFFERENCE",
+]
+
+
+class BalanceRecordEventOut(StrictModel):
+    """One Balance Record row (owner, D-084): what happened, the signed amount, the exact time
+    and the remaining selling capacity after it (``None`` while pooled capacity is not legally
+    enabled)."""
+
+    event_id: str
+    type: BalanceRecordType
+    category: Literal["BUY", "REWARD", "COMMISSION", "SYSTEM", "SELL"]
+    description: str
+    reference: str
+    amount: MoneyOut
+    signed_amount: str
+    occurred_at: datetime
+    remaining_selling_capacity: MoneyOut | None
+
+
+class BalanceRecordOut(StrictModel):
+    """The Balance Record (owner, D-084): one tab (INCOME or EXPENSE) and one category chip,
+    newest first. An empty ``items`` list is the empty state."""
+
+    side: Literal["INCOME", "EXPENSE"]
+    category: Literal["ALL", "BUY", "REWARD", "COMMISSION", "SYSTEM", "SELL"]
+    remaining_shown: bool
+    remaining_label: str
+    items: list[BalanceRecordEventOut]
+    next_cursor: str | None
+    label: str = (
+        "Selling capacity is the most you can set when listing. It is not cash, cannot be "
+        "withdrawn or transferred, and is not an investment."
+    )
