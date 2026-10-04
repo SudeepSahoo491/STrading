@@ -19,6 +19,7 @@ from strading.api.routes.order_schemas import DestinationCreateIn, FileIn, Listi
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
+    READ_LIMIT,
     IntegrityCheck,
     StepUpAuth,
     auth_services,
@@ -83,6 +84,7 @@ ListingGuard = Annotated[
     "/payment-destinations",
     response_model=SuccessEnvelope[DestinationListOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def list_destinations(auth: Seller, service: Service, request: Request) -> Any:
     async with request.app.state.db.transaction() as session:

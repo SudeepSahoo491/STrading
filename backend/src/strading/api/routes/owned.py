@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth, auth_services
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth, auth_services
 from strading.core.envelope import SuccessEnvelope, success
 from strading.owned.service import OwnedThingsService
 from strading.owned.views import (
@@ -49,7 +49,10 @@ LicenceId = Annotated[str, Path(max_length=40)]
 
 
 @router.get(
-    "/owned-items", response_model=SuccessEnvelope[OwnedItemListOut], responses=_READ_ERRORS
+    "/owned-items",
+    response_model=SuccessEnvelope[OwnedItemListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def list_owned_items(
     auth: CurrentAuth,
@@ -64,6 +67,7 @@ async def list_owned_items(
     "/owned-items/{license_id}",
     response_model=SuccessEnvelope[OwnedItemOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_owned_item(
     license_id: LicenceId, auth: CurrentAuth, service: Owned

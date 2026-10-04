@@ -23,6 +23,7 @@ from strading.api.routes.listing_schemas import ListingCreateIn, ListingLimitIn,
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
+    READ_LIMIT,
     CurrentAuth,
     auth_services,
     authenticated_principal,
@@ -75,7 +76,12 @@ CancelGuard = Annotated[
 
 
 # ---- discovery ------------------------------------------------------------------------
-@router.get("/listings", response_model=SuccessEnvelope[DiscoveryOut], responses=_READ_ERRORS)
+@router.get(
+    "/listings",
+    response_model=SuccessEnvelope[DiscoveryOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def discover_listings(
     auth: CurrentAuth,
     service: Service,
@@ -92,7 +98,12 @@ async def discover_listings(
     )
 
 
-@router.get("/listings/my", response_model=SuccessEnvelope[ListingListOut], responses=_READ_ERRORS)
+@router.get(
+    "/listings/my",
+    response_model=SuccessEnvelope[ListingListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def my_listings(
     auth: CurrentAuth,
     service: Service,
@@ -158,6 +169,7 @@ async def create_listing(
     "/listings/{listing_id}",
     response_model=SuccessEnvelope[ListingOut | PublicListingOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_listing(
     listing_id: str, auth: CurrentAuth, service: Service

@@ -142,7 +142,7 @@ The service layer enforces this today (`auth.staff.SUPER_ADMIN_ONLY`; an ADMIN p
   - serializable or explicit locking in the finalization transaction
   - race tests are mandatory
 - **Errors:** the uniform envelope and stable error codes (e.g. `PAYMENT_PENDING`, `PRICE_LIMIT_EXCEEDED`, `FORBIDDEN`, `NOT_FOUND`). Clients never see SQL errors, stack traces, secrets, provider credentials, fraud details or admin notes (§60). Authorization failures on other users' objects return `NOT_FOUND`, so existence is not leaked.
-- **Rate limiting** at the edge and per user/device/endpoint class (D-028).
+- **Rate limiting** at the edge and per user/device/endpoint class (D-028). Every authenticated consumer GET also counts against one per-user read bucket, `api.read.user`, 120 per 60 seconds, keyed by the user and never by the requested resource ID, checked after authentication and before any object lookup (owner, Q-061, D-086). Rate limiting is the control for read flooding; there is no negative cache, Bloom filter or object cache.
 - **CORS:** consumer API has none (mobile only); the admin API allows only the admin origin.
 
 ---

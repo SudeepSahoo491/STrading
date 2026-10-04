@@ -5,6 +5,8 @@
   revocation and deleted accounts take effect immediately (D-005).
 * ``authenticated_principal``: the idempotency ``PrincipalResolver`` for money, entitlement
   and evidence endpoints (P6 onward). It returns the caller's public user ID.
+* ``READ_LIMIT``: the per-user read limit (``api.read.user``, owner Q-061) on authenticated
+  consumer GET routes.
 * ``require_capability(name)``: the D-031 gate. Non-active accounts get
   ``ACCOUNT_RESTRICTED``, missing terms get ``TERMS_NOT_ACCEPTED`` (§0A).
 * ``require_step_up``: a fresh OTP re-authentication within the configured window (§48).
@@ -75,6 +77,27 @@ async def _current_auth(
 
 
 CurrentAuth = Annotated[AuthContext, Depends(_current_auth)]
+
+READ_BUCKET = "api.read.user"
+
+
+async def enforce_read_limit(request: Request, auth: CurrentAuth) -> None:
+    """The per-user read limit (owner, Q-061): every authenticated consumer GET counts against
+    one bucket keyed by the caller's public user ID, never by the requested resource ID, so a
+    client cannot reset it by changing the ID in the URL. It runs after authentication and
+    before any authorization or object lookup, so a ``429`` never depends on whether an object
+    exists. It reuses the shared limiter (Redis, failing closed with ``503``)."""
+    services = auth_services(request)
+    await services.rate_limiter.hit(
+        READ_BUCKET,
+        auth.user_public_id,
+        limit=services.settings.api_read_limit_per_user,
+        window_seconds=services.settings.api_read_window_seconds,
+    )
+
+
+# Added to each authenticated consumer GET route's ``dependencies`` (one dependency for all).
+READ_LIMIT = Depends(enforce_read_limit)
 
 
 async def authenticated_principal(request: Request) -> str:

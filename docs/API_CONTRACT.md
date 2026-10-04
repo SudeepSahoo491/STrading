@@ -22,7 +22,7 @@ This is a *contract plan*. The OpenAPI schema generated in Phase 1 onward become
 - **Validation:** Pydantic models with `extra="forbid"` (mass-assignment protection), strict types, string length limits and enum checks.
 - **Money in responses:** `{ "amount_paise": 212900, "display": "₹2,129" }`. The client never computes money.
 - **Pagination:** cursor-based, `?cursor=…&limit≤50`.
-- **Rate limits:** per D-028. `429 RATE_LIMITED` includes `error.retry_after_seconds` and a `Retry-After` header (D-045).
+- **Rate limits:** per D-028. `429 RATE_LIMITED` includes `error.retry_after_seconds` and a `Retry-After` header (D-045). Every authenticated consumer `GET` may answer `429` from the per-user read bucket (120 per 60 seconds, owner Q-061, D-086), except the licence certificate (its own bucket) and Owned Things content streaming (bound to a rate-limited content session).
 - **Request size (§49, D-046):** every request body is limited to `STRADING_MAX_REQUEST_BODY_BYTES` (64 KiB by default). A larger declared or streamed body returns `413 PAYLOAD_TOO_LARGE`; a malformed or repeated `Content-Length` returns HTTP 400 `VALIDATION_ERROR`. Files never pass through the API: they go to storage through signed URLs (P4).
 
 ### Response envelope (§60)

@@ -17,7 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth
 from strading.behaviour.service import BehaviourService
 from strading.behaviour.views import BehaviourHistoryOut, BehaviourSummaryOut, HelpRequestOut
 from strading.core.envelope import SuccessEnvelope, success
@@ -39,14 +39,24 @@ Cursor = Annotated[str | None, Query(max_length=200)]
 Limit = Annotated[int, Query(ge=1, le=50)]
 
 
-@router.get("/summary", response_model=SuccessEnvelope[BehaviourSummaryOut], responses=_ERRORS)
+@router.get(
+    "/summary",
+    response_model=SuccessEnvelope[BehaviourSummaryOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def behaviour_summary(
     auth: CurrentAuth, service: Behaviour
 ) -> SuccessEnvelope[BehaviourSummaryOut]:
     return success(await service.summary(auth))
 
 
-@router.get("/history", response_model=SuccessEnvelope[BehaviourHistoryOut], responses=_ERRORS)
+@router.get(
+    "/history",
+    response_model=SuccessEnvelope[BehaviourHistoryOut],
+    responses=_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def behaviour_history(
     auth: CurrentAuth, service: Behaviour, cursor: Cursor = None, limit: Limit = 20
 ) -> SuccessEnvelope[BehaviourHistoryOut]:

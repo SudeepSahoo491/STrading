@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
+    READ_LIMIT,
     CurrentAuth,
     auth_services,
     authenticated_principal,
@@ -57,6 +58,7 @@ ReviewGuard = Annotated[
     "/products/{product_id}/reviews",
     response_model=SuccessEnvelope[ReviewListOut],
     responses=error_responses(401, 404, 422, 503),
+    dependencies=[READ_LIMIT],
 )
 async def list_reviews(
     product_id: ProductId,

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import Response
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth, auth_services
+from strading.auth.dependencies import READ_LIMIT, CurrentAuth, auth_services
 from strading.core.envelope import SuccessEnvelope, success
 from strading.licences.service import LicenceService
 from strading.licences.views import CertificateGrantOut, LicenceListOut, LicenceOut
@@ -34,7 +34,12 @@ Licences = Annotated[LicenceService, Depends(licence_service)]
 LicenceId = Annotated[str, Path(max_length=40)]
 
 
-@router.get("/licenses", response_model=SuccessEnvelope[LicenceListOut], responses=_READ_ERRORS)
+@router.get(
+    "/licenses",
+    response_model=SuccessEnvelope[LicenceListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def list_licences(
     auth: CurrentAuth,
     service: Licences,
@@ -45,7 +50,10 @@ async def list_licences(
 
 
 @router.get(
-    "/licenses/{license_id}", response_model=SuccessEnvelope[LicenceOut], responses=_READ_ERRORS
+    "/licenses/{license_id}",
+    response_model=SuccessEnvelope[LicenceOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def get_licence(
     license_id: LicenceId, auth: CurrentAuth, service: Licences
@@ -72,6 +80,7 @@ async def certificate(
         200: {"content": {"application/pdf": {}}, "description": "The licence certificate."},
         **error_responses(401, 403, 404, 422, 503),
     },
+    dependencies=[READ_LIMIT],
 )
 async def certificate_document(
     grant_id: Annotated[str, Path(max_length=40)], auth: CurrentAuth, service: Licences

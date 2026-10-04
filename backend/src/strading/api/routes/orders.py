@@ -28,6 +28,7 @@ from strading.api.routes.order_schemas import (
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
+    READ_LIMIT,
     CurrentAuth,
     IntegrityCheck,
     auth_services,
@@ -141,7 +142,12 @@ async def create_order(
     return await guard.run(operation)
 
 
-@router.get("/orders", response_model=SuccessEnvelope[OrderListOut], responses=_READ_ERRORS)
+@router.get(
+    "/orders",
+    response_model=SuccessEnvelope[OrderListOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def list_orders(
     auth: CurrentAuth,
     service: Orders,
@@ -152,7 +158,12 @@ async def list_orders(
     return success(await service.list_orders(auth, role=role, cursor=cursor, limit=limit))
 
 
-@router.get("/orders/{order_id}", response_model=SuccessEnvelope[OrderOut], responses=_READ_ERRORS)
+@router.get(
+    "/orders/{order_id}",
+    response_model=SuccessEnvelope[OrderOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
 async def get_order(order_id: str, auth: CurrentAuth, service: Orders) -> SuccessEnvelope[OrderOut]:
     """The authoritative status; the app re-fetches and never assumes success (§62)."""
     return success(await service.get_order(auth, order_id))
@@ -162,6 +173,7 @@ async def get_order(order_id: str, auth: CurrentAuth, service: Orders) -> Succes
     "/orders/{order_id}/verification-status",
     response_model=SuccessEnvelope[VerificationStatusOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def verification_status(
     order_id: str, auth: CurrentAuth, service: Orders
@@ -173,6 +185,7 @@ async def verification_status(
     "/transaction-verification/{order_id}",
     response_model=SuccessEnvelope[VerificationStatusOut],
     responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
 )
 async def transaction_verification(
     order_id: str, auth: CurrentAuth, service: Orders
