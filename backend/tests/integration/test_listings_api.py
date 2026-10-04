@@ -16,8 +16,8 @@ from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import database, execute, set_user_status
 from tests.integration.listing_helpers import (
     ADMIN_ACTOR,
-    MODERATOR,
     RUPEE,
+    SUPER,
     P5Env,
     SeededLicence,
     enable_pooled,
@@ -435,9 +435,7 @@ async def test_discovery_bands_sorting_paging_and_availability(db_urls: DbUrls) 
 
         # Frozen listing, frozen product and a suspended seller are never shown.
         async with database(db_urls.admin) as admin, admin.transaction() as session:
-            await freeze_listing(
-                session, MODERATOR, listing_public_id=ids[120_000], reason="report"
-            )
+            await freeze_listing(session, SUPER, listing_public_id=ids[120_000], reason="report")
         await execute(
             db_urls.migrator,
             "UPDATE core.products SET status = 'FROZEN' WHERE id = "

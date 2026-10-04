@@ -35,8 +35,9 @@ from tests.integration.order_helpers import (
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 PRICE = 2129 * RUPEE
-FINANCE = StaffPrincipal("ADM-FIN000000001", frozenset({"FINANCE"}))
-SUPPORT = StaffPrincipal("ADM-SUP000000001", frozenset({"SUPPORT_AGENT"}))
+# D-080 item 1: SUPER_ADMIN decides; ADMIN has no permission yet.
+SUPER = StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"}))
+ADMIN = StaffPrincipal("ADM-ADMIN0000001", frozenset({"ADMIN"}))
 SEEDS = (11, 23, 37)
 ORDERS_PER_SEED = 3
 MAX_STEPS = 6
@@ -155,7 +156,7 @@ class _Walk:
         await self._staff(
             lambda s: review.approve_payment(
                 s,
-                FINANCE,
+                SUPER,
                 order_public_id=self.order_id,
                 amount_received_paise=self.rng.choice((PRICE, PRICE - RUPEE, PRICE + RUPEE)),
                 reason="property test",
@@ -165,7 +166,7 @@ class _Walk:
     async def reject(self) -> None:
         await self._staff(
             lambda s: review.reject_payment(
-                s, FINANCE, order_public_id=self.order_id, reason="property test"
+                s, SUPER, order_public_id=self.order_id, reason="property test"
             )
         )
 
@@ -173,7 +174,7 @@ class _Walk:
         await self._staff(
             lambda s: review.cancel_order(
                 s,
-                FINANCE,
+                SUPER,
                 order_public_id=self.order_id,
                 reason_code="SELLER_EVIDENCE_MISSING",
                 reason="property test",
@@ -183,21 +184,21 @@ class _Walk:
     async def request_evidence(self) -> None:
         await self._staff(
             lambda s: review.request_additional_evidence(
-                s, SUPPORT, order_public_id=self.order_id, party="SELLER", note="property test"
+                s, SUPER, order_public_id=self.order_id, party="SELLER", note="property test"
             )
         )
 
     async def freeze(self) -> None:
         await self._staff(
             lambda s: review.freeze_order(
-                s, FINANCE, order_public_id=self.order_id, reason="property test"
+                s, SUPER, order_public_id=self.order_id, reason="property test"
             )
         )
 
     async def unfreeze(self) -> None:
         await self._staff(
             lambda s: review.unfreeze_order(
-                s, FINANCE, order_public_id=self.order_id, reason="property test"
+                s, SUPER, order_public_id=self.order_id, reason="property test"
             )
         )
 

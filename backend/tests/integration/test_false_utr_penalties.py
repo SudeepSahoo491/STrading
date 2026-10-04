@@ -29,10 +29,8 @@ from tests.integration.order_helpers import (
 )
 from tests.integration.p8_helpers import (
     ADMIN,
-    FINANCE,
-    MODERATOR,
     PRICE,
-    SUPPORT,
+    SUPER,
     admin_session,
     points,
     uid_of,
@@ -45,14 +43,14 @@ CHECK_VIOLATION = "23514"
 PENALTY = 25_000  # the exact amount the admin enters for this case (₹250)
 
 
-async def _mark(db_urls: DbUrls, order_id: str, principal: object = FINANCE) -> Any:
+async def _mark(db_urls: DbUrls, order_id: str, principal: object = SUPER) -> Any:
     async with admin_session(db_urls) as session:
         return await false_utr.mark_false_utr(
             session, principal, order_public_id=order_id, reason="No genuine payment found"
         )
 
 
-async def _apply(db_urls: DbUrls, incident: str, amount: Any, principal: object = ADMIN) -> str:
+async def _apply(db_urls: DbUrls, incident: str, amount: Any, principal: object = SUPER) -> str:
     async with admin_session(db_urls) as session:
         return await false_utr.apply_penalty(
             session,
@@ -103,12 +101,12 @@ async def test_the_third_incident_opens_a_case_and_the_admin_sets_the_penalty(
         uid = await uid_of(env, buyer)
         first = await under_review(env, buyer)
         # Only staff who decide payment reviews may mark an incident.
-        for principal in (SUPPORT, MODERATOR, object()):
+        for principal in (ADMIN, object()):
             assert await _error(_mark(db_urls, first, principal)) == "FORBIDDEN"
         marked = [await _mark(db_urls, first)]
         assert await _error(_mark(db_urls, first)) == "CONFLICT_STATE"  # once per order
         second = await under_review(env, buyer)
-        marked.append(await _mark(db_urls, second, ADMIN))
+        marked.append(await _mark(db_urls, second, SUPER))
         assert [(m.incident_no, m.penalty_case_id) for m in marked] == [(1, None), (2, None)]
         assert await _cases(db_urls, uid) == []
         third = await under_review(env, buyer)
@@ -128,8 +126,8 @@ async def test_the_third_incident_opens_a_case_and_the_admin_sets_the_penalty(
         )
         # Only an admin decides; the amount must be a valid positive amount; only a qualifying
         # incident awaiting a decision.
-        assert await _error(_apply(db_urls, marked[2].incident_id, PENALTY, FINANCE)) == "FORBIDDEN"
-        assert await _error(_apply(db_urls, marked[2].incident_id, PENALTY, SUPPORT)) == "FORBIDDEN"
+        assert await _error(_apply(db_urls, marked[2].incident_id, PENALTY, ADMIN)) == "FORBIDDEN"
+        assert await _error(_apply(db_urls, marked[2].incident_id, PENALTY, ADMIN)) == "FORBIDDEN"
         for bad in (0, -5, 1.5, "250"):
             assert await _error(_apply(db_urls, marked[2].incident_id, bad)) == "VALIDATION_ERROR"
         assert await _error(_apply(db_urls, marked[0].incident_id, PENALTY)) == "CONFLICT_STATE"
@@ -142,7 +140,7 @@ async def test_the_third_incident_opens_a_case_and_the_admin_sets_the_penalty(
             "ON c.id = e.case_id WHERE e.public_id = :p",
             {"p": entry},
         )
-        assert row[0][:4] == (-PENALTY, "STF-ADMIN", PRICE, case)
+        assert row[0][:4] == (-PENALTY, "STF-SUPER", PRICE, case)
         assert (await _cases(db_urls, uid))[0][1] == "RESOLVED"
         assert await _error(_apply(db_urls, marked[2].incident_id, PENALTY)) == "CONFLICT_STATE"
         # A later incident goes through the same admin decision (no formula): another exact
@@ -156,7 +154,7 @@ async def test_the_third_incident_opens_a_case_and_the_admin_sets_the_penalty(
         fifth = await _mark(db_urls, await under_review(env, buyer))
         async with admin_session(db_urls) as session:
             await false_utr.decide_no_penalty(
-                session, ADMIN, incident_public_id=fifth.incident_id, reason="Bank delay proven"
+                session, SUPER, incident_public_id=fifth.incident_id, reason="Bank delay proven"
             )
         assert await _balance(db_urls, uid) == -(PENALTY + 7_777)
         assert [c[1] for c in await _cases(db_urls, uid)] == ["RESOLVED"] * 3
@@ -249,7 +247,7 @@ async def test_settlements_reversals_and_immutability(db_urls: DbUrls) -> None:
         uid = await uid_of(env, buyer)
         _, penalty_id = await _penalized(env, buyer)
 
-        async def settle(amount: int, principal: object = FINANCE) -> str:
+        async def settle(amount: int, principal: object = SUPER) -> str:
             async with admin_session(db_urls) as session:
                 return await false_utr.record_settlement(
                     session,
@@ -262,10 +260,10 @@ async def test_settlements_reversals_and_immutability(db_urls: DbUrls) -> None:
         async def reverse() -> str:
             async with admin_session(db_urls) as session:
                 return await false_utr.reverse_penalty(
-                    session, ADMIN, penalty_entry_id=penalty_id, reason="Staff correction"
+                    session, SUPER, penalty_entry_id=penalty_id, reason="Staff correction"
                 )
 
-        assert await _error(settle(100, SUPPORT)) == "FORBIDDEN"
+        assert await _error(settle(100, ADMIN)) == "FORBIDDEN"
         await settle(1_000)
         assert await _balance(db_urls, uid) == -(PENALTY - 1_000)
         assert await _error(settle(PENALTY)) == "VALIDATION_ERROR"  # never more than owed
@@ -326,7 +324,7 @@ async def test_a_penalty_can_be_reversed_while_outstanding(db_urls: DbUrls) -> N
         async with admin_session(db_urls) as session:
             await false_utr.reverse_penalty(
                 session,
-                ADMIN,
+                SUPER,
                 penalty_entry_id=penalty_id,
                 reason="The third incident was a bank delay, not a false UTR",
             )
@@ -334,5 +332,5 @@ async def test_a_penalty_can_be_reversed_while_outstanding(db_urls: DbUrls) -> N
         with pytest.raises(AppError):
             async with admin_session(db_urls) as session:
                 await false_utr.reverse_penalty(
-                    session, ADMIN, penalty_entry_id=penalty_id, reason="again"
+                    session, SUPER, penalty_entry_id=penalty_id, reason="again"
                 )

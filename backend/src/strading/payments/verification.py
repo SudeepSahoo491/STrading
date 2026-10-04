@@ -64,7 +64,7 @@ from strading.orders.policies import (
     SellerTimeoutPolicy,
     required,
 )
-from strading.orders.transitions import lock_order, move_order
+from strading.orders.transitions import freeze_settlement, lock_order, move_order
 from strading.payments.finalization import (
     FinalizationBlockedError,
     FinalizationRequest,
@@ -72,12 +72,14 @@ from strading.payments.finalization import (
 )
 from strading.payments.fraud import FraudSignalService, Signal
 from strading.payments.matching import (
+    InstructionFacts,
     IntegrityFacts,
     MatchFacts,
     MatchResult,
     OcrFacts,
     SideEvidence,
     SignalFact,
+    amount_only_mismatch,
     match,
 )
 
@@ -158,6 +160,8 @@ class EvidenceMatchAdapter:
     def __init__(self) -> None:
         self.signals: list[Signal] = []
         self.policy: MatchingPolicy | None = None
+        # The amount both parties reported as paid (used only when it alone is the problem).
+        self.agreed_amount_paise: int | None = None
 
     async def _side(self, session: AsyncSession, order_id: uuid.UUID, role: str) -> _Side | None:
         row = (
@@ -216,6 +220,22 @@ class EvidenceMatchAdapter:
             amount_confidence=row.amount_confidence,
             route=row.route_value,
             route_confidence=row.route_confidence,
+            txn_date=row.txn_date,
+            txn_time=row.txn_time,
+            datetime_confidence=row.datetime_confidence,
+            payer_name=row.payer_name,
+            payer_name_confidence=row.payer_name_confidence,
+            payer_vpa=row.payer_vpa,
+            payer_account_last4=row.payer_account_last4,
+            payer_identifier_confidence=row.payer_identifier_confidence,
+            payee_name=row.payee_name,
+            payee_name_confidence=row.payee_name_confidence,
+            payee_vpa=row.payee_vpa,
+            payee_account_last4=row.payee_account_last4,
+            payee_ifsc=row.payee_ifsc,
+            payee_identifier_confidence=row.payee_identifier_confidence,
+            transaction_status=row.transaction_status,
+            transaction_status_confidence=row.transaction_status_confidence,
         )
 
     @staticmethod
@@ -269,9 +289,11 @@ class EvidenceMatchAdapter:
         seller = await self._side(session, order.id, "SELLER")
         if buyer is None or seller is None:
             return MatchResult("INCONCLUSIVE", ())
-        instruction_route = (
+        if buyer.amount_paise == seller.amount_paise:
+            self.agreed_amount_paise = buyer.amount_paise
+        instruction = (
             await session.execute(
-                select(ManualPaymentInstruction.route).where(
+                select(ManualPaymentInstruction).where(
                     ManualPaymentInstruction.order_id == order.id
                 )
             )
@@ -331,7 +353,7 @@ class EvidenceMatchAdapter:
         minimum = policy.ocr_min_confidence
         facts = MatchFacts(
             order_amount_paise=order.amount_paise,
-            instruction_route=instruction_route,
+            instruction_route=instruction.route,
             buyer=SideEvidence(
                 "BUYER",
                 buyer.utr,
@@ -359,6 +381,14 @@ class EvidenceMatchAdapter:
             ocr_min_confidence=policy.ocr_min_confidence,
             integrity_block_score=policy.integrity_block_score,
             integrity_review_score=policy.integrity_review_score,
+            instruction=InstructionFacts(
+                beneficiary_name=instruction.beneficiary_name,
+                account_last4=instruction.account_last4,
+                ifsc=instruction.ifsc,
+                vpa_masked=instruction.upi_vpa_masked,
+            ),
+            order_created_at=order.created_at,
+            now=now,
         )
         result = match(facts)
         # The matcher's own findings are recorded as signals too, for staff and for P8.
@@ -497,8 +527,90 @@ class TransactionVerificationService:
             else:
                 return "COMPLETED"
             await session.refresh(order)
+        paid = getattr(adapter, "agreed_amount_paise", None)
+        if amount_only_mismatch(result) and paid is not None:
+            await self._auto_review(session, order, reasons, paid)
+            return "UNDERPAID" if paid < order.amount_paise else "UNDER_REVIEW"
         await self._hold(session, order, result, reasons)
         return "HELD"
+
+    async def _auto_review(
+        self, session: AsyncSession, order: Order, reasons: list[str], paid: int
+    ) -> None:
+        """The UTRs and the evidence agree and only the paid amount differs from the order amount
+        (owner D-078 item 3, refined by D-080 items 6 and 7). Nothing completes and nothing is
+        added, deducted or transferred; the seller-side settlement (the full order amount) is
+        frozen at once and a review case opens, recording the paid amount.
+
+        * **Overpayment** (paid > price): SUPER_ADMIN decides the resolution.
+        * **Underpayment** (paid < price): the payment fails; the buyer is asked to pay the
+          remaining amount to the same frozen instruction and send its evidence through the
+          review case. The order can complete only after the full amount is evidenced and
+          verified; there is never a partial entitlement."""
+        underpaid = paid < order.amount_paise
+        reason = "UNDERPAYMENT" if underpaid else "OVERPAYMENT"
+        case_public_id = await open_review_case(
+            session, order, reasons=[*reasons, reason, AMOUNT_MISMATCH_REVIEW], priority=60
+        )
+        shortfall = order.amount_paise - paid if underpaid else None
+        await session.execute(
+            update(PaymentReviewCase)
+            .where(PaymentReviewCase.public_id == case_public_id)
+            .values(
+                detected_paid_amount_paise=paid,
+                payment_shortfall_paise=shortfall,
+                **(
+                    {
+                        "status": "AWAITING_EVIDENCE",
+                        "requested_party": "BUYER",
+                        "request_note": (
+                            "The amount paid is less than the order price. Pay the remaining "
+                            "amount to the same payment details and add its evidence here."
+                        ),
+                    }
+                    if underpaid
+                    else {}
+                ),
+            )
+        )
+        await move_order(
+            session,
+            order,
+            "UNDER_REVIEW",
+            actor=ACTOR,
+            reason=AMOUNT_MISMATCH_REVIEW,
+            mirror_settlement=False,
+        )
+        await freeze_settlement(session, order.id, actor=ACTOR, reason=reason)
+        await verification_event(
+            session,
+            order.id,
+            AMOUNT_MISMATCH_REVIEW,
+            actor=ACTOR.actor_id or "system",
+            detail={"kind": reason, "paid_paise": paid, "shortfall_paise": shortfall},
+        )
+        await record_audit(
+            session,
+            actor=ACTOR,
+            action="payment.review_opened_automatically",
+            resource_type="order",
+            resource_id=order.public_id,
+            after={
+                "case_id": case_public_id,
+                "reasons": reasons,
+                "kind": reason,
+                "paid_paise": paid,
+                "order_paise": order.amount_paise,
+                "settlement": "FROZEN",
+            },
+        )
+        await enqueue_event(
+            session,
+            aggregate_type="order",
+            aggregate_id=order.public_id,
+            event_type="payment.underpaid" if underpaid else "payment.review_opened",
+            payload={"order_id": order.public_id, "case_id": case_public_id},
+        )
 
     async def _hold(
         self, session: AsyncSession, order: Order, result: MatchResult, reasons: list[str]
@@ -534,6 +646,7 @@ class TransactionVerificationService:
 
 
 HELD_RESULTS: Final = frozenset({"MISMATCHED", "INCONCLUSIVE"})
+AMOUNT_MISMATCH_REVIEW: Final = "AMOUNT_MISMATCH_AUTO_REVIEW"
 
 
 async def latest_verification(

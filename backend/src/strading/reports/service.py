@@ -11,8 +11,9 @@ with one of the §11/§33 categories and a written reason. A report:
 Staff decide (``reports.staff``; the endpoint is P10): only they can make a case blocking, which
 then holds the product's listings. One open report per reporter and product: repeating it
 returns the same report. A creator cannot report their own product. At most
-``MAX_REPORTS_PER_HOUR`` reports per user per hour. File evidence arrives with the support
-attachments (P9); P8 records the written reason.
+``MAX_REPORTS_PER_HOUR`` reports per user per hour. P8 records the written reason; P9 adds up to
+five file attachments (the support-attachment formats, owner D-078), bound to the report and
+processed by the media pipeline; repeating an open report adds the files to it.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ from strading.db.models.products import Product
 from strading.db.public_ids import insert_with_public_id, violated_constraint
 from strading.fraud import risk, signals
 from strading.ops.outbox import enqueue_event
+from strading.support import attachments
+from strading.support.uploads import UploadGrants
 
 MAX_REPORTS_PER_HOUR: Final = 20
 
@@ -56,8 +59,9 @@ def _public(raw: str, prefix: str) -> str:
 
 
 class ReportService:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, grants: UploadGrants | None = None) -> None:
         self._db = db
+        self._grants = grants
 
     async def report(
         self,
@@ -67,7 +71,11 @@ class ReportService:
         category: str,
         reason: str,
         listing_public_id: str | None,
+        attachment_upload_ids: list[str] | None = None,
     ) -> ReportResult:
+        uploads = attachment_upload_ids or []
+        if uploads and self._grants is None:
+            raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
         actor = Actor("USER", auth.user_public_id)
         async with self._db.transaction() as session:
             product = (
@@ -95,7 +103,7 @@ class ReportService:
                     raise AppError(ErrorCode.NOT_FOUND)
             existing = (
                 await session.execute(
-                    select(ContentReport.public_id, ContentReport.status).where(
+                    select(ContentReport.id, ContentReport.public_id, ContentReport.status).where(
                         ContentReport.reporter_user_id == auth.user_id,
                         ContentReport.product_id == product.id,
                         ContentReport.status.in_(REVIEW_OPEN),
@@ -103,6 +111,10 @@ class ReportService:
                 )
             ).one_or_none()
             if existing is not None:
+                if uploads and self._grants is not None:
+                    await attachments.bind(
+                        session, self._grants, auth, uploads, report_id=existing.id
+                    )
                 return ReportResult(existing.public_id, existing.status, created=False)
             recent: int = (
                 await session.execute(
@@ -126,12 +138,13 @@ class ReportService:
                 detail={},
                 actor=actor,
             )
+            report_id = uuid7()
             try:
                 report_public = await insert_with_public_id(
                     session,
                     "RPT",
                     lambda pid: pg_insert(ContentReport).values(
-                        id=uuid7(),
+                        id=report_id,
                         public_id=pid,
                         product_id=product.id,
                         listing_id=listing_id,
@@ -146,6 +159,8 @@ class ReportService:
                 if violated_constraint(exc) != "uq_content_reports_reporter_product_open":
                     raise
                 raise AppError(ErrorCode.CONFLICT_STATE, "This report is already open.") from None
+            if uploads and self._grants is not None:
+                await attachments.bind(session, self._grants, auth, uploads, report_id=report_id)
             await signals.record(
                 session,
                 code="PRODUCT_REPORTED",

@@ -28,10 +28,17 @@ NextAction = Literal[
     "SUBMIT_EVIDENCE",
     "WAIT_FOR_VERIFICATION",
     "SUBMIT_ADDITIONAL_EVIDENCE",
+    "PAY_REMAINING_AMOUNT",
     "REQUEST_HELP",
     "OPEN_OWNED_ITEM",
     "NONE",
 ]
+# D-080 item 7: the agreed evidence shows less than the order price.
+MESSAGE_UNDERPAID: Final = (
+    "Payment failed: the amount paid is less than the order price. Pay the remaining amount to "
+    "the same payment details and add its evidence. The purchase completes only after the full "
+    "amount is verified."
+)
 # D-068: the evidence did not match automatically; staff look only when a party asks.
 MESSAGE_HELD: Final = (
     "The payment details did not match automatically. If you need help, ask for a review."
@@ -107,6 +114,7 @@ class OrderOut(StrictModel):
     purchase_reward: MoneyOut | None  # buyer: shown as pending until COMPLETED (§62)
     seller_bonus: MoneyOut | None  # seller: the ₹5 for genuine evidence (D-062 item 1)
     outstanding_penalty: OutstandingPenaltyOut | None  # buyer only, when one was outstanding
+    payment_shortfall: MoneyOut | None  # buyer only: still to pay after an underpayment
     pending: PendingOut
     buyer_evidence_status: EvidenceState
     seller_evidence_status: EvidenceState

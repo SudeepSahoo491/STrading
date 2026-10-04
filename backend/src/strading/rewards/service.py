@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Final, Literal
 
-from sqlalchemy import ColumnElement, and_, func, literal, select, tuple_, union_all
+from sqlalchemy import ColumnElement, and_, func, literal, or_, select, tuple_, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.auth.context import AuthContext
@@ -59,9 +59,21 @@ def _totals(purchase: int, commission: int) -> RewardTotalsOut:
 async def _purchase_rewards(
     session: AsyncSession, user_id: uuid.UUID, since: ColumnElement[Any] | None
 ) -> int:
-    conditions = [
+    # P9 (D-078): a refund reversal or partial adjustment of a purchase reward counts against it,
+    # so the totals never show a reward that was taken back.
+    purchased = select(RewardLedgerEntry.source_order_id).where(
         RewardLedgerEntry.user_id == user_id,
         RewardLedgerEntry.entry_type == "PURCHASE_REWARD",
+    )
+    conditions = [
+        RewardLedgerEntry.user_id == user_id,
+        or_(
+            RewardLedgerEntry.entry_type == "PURCHASE_REWARD",
+            and_(
+                RewardLedgerEntry.entry_type.in_(("REVERSAL", "ADJUSTMENT")),
+                RewardLedgerEntry.source_order_id.in_(purchased),
+            ),
+        ),
     ]
     if since is not None:
         conditions.append(RewardLedgerEntry.created_at >= since)

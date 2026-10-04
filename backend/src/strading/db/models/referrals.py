@@ -182,3 +182,41 @@ class ReferralCommissionEvent(Base):
     reason: Mapped[str] = mapped_column(String(64))
     actor: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = _now()
+
+
+class ReferralMilestone(Base):
+    """Owner D-080 item 8: a claimable box of resale-capacity credit (seeded, never changed)."""
+
+    __tablename__ = "referral_milestones"
+    __table_args__ = (
+        CheckConstraint("required_referrals > 0", name="required"),
+        CheckConstraint("amount_paise > 0", name="amount"),
+        {"schema": "core"},
+    )
+
+    code: Mapped[str] = mapped_column(String(4), primary_key=True)
+    required_referrals: Mapped[int] = mapped_column(Integer)
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+
+
+class ReferralMilestoneClaim(Base):
+    """One claim per user and milestone (append-only), written by the trusted
+    ``ledger.claim_referral_milestone`` function together with its capacity credit."""
+
+    __tablename__ = "referral_milestone_claims"
+    __table_args__ = (
+        UniqueConstraint("user_id", "milestone_code"),
+        CheckConstraint("amount_paise > 0", name="amount"),
+        {"schema": "ledger"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(20), unique=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
+    milestone_code: Mapped[str] = mapped_column(
+        String(4), ForeignKey("core.referral_milestones.code")
+    )
+    completed_referrals: Mapped[int] = mapped_column(Integer)
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    actor: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = _now()

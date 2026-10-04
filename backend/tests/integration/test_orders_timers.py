@@ -187,7 +187,7 @@ async def test_a_staff_cancellation_stops_the_timer(db_urls: DbUrls) -> None:
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             await review.cancel_order(
                 session,
-                StaffPrincipal("ADM-FIN000000001", frozenset({"FINANCE"})),
+                StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
                 order_public_id=order_id,
                 reason_code="SELLER_EVIDENCE_MISSING",
                 reason="Seller did not respond",

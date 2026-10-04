@@ -39,7 +39,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import record_audit
-from strading.auth.staff import StaffPrincipal, StaffRole, require_staff_role
+from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.db.models.conduct import (
@@ -61,9 +61,9 @@ PENALTY_CASE_REASON: Final = "FALSE_UTR_PENALTY"
 # The order is unresolved and under staff review (the buyer asked for help, D-068).
 MARKABLE_STATUSES: Final = frozenset({"UNDER_REVIEW", "REJECTED", "FROZEN"})
 # Who may mark incidents (the payment-review deciders, D-062 item 4, D-064 item 4) and settle.
-PENALTY_ROLES: Final[frozenset[StaffRole]] = frozenset({"FINANCE", "ADMIN", "SUPER_ADMIN"})
+PENALTY_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 # Owner Q-054: the admin decides the penalty.
-PENALTY_DECISION_ROLES: Final[frozenset[StaffRole]] = frozenset({"ADMIN", "SUPER_ADMIN"})
+PENALTY_DECISION_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 # The ledger stores BIGINT paise; this is a storage limit, not a policy maximum.
 _BIGINT_MAX: Final = 9_223_372_036_854_775_807
 

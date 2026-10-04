@@ -272,13 +272,14 @@ async def test_the_declaration_policy_v1_is_seeded_with_the_pdf_wording(db_urls:
     )
     assert codes == [("PERSONAL_NO_RESALE",), ("PERSONAL_RESALE",)]
     # D-065 seeds the V1 uploads.rules (engineering defaults and owner values), recorded as
-    # version 1. No consent documents are invented: their texts are legal (Q-040, D-065).
+    # version 1; P9 seeds version 2, which adds only the support attachments (D-078). No consent
+    # documents are invented: their texts are legal (Q-040, D-065).
     seeded = await execute(
         db_urls.app,
         "SELECT version, params->'product_files'->'SOFTWARE' FROM core.policy_versions "
-        "WHERE policy_key = 'uploads.rules'",
+        "WHERE policy_key = 'uploads.rules' ORDER BY version",
     )
-    assert seeded == [(1, {})]  # SOFTWARE delivery stays disabled (Q-024)
+    assert seeded == [(1, {}), (2, {})]  # SOFTWARE delivery stays disabled (Q-024)
     for key in ("consent.requirements",):
         assert (
             await execute(

@@ -12,7 +12,7 @@ from tests import media_samples as s
 from tests.integration.conftest import Clamd, DbUrls, GcsEmulator
 from tests.integration.db_helpers import database
 from tests.integration.listing_helpers import (
-    MODERATOR,
+    SUPER,
     ListingsApi,
     enable_pooled,
     issue_lot,
@@ -72,7 +72,7 @@ async def test_an_uploaded_product_becomes_a_discoverable_listing(
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             await decide_product_moderation(
                 session,
-                MODERATOR,
+                SUPER,
                 product_public_id=product_id,
                 decision="APPROVED",
                 reason="original photo",

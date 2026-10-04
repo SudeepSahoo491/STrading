@@ -15,7 +15,7 @@ from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import execute, expect_sqlstate, set_user_status
 from tests.integration.listing_helpers import seed_product, user_id
 from tests.integration.order_helpers import P6Env, listing_for_sale, p6_env
-from tests.integration.p8_helpers import MODERATOR, SUPPORT, admin_session
+from tests.integration.p8_helpers import ADMIN, SUPER, admin_session
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -134,9 +134,9 @@ async def test_staff_may_make_a_case_blocking_which_holds_the_listings(db_urls: 
                 )
 
         with pytest.raises(AppError) as denied:
-            await escalate(SUPPORT)
+            await escalate(ADMIN)
         assert denied.value.code.value == "FORBIDDEN"
-        assert await escalate(MODERATOR) == [listing]
+        assert await escalate(SUPER) == [listing]
         status = await execute(
             db_urls.migrator,
             "SELECT status FROM core.listings WHERE public_id = :p",
@@ -145,7 +145,7 @@ async def test_staff_may_make_a_case_blocking_which_holds_the_listings(db_urls: 
         assert status == [("FROZEN",)]
         async with admin_session(db_urls) as session:
             await report_staff.close(
-                session, MODERATOR, case_public_id=case, outcome="RESOLVED", reason="Removed"
+                session, SUPER, case_public_id=case, outcome="RESOLVED", reason="Removed"
             )
         reports = await execute(db_urls.migrator, "SELECT status FROM core.content_reports")
         assert reports == [("RESOLVED",)]

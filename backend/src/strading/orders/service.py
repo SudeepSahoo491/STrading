@@ -70,6 +70,7 @@ from strading.orders.transitions import actor_label, add_history, move_order
 from strading.orders.views import (
     MESSAGE_HELD,
     MESSAGE_HELP_REQUESTED,
+    MESSAGE_UNDERPAID,
     MESSAGES,
     InstructionOut,
     NextAction,
@@ -131,7 +132,12 @@ def role_of(order: Order, auth: AuthContext) -> str:
 
 
 def next_action(  # noqa: PLR0911 - a decision table over the D-055 states
-    order: Order, role: str, *, review_requested_from: str | None, held: bool = False
+    order: Order,
+    role: str,
+    *,
+    review_requested_from: str | None,
+    held: bool = False,
+    shortfall_paise: int | None = None,
 ) -> NextAction:
     """What the party can do next, from the backend state only (§62)."""
     status = order.status
@@ -143,7 +149,7 @@ def next_action(  # noqa: PLR0911 - a decision table over the D-055 states
         "EXPIRED",
         "CANCELLED",
     }:
-        return "SUBMIT_ADDITIONAL_EVIDENCE"
+        return "PAY_REMAINING_AMOUNT" if shortfall_paise else "SUBMIT_ADDITIONAL_EVIDENCE"
     if role == "BUYER":
         if status == "AWAITING_BUYER_EVIDENCE":
             if order.buyer_evidence_status == "SUBMITTED":
@@ -167,6 +173,12 @@ def next_action(  # noqa: PLR0911 - a decision table over the D-055 states
     if status in {"AWAITING_SELLER_EVIDENCE", "VERIFYING", "UNDER_REVIEW", "FROZEN"}:
         return "WAIT_FOR_VERIFICATION"
     return "NONE"
+
+
+def _message(order: Order, *, held: bool, shortfall: int | None) -> str:
+    if shortfall is not None and order.status == "UNDER_REVIEW":
+        return MESSAGE_UNDERPAID
+    return MESSAGE_HELD if held else MESSAGES.get(order.status, "")
 
 
 def _encode_cursor(created_at: datetime, row_id: uuid.UUID) -> str:
@@ -456,16 +468,19 @@ class OrderService:
     ) -> VerificationStatusOut:
         from strading.payments.verification import verification_held  # noqa: PLC0415 - cycle
 
-        requested = await self._requested_party(session, order.id)
+        requested, shortfall = await self._review_request(session, order.id)
         held = await verification_held(session, order)
         role = role_of(order, auth)
+        shortfall = shortfall if role == "BUYER" else None
         return VerificationStatusOut(
             order_id=order.public_id,
             status=order.status,
-            message=MESSAGE_HELD if held else MESSAGES.get(order.status, ""),
+            message=_message(order, held=held, shortfall=shortfall),
             buyer_evidence_status=order.buyer_evidence_status,  # type: ignore[arg-type]
             seller_evidence_status=order.seller_evidence_status,  # type: ignore[arg-type]
-            next_action=next_action(order, role, review_requested_from=requested, held=held),
+            next_action=next_action(
+                order, role, review_requested_from=requested, held=held, shortfall_paise=shortfall
+            ),
         )
 
     async def request_help(
@@ -482,20 +497,42 @@ class OrderService:
         )
         status = await self._status(session, order, auth)
         if recorded:
+            # P9 (§63, D-078): the help request continues as a Customer Care conversation.
+            from strading.support.tickets import open_linked_ticket  # noqa: PLC0415 - cycle
+
+            role = role_of(order, auth)
+            await open_linked_ticket(
+                session,
+                user_id=auth.user_id,
+                user_public_id=auth.user_public_id,
+                source="PAYMENT_HELP_REQUEST",
+                source_ref=f"{order.public_id}:{role}",
+                category="PAYMENT",
+                subject="Payment verification help",
+                body=f"I asked for help with the payment verification of order {order.public_id}.",
+                related_order_id=order.id,
+            )
             return status.model_copy(
                 update={"message": MESSAGE_HELP_REQUESTED, "next_action": "WAIT_FOR_VERIFICATION"}
             )
         return status
 
-    async def _requested_party(self, session: AsyncSession, order_id: uuid.UUID) -> str | None:
-        return (
+    async def _review_request(
+        self, session: AsyncSession, order_id: uuid.UUID
+    ) -> tuple[str | None, int | None]:
+        """Who staff (or an underpayment, D-080 item 7) asked for more evidence, and the amount
+        the buyer still has to pay, if any."""
+        row = (
             await session.execute(
-                select(PaymentReviewCase.requested_party).where(
+                select(
+                    PaymentReviewCase.requested_party, PaymentReviewCase.payment_shortfall_paise
+                ).where(
                     PaymentReviewCase.order_id == order_id,
                     PaymentReviewCase.status == "AWAITING_EVIDENCE",
                 )
             )
-        ).scalar_one_or_none()
+        ).one_or_none()
+        return (None, None) if row is None else (row[0], row[1])
 
     async def order_view(self, session: AsyncSession, order: Order, auth: AuthContext) -> OrderOut:
         role = role_of(order, auth)
@@ -510,17 +547,20 @@ class OrderService:
         ).scalar_one()
         from strading.payments.verification import verification_held  # noqa: PLC0415 - cycle
 
-        requested = await self._requested_party(session, order.id)
+        requested, shortfall = await self._review_request(session, order.id)
+        shortfall = shortfall if role == "BUYER" else None
         held = await verification_held(session, order)
-        instruction = await self._instruction(session, order, role)
+        instruction = await self._instruction(session, order, role, shortfall=shortfall)
         completed = order.status == "COMPLETED"
         pending = order.status in PENDING_DISPLAY or order.status == "FROZEN"
         return OrderOut(
             order_id=order.public_id,
             role=role,  # type: ignore[arg-type]
             status=order.status,
-            message=MESSAGE_HELD if held else MESSAGES.get(order.status, ""),
-            next_action=next_action(order, role, review_requested_from=requested, held=held),
+            message=_message(order, held=held, shortfall=shortfall),
+            next_action=next_action(
+                order, role, review_requested_from=requested, held=held, shortfall_paise=shortfall
+            ),
             listing_id=listing_public_id,
             product_id=product_public_id,
             title=title,
@@ -537,6 +577,7 @@ class OrderService:
                 if role == "BUYER" and order.outstanding_penalty_paise > 0
                 else None
             ),
+            payment_shortfall=None if shortfall is None else _money(shortfall),
             pending=PendingOut(
                 product_access=pending and not completed,
                 licence=pending and not completed,
@@ -560,7 +601,7 @@ class OrderService:
         )
 
     async def _instruction(
-        self, session: AsyncSession, order: Order, role: str
+        self, session: AsyncSession, order: Order, role: str, *, shortfall: int | None = None
     ) -> InstructionOut | None:
         row = (
             await session.execute(
@@ -571,9 +612,14 @@ class OrderService:
         ).scalar_one_or_none()
         if row is None:
             return None
+        # The full details are shown to the buyer while they still have to pay: before the
+        # first payment, and after an underpayment until the rest is paid (D-080 item 7).
         reveal = (
             role == "BUYER"
-            and order.status == "AWAITING_BUYER_EVIDENCE"
+            and (
+                order.status == "AWAITING_BUYER_EVIDENCE"
+                or (order.status == "UNDER_REVIEW" and shortfall is not None)
+            )
             and self._vault is not None
         )
         account = vpa = qr_url = None

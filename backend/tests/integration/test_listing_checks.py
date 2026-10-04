@@ -17,7 +17,7 @@ from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import database, execute
 from tests.integration.listing_helpers import listing_uuid, seed_product, user_id
 from tests.integration.order_helpers import RUPEE, P6Env, fund_capacity, listing_for_sale, p6_env
-from tests.integration.p8_helpers import MODERATOR, PRICE, SUPPORT, admin_session
+from tests.integration.p8_helpers import ADMIN, PRICE, SUPER, admin_session
 from tests.integration.product_helpers import publish
 from tests.integration.referral_helpers import completed_purchase
 
@@ -202,9 +202,9 @@ async def test_a_statistically_abnormal_price_is_held_for_review(db_urls: DbUrls
                 )
 
         with pytest.raises(AppError) as denied:
-            await decide(SUPPORT, True)
+            await decide(ADMIN, True)
         assert denied.value.code.value == "FORBIDDEN"
-        assert await decide(MODERATOR, True) == "PUBLISHED"
+        assert await decide(SUPER, True) == "PUBLISHED"
         assert await _discoverable(env, viewer, listing)
 
 

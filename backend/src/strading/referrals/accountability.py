@@ -31,7 +31,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import Actor, record_audit
-from strading.auth.staff import StaffPrincipal, StaffRole, require_staff_role
+from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.db.models.conduct import ReferralAccountabilityCase, ReferralAccountabilityCaseItem
@@ -49,7 +49,7 @@ TEN_DISTINCT: Final = "TEN_DISTINCT_RESTRICTED"
 FIRST_FOUR: Final = "FIRST_FOUR_RESTRICTED"
 SYSTEM_ACTOR: Final = Actor.system("referral-accountability")
 # SECURITY_MODEL §4 (proposed): referral-accountability decisions are admin decisions.
-ACCOUNTABILITY_ROLES: Final[frozenset[StaffRole]] = frozenset({"ADMIN", "SUPER_ADMIN"})
+ACCOUNTABILITY_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 
 
 class AccountabilityPolicy(BaseModel):

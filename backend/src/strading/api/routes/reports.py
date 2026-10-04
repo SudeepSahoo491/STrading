@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from pydantic import Field, StringConstraints
 
 from strading.api.routes.schemas import error_responses
+from strading.api.routes.support import upload_grants
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import require_capability
 from strading.core.envelope import StrictModel, SuccessEnvelope, success
@@ -43,6 +44,10 @@ class ReportIn(StrictModel):
     category: ReportCategory
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     listing_id: str | None = Field(default=None, max_length=32)
+    # P9 (D-078): up to five support-attachment uploads as file evidence.
+    attachment_upload_ids: Annotated[
+        list[Annotated[str, Field(max_length=32)]], Field(max_length=5)
+    ] = Field(default_factory=list)
 
 
 class ReportOut(StrictModel):
@@ -57,7 +62,7 @@ def report_service(request: Request) -> ReportService:
     db = getattr(request.app.state, "db", None)
     if db is None:
         raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
-    return ReportService(db)
+    return ReportService(db, upload_grants(request))
 
 
 Reports = Annotated[ReportService, Depends(report_service)]
@@ -81,5 +86,6 @@ async def report_product(
         category=body.category,
         reason=body.reason,
         listing_public_id=body.listing_id,
+        attachment_upload_ids=body.attachment_upload_ids,
     )
     return success(ReportOut(report_id=result.report_id, status=result.status))

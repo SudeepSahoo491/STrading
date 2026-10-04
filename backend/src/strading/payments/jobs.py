@@ -19,9 +19,9 @@ Cloud Scheduler arrive (D-014, P12); tests call them directly.
   evidence is still being checked. Steps stop once the seller's evidence is accepted or staff
   end the order (D-059).
 * ``run_verifications``: every ``VERIFYING`` order runs the ``TransactionVerificationService``.
-* P7: ``referrals.commissions.confirm_due`` (a commission is confirmed 7 days after its order
-  completed, D-064). The first-1000 bonus has no job: it is granted in the consent transaction
-  that completes registration (owner correction, D-075).
+* P7: no commission job: a referral commission is credited in the finalization transaction
+  itself (owner, D-080 item 5). The first-1000 bonus has no job either: it is granted in the
+  consent transaction that completes registration (owner correction, D-075).
 * P8: ``fraud.listing_checks.run_listing_checks`` records the behaviour, fraud-risk and
   blocking-case checks of listings awaiting them (D-076 item 5). The seller-timer steps now
   restrict the account at the 4.0 floor (D-076 item 3).
@@ -71,7 +71,6 @@ from strading.payments.verification import (
     request_review,
     verification_held,
 )
-from strading.referrals import commissions
 
 logger = logging.getLogger(__name__)
 
@@ -494,8 +493,6 @@ async def run_once(db: Database) -> dict[str, object]:
             "verifications": await run_verifications(db),
             # D-068: only after an explicit help request.
             "reviews_opened": await open_requested_reviews(db),
-            # P7: commissions whose 7-day delay has passed (D-064).
-            "commissions_confirmed": await commissions.confirm_due(db, actor=ACTOR),
             # P8: the behaviour, fraud-risk and blocking-case checks of new listings (D-076).
             "listing_checks": await listing_checks.run_listing_checks(db),
         }

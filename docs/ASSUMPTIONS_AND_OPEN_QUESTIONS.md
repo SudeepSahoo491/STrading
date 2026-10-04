@@ -49,7 +49,7 @@ The original conflict:
   - §67: audit is append-only.
 - **Proposal (D-009):** the super admin can **set a target value**. The system writes an immutable "set-to-target" adjustment (delta, before and after) with mandatory reason and audit. No raw SQL mutation. **The owner must confirm** that this meets the intent.
 
-### C-004 ◐ Admin reward override: lower only, or also above the maximum? *(resolved in part by the owner, 2026-09-28: D-064 item 3, SUPER_ADMIN overrides and may delegate the lowering capability to selected ADMIN accounts, FINANCE has none; D-065 item 2, an override targets **one product or one listing only**, never a user, a seller, all products or an order. Still open (P10): a hard ceiling or a second approval for raising above the maximum; until answered, raising stays SUPER_ADMIN-only with a reason and an expiry.)*
+### C-004 ◐ Admin reward override: lower only, or also above the maximum? *(resolved in part by the owner, 2026-09-28: D-064 item 3, SUPER_ADMIN overrides and may delegate the lowering capability to selected ADMIN accounts, FINANCE has none; D-065 item 2, an override targets **one product or one listing only**, never a user, a seller, all products or an order. Still open (P10): a hard ceiling for raising above the maximum (D-080 item 2 removed every second approval); until answered, raising stays SUPER_ADMIN-only with a reason and an expiry.)*
 - §9 calls 6.2% the "MAXIMUM REWARD RATE". §10 says "Administrators can lower the reward percentage". §10 also says "Admin (developer) should be allowed to exceed or decrease the global maximum value set through ordinary configuration."
 - **Questions:**
   - Who may exceed the maximum: only SUPER_ADMIN, or any ADMIN?
@@ -57,9 +57,9 @@ The original conflict:
   - Does exceeding need second-admin approval?
 - **Proposal (D-030, superseded by D-064 item 3):** lowering is available to ADMIN. Exceeding is limited to SUPER_ADMIN with a reason and an expiry.
 
-### C-005 🟡 Support replies editable vs append-only records (blocks P9)
+### C-005 ✅ RESOLVED (owner, P9 prerequisites, 2026-09-29; D-078 item 5, approves D-010) Support replies editable vs append-only records
 - §32: "Every admin response is recorded. And, that record also can be changed by the admin." §67: records are append-only and corrections create new events.
-- **Proposal (D-010):** an edit creates a new revision. The original is kept, is visible to admins, and is audited. The user sees the latest version marked "edited". **The owner must confirm.**
+- **Resolution:** an edit creates a new revision ("Revisions (original kept)"). The original stays visible to staff and in the audit trail; the user sees the latest version marked "edited". The same applies to targeted admin alerts. Built in P9 (D-079).
 
 ### C-006 ✅ RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 item 3, supersedes D-016) Discovery: anonymous random feed vs search and creator display
 - **Owner:** a listing discovery endpoint, not the random feed. The PDF price-filter bands, server-side ascending or descending price sorting, and a refresh that shows current availability. Unavailable, unpublished, frozen and rejected listings are excluded. No free-text search in P5; D-020's technology decision is kept for later.
@@ -91,7 +91,7 @@ The original conflict:
 - **Owner (2026-09-29, D-069 item 5; D-024 approved):** the PDF rules are preserved. Answered: question 3 for the 10-rule (**blocked or frozen**, any order, creates the admin freeze case); question 4 (the link and the referrer account follow the **admin** block/freeze process, never automatic); the 3-rule creates the PDF's **red-flag / referrer-accountability event** on **banned** referred users. P7 persists the serials and history; P8 evaluates.
 - *(Answered by the owner in D-076 item 1; kept for history.)* **Was open (blocked P8):** (1) whether "3 referred users in the recorded referral sequence" means 3 **consecutive** serials (our reading of "train-row wise") or any 3; (2) whether that red flag also opens an admin case or is a risk signal only; (3) whether the §21A "first 4" rule means exactly serials #1–#4 all blocked or frozen (our reading), or any 4 consecutive; (4) which account statuses count as "banned" versus "blocked/frozen".
 
-### C-008 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer capabilities plus separate staff roles, including FINANCE (D-031); the FINANCE permission matrix is left to P10 — Role lists differ
+### C-008 ✅ RESOLVED (owner, P3 prerequisites, 2026-09-26): consumer capabilities plus separate staff roles, including FINANCE (D-031); the FINANCE permission matrix is left to P10 — Role lists differ *(staff roles superseded by D-080 item 1: only SUPER_ADMIN and ADMIN; SUPER_ADMIN alone is active)*
 - §4 roles: CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
 - §36 admin roles: Support Agent, Moderator, **Finance**, Admin, Super Admin.
 - **Questions:**
@@ -112,9 +112,9 @@ The original conflict:
   - §18: settlement states
 - **Proposal (D-006, superseded by D-055):** one canonical order state machine, with a documented mapping from every PDF name.
 
-### C-010 🟢 Support-reply notification channel
+### C-010 ✅ RESOLVED (owner, P9 prerequisites, 2026-09-29; D-078 item 4, approves D-026) Support-reply notification channel
 - §32: the user gets an in-app **and push** notification. §80: support reply appears "only in the app's side corner message box".
-- **Proposal (D-026):** follow §80, the more specific and later section, so support replies go to the in-app inbox only. This is pending confirmation.
+- **Resolution:** §80 wins: support replies go to the Message Box only, never push. Built in P9 (D-079).
 
 ### C-011 ✅ RESOLVED (owner, P5 prerequisites, 2026-09-27; D-049 item 1) Does resale capacity cap ORIGINAL listings?
 - **Owner:** yes. ORIGINAL and RESALE listings both use the backend-authoritative capacity ceiling. The effective maximum is the lower of the configured maximum (₹10,000) and the user's available capacity (D-049 item 12). The pooled-capacity legal gate stays; ITEM_BOUND stays the safer production model.
@@ -196,9 +196,10 @@ The original questions:
 - Should this read as "cash withdrawal will never be offered", or "cash withdrawal is not offered now and may be added later"?
 - These docs currently assume **no withdrawal, ever, without explicit owner and counsel approval**.
 
-**Q-014 🟡 (P9) Refunds "in terms of total balance" (§38) and balance changes after a payment failure (§35).**
+**Q-014 ✅ RESOLVED (owner, P9 prerequisites, 2026-09-29; D-078 items 1–3) Refunds "in terms of total balance" (§38) and balance changes after a payment failure (§35).**
 - Is a buyer refund real money returned outside the app (seller to buyer, recorded with evidence), or a resale-capacity/reward credit inside the app?
 - §64 describes "seller/buyer refund instruction" with refund evidence, which suggests money returned externally.
+- **Resolution:** a refund is real money the **seller** returns to the buyer outside the app, through the original bank/UPI route, after an admin investigated, held the seller-side amount and instructed the seller; the seller's evidence is verified by the admin. If the seller does not refund, the amount becomes the seller's account obligation (a separate ledger, may be negative, settled by an admin). The admin chooses the reversals per case (partial allowed), each an audited adjustment; ₹10,000 or more needs a second admin. STrading moves no money. §35's capacity correction is a staff adjustment (D-039). Built in P9 (D-079).
 
 **Q-017 ✅ RESOLVED (owner, P6 prerequisites, 2026-09-27; D-057) Platform fee and how it is collected.**
 - **Owner:** no platform fee in V1. The marketplace fee is a versioned policy with value ₹0; settlement records keep the platform-fee field explicitly zero; gross = the verified order amount; system/payment charge is zero; net = gross; the buyer pays exactly the order amount; no invoice, seller debt, fee receivable or deduction from other value types. A future fee needs a new owner decision and legal review.
@@ -330,7 +331,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
   - Is TOTP or a passkey acceptable as an added factor?
 - **Proposal:** D-011.
 
-**Q-021 🟡 (P10) Admin recruitment.**
+**Q-021 🟡 (P10, when ADMIN permissions are delegated) Admin recruitment.** *(D-080 item 1: ADMIN has no permission now; recruitment matters once the owner delegates.)*
 - §36: an admin can open the backend "after the Super admin will verify admin's UID and password".
 - **Proposal (D-012):** an invitation plus approval flow in which the Super Admin never learns admin passwords. Confirm.
 
@@ -465,4 +466,12 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 
 **Q-055 🟢 (P12) The IP-location/ASN data source.** Impossible-travel and ASN-change signals have a provider-agnostic interface and stay unavailable until a source is chosen (owner, D-076 item 6). Its licence or key goes to Secret Manager.
 
-**Q-056 🟢 (P9) Report attachments and review signals.** P8 reports carry a written reason; file evidence arrives with the support attachments. Fake-review signals need the reviews built in P9.
+**Q-056 ✅ RESOLVED (P9, 2026-09-29; D-078 item 6, D-079) Report attachments and review signals.** Reports accept up to five attachments from the approved V1 allowlist, processed by the media pipeline. Reviews record a LOW review-farming signal when the reviewer and the seller traded in both directions; a signal never hides a review by itself.
+
+**Q-057 🟢 (after P9) Showing a seller's refund obligation at purchase time.** The owner decided that a seller who does not refund owes the amount on an account obligation "like the penalty" (D-078 item 1). P9 records it on a separate ledger and does **not** add it to the purchase-time `outstanding_penalty` shown to a buyer, because that snapshot is the P8 false-UTR penalty only (D-076 item 4) and P8 behaviour must not change. Should an outstanding refund obligation also be shown (or included) when that user buys something? Until the owner decides, it is visible to staff only and settled manually.
+
+### Found at the P9 commit
+
+**Q-058 ✅ RESOLVED (owner, 2026-10-04; D-080 item 3, D-081) How the secret SUPER_ADMIN capacity override is recorded.** *Hidden from users, ADMIN, histories and reports, with no normal ledger transaction; every override writes one tamper-evident security record in its own hash chain, readable only by SUPER_ADMIN, and an override cannot commit without it.*
+
+**Q-059 🟡 (owner) Removing override security records from view.** The owner asked that SUPER_ADMIN be able to delete the override security records. That is **not implemented**: deleting them would make the overrides untraceable, which D-080 item 3 itself forbids, and every audit record is append-only. *Suggestion:* a SUPER_ADMIN "hide" action, as D-039 does for adjustments: the record leaves the panel's normal view, but the record, its hash chain and the hide action itself remain.

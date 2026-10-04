@@ -27,10 +27,10 @@ from tests.integration.order_helpers import (
 )
 
 PRICE = 2129 * RUPEE
+# D-080 item 1: SUPER_ADMIN is the only active staff role. ADMIN exists for later
+# delegation and is refused by every staff use case until the owner assigns it rights.
+SUPER = StaffPrincipal("STF-SUPER", frozenset({"SUPER_ADMIN"}))
 ADMIN = StaffPrincipal("STF-ADMIN", frozenset({"ADMIN"}))
-FINANCE = StaffPrincipal("STF-FINANCE", frozenset({"FINANCE"}))
-MODERATOR = StaffPrincipal("STF-MODERATOR", frozenset({"MODERATOR"}))
-SUPPORT = StaffPrincipal("STF-SUPPORT", frozenset({"SUPPORT_AGENT"}))
 
 
 @asynccontextmanager

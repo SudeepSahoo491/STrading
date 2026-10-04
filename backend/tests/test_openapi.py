@@ -95,6 +95,21 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/behaviour/history",
         "/v1/behaviour/help-request",
         "/v1/products/{product_id}/report",
+        # P9: support, the Message Box, refund cases and reviews (D-078, D-079).
+        "/v1/support/tickets",
+        "/v1/support/tickets/{ticket_id}",
+        "/v1/support/tickets/{ticket_id}/messages",
+        "/v1/support/attachment-uploads",
+        "/v1/notifications",
+        "/v1/notifications/{notification_id}/read",
+        "/v1/refunds",
+        "/v1/refunds/{refund_id}",
+        "/v1/refunds/{refund_id}/evidence-uploads",
+        "/v1/refunds/{refund_id}/evidence",
+        "/v1/products/{product_id}/reviews",
+        # The owner's final P9 rules: My Tab's referral milestone boxes (D-080 item 8).
+        "/v1/referral/milestones",
+        "/v1/referral/milestones/{code}/claim",
     }
     # P8: no behaviour, penalty, risk or restriction write endpoint for consumers (D-076);
     # scores, restrictions, penalties and risk classes are server decisions.
@@ -107,14 +122,39 @@ def test_schema_documents_health_and_error_envelope() -> None:
     assert set(schema["paths"]["/v1/behaviour/history"]) == {"get"}
     assert set(schema["paths"]["/v1/products/{product_id}/report"]) == {"post"}
     report = schema["components"]["schemas"]["ReportIn"]["properties"]
-    assert set(report) == {"category", "reason", "listing_id"}
+    assert set(report) == {"category", "reason", "listing_id", "attachment_upload_ids"}
+    # P9 (§64, D-078): no consumer endpoint requests, approves, completes or issues a refund,
+    # and none edits a notification, a staff reply, a review, a broadcast or an approval.
+    assert set(schema["paths"]["/v1/refunds"]) == {"get"}
+    assert set(schema["paths"]["/v1/refunds/{refund_id}"]) == {"get"}
+    assert not [
+        path
+        for path in schema["paths"]
+        if any(
+            word in path
+            for word in ("approv", "complete", "revision", "broadcast", "alert", "moderat")
+        )
+    ]
+    assert set(schema["paths"]["/v1/notifications"]) == {"get"}
+    assert set(schema["paths"]["/v1/notifications/{notification_id}/read"]) == {"post"}
+    assert set(schema["paths"]["/v1/support/tickets/{ticket_id}"]) == {"get"}
+    assert set(schema["paths"]["/v1/products/{product_id}/reviews"]) == {"get", "post"}
+    ticket = schema["components"]["schemas"]["TicketIn"]["properties"]
+    assert not {"priority", "status", "user_id", "owner"} & set(ticket)
+    review = schema["components"]["schemas"]["ReviewIn"]["properties"]
+    assert set(review) == {"order_id", "rating", "text"}
     # D-069: no manual referral-code field; registration accepts only the server-issued
-    # confirmation token, and no endpoint records, edits or reassigns a referral.
+    # confirmation token, and no endpoint records, edits or reassigns a referral. The one write
+    # under /referral/ claims a milestone box (D-080 item 8): a capacity credit, never cash.
     register = schema["components"]["schemas"]["RegisterIn"]["properties"]
     assert "referral_confirmation" in register
     assert not {"referral_code", "referrer", "referrer_id", "confirmed"} & set(register)
+    claim = "/v1/referral/milestones/{code}/claim"
+    assert set(schema["paths"][claim]) == {"post"}
     assert all(
-        set(item) == {"get"} for path, item in schema["paths"].items() if "/referral/" in path
+        set(item) == {"get"}
+        for path, item in schema["paths"].items()
+        if "/referral/" in path and path != claim
     )
     # Licence transfers happen only inside finalization (§77); no withdrawal, wallet or
     # transfer endpoint exists for rewards, commission or the promotional bonus (§22).

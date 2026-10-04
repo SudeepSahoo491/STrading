@@ -29,17 +29,52 @@ The controls, in the order of D-060:
 13. ``ACCOUNTS_IN_GOOD_STANDING``; 14. ``SELLER_EVIDENCE_ON_TIME``;
 15. ``NO_NOT_RECEIVED_STATEMENT``; 16. ``NO_BLOCKING_RISK_SIGNAL`` and ``INTEGRITY_CLEAN``.
 
-The transaction date/time read by OCR is never compared: the owner removed that check (D-058).
+**More screenshot fields (owner, D-080 item 4; supersedes D-058's "never compare the date").**
+Where a screenshot shows them confidently, OCR values are also compared with the frozen
+instruction, with the other party's screenshot and with the order:
+
+17. ``OCR_TRANSACTION_SUCCESSFUL``: a screenshot that reads *failed* is a contradiction; one that
+    reads *pending* is uncertain;
+18. ``PAYEE_MATCHES_INSTRUCTION``: the payee's UPI ID (against the masked instruction ID), masked
+    account digits, IFSC and name agree with the frozen instruction;
+19. ``TRANSACTION_DATE_PLAUSIBLE``: the transaction date (and time) is not before the order was
+    created, not in the future, and the same on both screenshots;
+20. ``PAYER_CONSISTENT``: both screenshots name the same payer (name, UPI ID, account digits).
+
+A field the screenshot does not show is not a failure (the UTR and the amount stay the required
+OCR fields). References are compared after folding the letters OCR confuses with digits (O/0,
+I/L/1, S/5, B/8) on both sides, so an alphanumeric bank reference is not misread as a mismatch.
+
+**Amount-only mismatch (owner, P9 D-078; changes D-068 for this one case).** When both parties
+report the same UTR and the same amount, every other control passes (so the screenshots agree
+with the typed values and with each other), and only the amount differs from the order amount,
+``amount_only_mismatch`` is true: the verification service then opens an admin review case by
+itself. It still never adds, deducts or completes anything automatically.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Final, Literal
 
 Outcome = Literal["PASS", "FAIL", "INCONCLUSIVE"]
 MatchResultCode = Literal["MATCHED", "MISMATCHED", "INCONCLUSIVE"]
+# Indian apps show Indian Standard Time (A-001); a fixed offset needs no time-zone database.
+IST: Final = timezone(timedelta(hours=5, minutes=30))
+_CONFUSIONS: Final = str.maketrans({"O": "0", "I": "1", "L": "1", "S": "5", "B": "8"})
+# Words that are not part of a person's name on payment screenshots (honorifics, account and
+# bank words), ignored when two names are compared.
+_NAME_NOISE: Final = frozenset(
+    {
+        "MRS", "SHRI", "SMT", "MISS", "MASTER", "BANK", "LTD", "PVT", "LIMITED", "SAVINGS",
+        "CURRENT", "ACCOUNT", "STATE", "INDIA", "NATIONAL", "PUNJAB", "BARODA", "CANARA",
+        "UNION", "HDFC", "ICICI", "AXIS", "KOTAK", "IDFC", "YES", "INDUSIND", "FEDERAL", "SBI",
+        "PNB", "PAYTM", "AIRTEL", "FINO", "FIRST", "PAYMENTS", "SMALL", "FINANCE",
+    }
+)  # fmt: skip
 
 SIGNAL_GROUPS: Final[dict[str, frozenset[str]]] = {
     "NO_SELF_TRADE": frozenset({"SELF_TRADE", "SELF_TRADE_REPURCHASE"}),
@@ -57,6 +92,34 @@ class OcrFacts:
     amount_confidence: int | None
     route: str | None
     route_confidence: int | None
+    # D-080 item 4: read only where the screenshot shows them.
+    txn_date: date | None = None
+    txn_time: time | None = None
+    datetime_confidence: int | None = None
+    payer_name: str | None = None
+    payer_name_confidence: int | None = None
+    payer_vpa: str | None = None
+    payer_account_last4: str | None = None
+    payer_identifier_confidence: int | None = None
+    payee_name: str | None = None
+    payee_name_confidence: int | None = None
+    payee_vpa: str | None = None
+    payee_account_last4: str | None = None
+    payee_ifsc: str | None = None
+    payee_identifier_confidence: int | None = None
+    transaction_status: str | None = None
+    transaction_status_confidence: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InstructionFacts:
+    """The frozen instruction's non-secret details (the full UPI ID stays encrypted; its masked
+    form keeps the first two characters and the handle)."""
+
+    beneficiary_name: str | None = None
+    account_last4: str | None = None
+    ifsc: str | None = None
+    vpa_masked: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +161,9 @@ class MatchFacts:
     ocr_min_confidence: int
     integrity_block_score: int
     integrity_review_score: int
+    instruction: InstructionFacts = field(default_factory=InstructionFacts)
+    order_created_at: datetime | None = None
+    now: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +215,7 @@ def _ocr_check(side: SideEvidence, minimum: int) -> Check:  # noqa: PLR0911 - or
     confident_utr = ocr.utr is not None and (ocr.utr_confidence or 0) >= minimum
     confident_amount = ocr.amount_paise is not None and (ocr.amount_confidence or 0) >= minimum
     # A confidently read value that contradicts the typed one is a contradiction (FAIL).
-    if confident_utr and ocr.utr != side.utr:
+    if confident_utr and _fold(ocr.utr) != _fold(side.utr):
         return Check(label, "FAIL", "OCR_UTR_MISMATCH")
     if confident_amount and ocr.amount_paise != side.amount_paise:
         return Check(label, "FAIL", "OCR_AMOUNT_MISMATCH")
@@ -162,6 +228,152 @@ def _ocr_check(side: SideEvidence, minimum: int) -> Check:  # noqa: PLR0911 - or
     if not confident_amount:
         return Check(label, "INCONCLUSIVE", "OCR_AMOUNT_UNREADABLE")
     return Check(label, "PASS")
+
+
+def _fold(reference: str | None) -> str:
+    return (reference or "").upper().translate(_CONFUSIONS)
+
+
+def _confident(value: object, confidence: int | None, minimum: int) -> bool:
+    return value is not None and (confidence or 0) >= minimum
+
+
+def _name_tokens(name: str) -> set[str]:
+    return {
+        token
+        for token in re.findall(r"[A-Z]+", name.upper())
+        if len(token) >= 3 and token not in _NAME_NOISE
+    }
+
+
+def names_conflict(a: str, b: str) -> bool:
+    """True only when two readable names share no word (a truncated or initialled name, such
+    as ``R KUMAR`` against ``RAHUL KUMAR`` or ``RAHUL KUMA``, still agrees)."""
+    left, right = _name_tokens(a), _name_tokens(b)
+    if not left or not right:
+        return False  # nothing comparable: not a contradiction
+    return not any(x.startswith(y) or y.startswith(x) for x in left for y in right)
+
+
+def vpa_matches_masked(vpa: str, masked: str) -> bool:
+    """``rahul.sharma@okaxis`` agrees with the masked ``ra***@okaxis``."""
+    local, _, handle = vpa.lower().partition("@")
+    masked_local, _, masked_handle = masked.lower().partition("@")
+    prefix = masked_local.split("*", 1)[0]
+    return handle == masked_handle and local.startswith(prefix)
+
+
+def _status_check(facts: MatchFacts) -> Check:
+    outcome: Outcome = "PASS"
+    reason: str | None = None
+    for side in (facts.buyer, facts.seller):
+        ocr = side.ocr
+        if ocr is None or not _confident(
+            ocr.transaction_status, ocr.transaction_status_confidence, facts.ocr_min_confidence
+        ):
+            continue
+        if ocr.transaction_status == "FAILED":
+            return Check("OCR_TRANSACTION_SUCCESSFUL", "FAIL", f"OCR_TXN_FAILED_{side.role}")
+        if ocr.transaction_status == "PENDING" and outcome == "PASS":
+            outcome, reason = "INCONCLUSIVE", f"OCR_TXN_PENDING_{side.role}"
+    return Check("OCR_TRANSACTION_SUCCESSFUL", outcome, reason)
+
+
+def _payee_check(facts: MatchFacts) -> Check:
+    minimum, given = facts.ocr_min_confidence, facts.instruction
+    for side in (facts.buyer, facts.seller):
+        ocr = side.ocr
+        if ocr is None:
+            continue
+        identified = (ocr.payee_identifier_confidence or 0) >= minimum
+        if (
+            identified
+            and ocr.payee_vpa
+            and given.vpa_masked
+            and not vpa_matches_masked(ocr.payee_vpa, given.vpa_masked)
+        ):
+            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_UPI_MISMATCH")
+        if (
+            identified
+            and ocr.payee_account_last4
+            and given.account_last4
+            and ocr.payee_account_last4 != given.account_last4
+        ):
+            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_ACCOUNT_MISMATCH")
+        if (
+            identified
+            and ocr.payee_ifsc
+            and given.ifsc
+            and ocr.payee_ifsc.upper() != given.ifsc.upper()
+        ):
+            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_IFSC_MISMATCH")
+        if (
+            _confident(ocr.payee_name, ocr.payee_name_confidence, minimum)
+            and given.beneficiary_name
+            and names_conflict(str(ocr.payee_name), given.beneficiary_name)
+        ):
+            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_NAME_MISMATCH")
+    return Check("PAYEE_MATCHES_INSTRUCTION", "PASS")
+
+
+def _date_check(facts: MatchFacts) -> Check:
+    if facts.order_created_at is None or facts.now is None:
+        return Check("TRANSACTION_DATE_PLAUSIBLE", "PASS")
+    created = facts.order_created_at.astimezone(IST)
+    today = facts.now.astimezone(IST).date()
+    dates: list[date] = []
+    for side in (facts.buyer, facts.seller):
+        ocr = side.ocr
+        txn_date = None if ocr is None else ocr.txn_date
+        if ocr is None or txn_date is None:
+            continue
+        if (ocr.datetime_confidence or 0) < facts.ocr_min_confidence:
+            continue
+        if txn_date < created.date():
+            return Check("TRANSACTION_DATE_PLAUSIBLE", "FAIL", f"OCR_DATE_BEFORE_ORDER_{side.role}")
+        if txn_date > today:
+            return Check("TRANSACTION_DATE_PLAUSIBLE", "FAIL", f"OCR_DATE_IN_FUTURE_{side.role}")
+        if txn_date == created.date() and ocr.txn_time is not None:
+            # Minute precision: screenshots show hours and minutes.
+            shown = datetime.combine(txn_date, ocr.txn_time.replace(second=0), IST)
+            if shown < created.replace(second=0, microsecond=0):
+                return Check(
+                    "TRANSACTION_DATE_PLAUSIBLE", "FAIL", f"OCR_TIME_BEFORE_ORDER_{side.role}"
+                )
+        dates.append(txn_date)
+    if len(set(dates)) > 1:
+        return Check("TRANSACTION_DATE_PLAUSIBLE", "FAIL", "OCR_DATE_MISMATCH")
+    return Check("TRANSACTION_DATE_PLAUSIBLE", "PASS")
+
+
+def _payer_check(facts: MatchFacts) -> Check:
+    buyer, seller, minimum = facts.buyer.ocr, facts.seller.ocr, facts.ocr_min_confidence
+    if buyer is None or seller is None:
+        return Check("PAYER_CONSISTENT", "PASS")
+    if (
+        _confident(buyer.payer_name, buyer.payer_name_confidence, minimum)
+        and _confident(seller.payer_name, seller.payer_name_confidence, minimum)
+        and names_conflict(str(buyer.payer_name), str(seller.payer_name))
+    ):
+        return Check("PAYER_CONSISTENT", "FAIL", "OCR_PAYER_NAME_MISMATCH")
+    identified = (buyer.payer_identifier_confidence or 0) >= minimum and (
+        seller.payer_identifier_confidence or 0
+    ) >= minimum
+    if (
+        identified
+        and buyer.payer_vpa
+        and seller.payer_vpa
+        and buyer.payer_vpa.lower() != seller.payer_vpa.lower()
+    ):
+        return Check("PAYER_CONSISTENT", "FAIL", "OCR_PAYER_UPI_MISMATCH")
+    if (
+        identified
+        and buyer.payer_account_last4
+        and seller.payer_account_last4
+        and buyer.payer_account_last4 != seller.payer_account_last4
+    ):
+        return Check("PAYER_CONSISTENT", "FAIL", "OCR_PAYER_ACCOUNT_MISMATCH")
+    return Check("PAYER_CONSISTENT", "PASS")
 
 
 def _integrity_check(facts: MatchFacts) -> Check:
@@ -231,6 +443,10 @@ def match(facts: MatchFacts) -> MatchResult:
         else Check("NO_NOT_RECEIVED_STATEMENT", "PASS"),
         _other_blocking(facts.signals),
         _integrity_check(facts),
+        _status_check(facts),
+        _payee_check(facts),
+        _date_check(facts),
+        _payer_check(facts),
     ]
     if any(check.outcome == "FAIL" for check in checks):
         result: MatchResultCode = "MISMATCHED"
@@ -239,3 +455,23 @@ def match(facts: MatchFacts) -> MatchResult:
     else:
         result = "MATCHED"
     return MatchResult(result, tuple(checks))
+
+
+AMOUNT_VS_ORDER: Final = frozenset({"BUYER_AMOUNT_EQUALS_ORDER", "SELLER_AMOUNT_EQUALS_ORDER"})
+
+
+def amount_only_mismatch(result: MatchResult) -> bool:
+    """True when the one problem is that the agreed paid amount differs from the order amount:
+    ``UTR_MATCH`` and ``AMOUNTS_MATCH`` pass, both amount-versus-order controls fail, and every
+    other control passes (owner, D-078)."""
+    if result.result != "MISMATCHED":
+        return False
+    by_code = {check.code: check for check in result.checks}
+    if any(
+        by_code.get(code) is None or by_code[code].outcome != "FAIL" for code in AMOUNT_VS_ORDER
+    ):
+        return False
+    return (
+        all(check.outcome == "PASS" for check in result.checks if check.code not in AMOUNT_VS_ORDER)
+        and {"UTR_MATCH", "AMOUNTS_MATCH"} <= by_code.keys()
+    )

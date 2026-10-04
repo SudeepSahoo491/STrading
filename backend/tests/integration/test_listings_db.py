@@ -16,8 +16,8 @@ from tests.integration.db_helpers import (
     expect_sqlstate,
 )
 from tests.integration.listing_helpers import (
-    MODERATOR,
-    SUPPORT,
+    ADMIN,
+    SUPER,
     enable_pooled,
     issue_lot,
     listing_uuid,
@@ -153,7 +153,7 @@ async def test_staff_moderation_is_a_service_layer_use_case_for_moderators(db_ur
         pending = await seed_product(db_urls, alice_id, status="PENDING_MODERATION")
 
         async with database(db_urls.admin) as admin:
-            for principal in (SUPPORT, None, object()):
+            for principal in (ADMIN, None, object()):
                 with pytest.raises(AppError) as refused:
                     async with admin.transaction() as session:
                         await decide_product_moderation(
@@ -167,7 +167,7 @@ async def test_staff_moderation_is_a_service_layer_use_case_for_moderators(db_ur
             async with admin.transaction() as session:
                 status = await decide_product_moderation(
                     session,
-                    MODERATOR,
+                    SUPER,
                     product_public_id=pending.public_id,
                     decision="APPROVED",
                     reason="original work, evidence reviewed",
@@ -177,7 +177,7 @@ async def test_staff_moderation_is_a_service_layer_use_case_for_moderators(db_ur
                 async with admin.transaction() as session:
                     await decide_product_moderation(
                         session,
-                        MODERATOR,
+                        SUPER,
                         product_public_id=pending.public_id,
                         decision="REJECTED",
                         reason="again",
@@ -189,13 +189,13 @@ async def test_staff_moderation_is_a_service_layer_use_case_for_moderators(db_ur
             "JOIN core.moderation_cases c ON c.product_id = p.id WHERE p.id = :p",
             {"p": pending.product_id},
         )
-        assert state == [("APPROVED", "ACCEPTED", "CLOSED", "APPROVED", MODERATOR.staff_id)]
+        assert state == [("APPROVED", "ACCEPTED", "CLOSED", "APPROVED", SUPER.staff_id)]
         audit = await execute(
             db_urls.migrator,
             "SELECT actor_type, actor_id FROM audit.audit_logs "
             "WHERE action = 'product.moderation_decided'",
         )
-        assert audit == [("ADMIN", MODERATOR.staff_id)]
+        assert audit == [("ADMIN", SUPER.staff_id)]
         # The consumer API role has no way to do the same write.
         await expect_sqlstate(
             db_urls.app,
@@ -222,7 +222,7 @@ async def test_rejected_products_cannot_be_listed_and_frozen_listings_cannot_be_
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             await decide_product_moderation(
                 session,
-                MODERATOR,
+                SUPER,
                 product_public_id=pending.public_id,
                 decision="REJECTED",
                 reason="copied",
@@ -235,9 +235,9 @@ async def test_rejected_products_cannot_be_listed_and_frozen_listings_cannot_be_
         async with database(db_urls.admin) as admin:
             with pytest.raises(AppError):
                 async with admin.transaction() as session:
-                    await freeze_listing(session, SUPPORT, listing_public_id=listing, reason="x")
+                    await freeze_listing(session, ADMIN, listing_public_id=listing, reason="x")
             async with admin.transaction() as session:
-                await freeze_listing(session, MODERATOR, listing_public_id=listing, reason="report")
+                await freeze_listing(session, SUPER, listing_public_id=listing, reason="report")
         frozen = await env.api.call("GET", f"/v1/listings/{listing}", alice)
         assert frozen.json()["data"]["status"] == "FROZEN"
         assert (await env.api.publish(alice, listing)).json()["error"]["code"] == "CONFLICT_STATE"

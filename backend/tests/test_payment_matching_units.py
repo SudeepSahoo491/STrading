@@ -78,7 +78,9 @@ def test_everything_consistent_matches() -> None:
     assert result.result == "MATCHED"
     assert all(check.outcome == "PASS" for check in result.checks)
     assert result.review_reasons == []
-    assert len(result.checks) == 18  # the 16 D-060 controls (OCR and signals split per side/kind)
+    # The 16 D-060 controls (OCR and signals split per side/kind) and the four screenshot-field
+    # checks of D-080 item 4 (status, payee, date, payer).
+    assert len(result.checks) == 22
 
 
 def test_a_utr_mismatch_is_a_mismatch() -> None:

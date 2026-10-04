@@ -3,19 +3,27 @@
 All endpoints need a bearer token and answer only about the caller as referrer. There is no
 endpoint that records, edits or reassigns a referral: attribution happens only at sign-up
 (``/v1/auth/referral-preview`` and ``/v1/auth/register``), and commissions are created and
-confirmed only by the backend (§56 finalization and the order-jobs worker).
+credited only by the backend, in the §56 finalization transaction (owner, D-080 item 5).
+
+My Tab's referral milestone boxes (owner, D-080 item 8): ``GET /v1/referral/milestones`` and
+``POST /v1/referral/milestones/{code}/claim`` (``Idempotency-Key``; each box once; the
+server counts and credits resale capacity only).
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.api.routes.schemas import error_responses
-from strading.auth.dependencies import CurrentAuth
+from strading.auth.dependencies import CurrentAuth, authenticated_principal
 from strading.core.envelope import SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
+from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome, idempotency
+from strading.referrals import milestones
+from strading.referrals.milestones import MilestoneClaimOut, MilestonesOut
 from strading.referrals.service import ReferralService
 from strading.referrals.views import (
     CommissionListOut,
@@ -40,6 +48,11 @@ def referral_service(request: Request) -> ReferralService:
 Referrals = Annotated[ReferralService, Depends(referral_service)]
 Cursor = Annotated[str | None, Query(max_length=200)]
 Limit = Annotated[int, Query(ge=1, le=50)]
+MilestoneCode = Annotated[str, Path(min_length=1, max_length=4, pattern="^[A-Za-z]{1,4}$")]
+ClaimGuard = Annotated[
+    IdempotencyGuard,
+    Depends(idempotency("referrals.milestone_claim", authenticated_principal, scope_to_path=True)),
+]
 
 
 @router.get("/referral/code", response_model=SuccessEnvelope[ReferralCodeOut], responses=_ERRORS)
@@ -88,3 +101,30 @@ async def commission_history(
     auth: CurrentAuth, service: Referrals, cursor: Cursor = None, limit: Limit = 20
 ) -> SuccessEnvelope[CommissionListOut]:
     return success(await service.commission_history(auth, cursor=cursor, limit=limit))
+
+
+@router.get(
+    "/referral/milestones", response_model=SuccessEnvelope[MilestonesOut], responses=_ERRORS
+)
+async def referral_milestones(
+    auth: CurrentAuth, service: Referrals
+) -> SuccessEnvelope[MilestonesOut]:
+    """My Tab's three milestone boxes and the caller's completed direct referrals (D-080)."""
+    return success(await service.milestones(auth))
+
+
+@router.post(
+    "/referral/milestones/{code}/claim",
+    status_code=201,
+    response_model=SuccessEnvelope[MilestoneClaimOut],
+    responses=error_responses(401, 403, 404, 409, 422, 503),
+)
+async def claim_referral_milestone(
+    code: MilestoneCode, auth: CurrentAuth, guard: ClaimGuard
+) -> Any:
+    """Claim one box once its threshold is reached: a resale-capacity credit, never cash."""
+
+    async def operation(session: AsyncSession) -> IdempotentOutcome:
+        return IdempotentOutcome(201, await milestones.claim(session, auth, code))
+
+    return await guard.run(operation)

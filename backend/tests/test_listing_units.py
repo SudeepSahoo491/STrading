@@ -250,10 +250,10 @@ def test_price_errors_return_the_limit_in_the_envelope(client: TestClient) -> No
 
 # ---- staff authorization (D-031; D-049 item 5) ---------------------------------------------
 def test_only_staff_with_a_moderation_role_pass() -> None:
-    moderator = StaffPrincipal("ADM-1", frozenset({"MODERATOR"}))
+    moderator = StaffPrincipal("ADM-1", frozenset({"SUPER_ADMIN"}))
     assert require_staff_role(moderator, MODERATION_ROLES) is moderator
     consumer = AuthContext(A, "USR-1", B, "SES-1", "ACTIVE", datetime.now(UTC))
-    for principal in (StaffPrincipal("ADM-2", frozenset({"SUPPORT_AGENT"})), consumer, None):
+    for principal in (StaffPrincipal("ADM-2", frozenset({"ADMIN"})), consumer, None):
         with pytest.raises(AppError) as refused:
             require_staff_role(principal, MODERATION_ROLES)
         assert refused.value.code is ErrorCode.FORBIDDEN

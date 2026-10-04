@@ -151,10 +151,10 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
 ## 6. Authorization (§4, §36)
 
 - Authentication answers "who is the user?" Authorization answers "what may the user do?" **Every endpoint performs authorization.**
-- **Consumer/platform roles (§4):** CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
-- **Admin roles (§36):** Support Agent (support only), Moderator (content/report moderation), **Finance** (transactions/settlements), Admin (operational management), Super Admin (very restricted critical operations). ✅ RESOLVED C-008 (owner, 2026-09-26, D-031): consumers have capabilities (`can_buy`, `can_sell`, `can_create`) controlled by account state, terms acceptance and restrictions, with no role selection. Staff are separate identities with the roles SUPPORT_AGENT, MODERATOR, FINANCE, ADMIN, SUPER_ADMIN. The FINANCE permission matrix is detailed in P10.
+- **Consumer/platform roles (§4):** CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN. *(Owner, D-080 item 1: the staff roles are only SUPER_ADMIN and ADMIN.)*
+- **Admin roles (§36):** Support Agent (support only), Moderator (content/report moderation), **Finance** (transactions/settlements), Admin (operational management), Super Admin (very restricted critical operations). ✅ RESOLVED C-008 (owner, 2026-09-26, D-031): consumers have capabilities (`can_buy`, `can_sell`, `can_create`) controlled by account state, terms acceptance and restrictions, with no role selection. Staff are separate identities. *Owner, D-080 item 1 (supersedes the five staff roles): two staff roles, SUPER_ADMIN (the only active role, controls everything) and ADMIN (for later delegation; no permission active now).*
 - Never rely on a role sent by the client. Roles and permissions come from trusted server-side data. Use RBAC.
-- Sensitive admin actions require additional authorization (step-up authentication and/or second-admin approval).
+- Sensitive admin actions require additional authorization (step-up authentication). *Owner, D-080 item 2: no second-admin approval threshold.*
 
 ---
 
@@ -343,7 +343,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - the buyer or seller typed a UTR
   - either party uploaded a screenshot
   - the client returned a success flag
-- **Without an authoritative automated source:** PENDING → UNDER_REVIEW → admin/support verification → VERIFIED or REJECTED. *Owner: automatic evidence matching first (D-060). A mismatch is held, with no automatic review, until a party asks for help or staff open it on request (D-068). Review cases start in the SUPER_ADMIN queue and may be assigned to FINANCE or an authorized ADMIN (D-064 item 4).* The admin may request stronger evidence through in-app messages/support: a detailed video of the transaction history, a screenshot, the UTR, the amount, the order ID or other lawful evidence.
+- **Without an authoritative automated source:** PENDING → UNDER_REVIEW → admin/support verification → VERIFIED or REJECTED. *Owner: automatic evidence matching first (D-060). A mismatch is held, with no automatic review, until a party asks for help or staff open it on request (D-068). The one exception is an amount-only mismatch (matching UTRs and evidence, but the paid amount differs from the order amount): an admin review case opens automatically, with no money, capacity or completion change (D-078 item 3), and the seller-side settlement is frozen at once; an overpayment is resolved by SUPER_ADMIN, and an underpayment fails until the buyer's remaining payment is evidenced and verified (D-080 items 6 and 7). SUPER_ADMIN decides review cases (D-080 item 1).* The admin may request stronger evidence through in-app messages/support: a detailed video of the transaction history, a screenshot, the UTR, the amount, the order ID or other lawful evidence.
 - **`TransactionVerificationService` interface:**
   - `submit_buyer_evidence(order_id, utr, screenshot)`
   - `submit_seller_evidence(order_id, utr, screenshot)`
@@ -428,7 +428,7 @@ All authoritative changes are **transactional and idempotent**.
 
   ✅ Q-005 resolved (owner, D-056): the 12 h clock starts when the buyer's evidence is accepted; the order lock (and buyer evidence deadline) is 29 minutes, the owner's value.
 - **Each deduction stores:** behaviour_event_id, user_id, order_id, rule_code, points_before, points_change, points_after, timestamp, evidence/case reference, system/admin actor.
-- **Intervention threshold.** At **4 points or below**, create an `ADMIN_INTERVENTION` case. The admin may warn, freeze specific transactions, freeze account activity, block the account, or permanently restrict/freeze it where policy permits. The decision and reason are audited.
+- **Intervention threshold.** At **4 points or below**, create an `ADMIN_INTERVENTION` case. The admin may warn, freeze specific transactions, freeze account activity, block the account, or permanently restrict/freeze it where policy permits. The decision and reason are audited. *Owner, D-076: no permanent restriction exists; at the 4.0 floor the account is restricted automatically and reversibly, and SUPER_ADMIN reviews and restores (D-080 item 1).*
 - **Buyer false-UTR rule.**
   - After **3 incidents** of a wrong or fake UTR submitted without a genuine transaction, where the buyer cannot provide verified proof, create a penalty case.
   - The penalty amount/range comes from **versioned policy config** and may be linked to the attempted product amount. Alternatively the admin may **block the account, and can unblock later**. ✅ *Owner (Q-054, D-076 item 4): no formula or policy; the third qualifying incident opens a penalty case and the admin enters the exact amount.*
@@ -457,7 +457,7 @@ All authoritative changes are **transactional and idempotent**.
   - Example: B buys ₹2,000, so A gets ₹10.
   - No commission for registration alone. No commission for fake or circular transactions.
 - **Commission record:** commission_id, referrer_user_id, referred_user_id, source_order_id, gross_transaction_value, commission_rate, commission_amount, status, created_at, reversal_id. It points to the originating transaction and is kept separate from purchase rewards.
-- **Statuses:** PENDING → CONFIRMED (once the transaction is sufficiently settled and not reversed) → REVERSED (on refund or chargeback); also CANCELLED. **Old commission records are never mutated. Reversal entries are created instead.**
+- **Statuses:** PENDING → CONFIRMED (once the transaction is sufficiently settled and not reversed) → REVERSED (on refund or chargeback); also CANCELLED. *Owner, D-080 item 5: exactly 0.5 %, credited immediately when the purchase completes (no waiting period); a refund may reverse it with its capacity credit.* **Old commission records are never mutated. Reversal entries are created instead.**
 - **Redemption (§22).**
   - V1 keeps commission separate from cash settlement unless counsel approves withdrawal. It is non-transferable, platform-controlled and never presented as an investment or guaranteed profit.
   - It is "separate from purchase reward but will be added with the selling value". ❓ Q-008.
@@ -616,7 +616,7 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - "Only the **super admin** can directly execute `UPDATE users SET balance = …`" and "can manually overwrite financial/reward values". ⚠ CONFLICT C-003 with §52/§67.
   - Ordinary admins create **immutable adjustment transactions**. Example: `RESALE_CAPACITY_ADJUSTMENT +₹500, reason "Verified pricing dispute CASE-8832", ADMIN7, timestamp`.
   - Every adjustment has: case/ticket ID, reason, old derived state, adjustment value, new derived state, admin actor, timestamp, approval where required.
-  - **High-value adjustments require second-admin approval.**
+  - **High-value adjustments require second-admin approval.** *Owner, D-080 item 2: removed; SUPER_ADMIN acts directly.*
 - **Pricing dispute (§38).** Example: listed at ₹500, charged ₹2,500, case opened. The backend can:
   1. freeze a pending settlement
   2. investigate

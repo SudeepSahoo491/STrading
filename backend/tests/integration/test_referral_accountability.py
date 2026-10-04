@@ -19,7 +19,7 @@ from strading.referrals import accountability
 from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import RAISE_EXCEPTION, database, execute, expect_sqlstate
 from tests.integration.order_helpers import owner_sql, p6_env, seed_user
-from tests.integration.p8_helpers import ADMIN, SUPPORT, admin_session, restrictions, status
+from tests.integration.p8_helpers import ADMIN, SUPER, admin_session, restrictions, status
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -162,15 +162,15 @@ async def test_the_admin_decides_and_nothing_is_permanent(db_urls: DbUrls) -> No
                 )
 
         with pytest.raises(AppError) as caught:
-            await decide(SUPPORT)
+            await decide(ADMIN)
         assert caught.value.code.value == "FORBIDDEN"
-        await decide(ADMIN)
+        await decide(SUPER)
         assert await status(db_urls, referrer) == "ACTIVE"
         assert await _code_status(db_urls, referrer) == "ACTIVE"
         assert await restrictions(db_urls, referrer) == [("REFERRAL_ACCOUNTABILITY", True)]
         assert await _cases(db_urls, referrer) == [("FIRST_FOUR_RESTRICTED", "DECIDED", 4)]
         with pytest.raises(AppError) as again:
-            await decide(ADMIN)
+            await decide(SUPER)
         assert again.value.code.value == "CONFLICT_STATE"
         # The history is permanent even though the restriction was lifted.
         await expect_sqlstate(

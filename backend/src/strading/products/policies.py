@@ -70,7 +70,13 @@ ProductType = Literal[
     "OTHER",
 ]
 Purpose = Literal[
-    "PRODUCT_FILE", "RIGHTS_EVIDENCE", "PAYMENT_EVIDENCE", "ADDITIONAL_EVIDENCE", "PAYMENT_QR"
+    "PRODUCT_FILE",
+    "RIGHTS_EVIDENCE",
+    "PAYMENT_EVIDENCE",
+    "ADDITIONAL_EVIDENCE",
+    "PAYMENT_QR",
+    "SUPPORT_ATTACHMENT",
+    "REFUND_EVIDENCE",
 ]
 DeclarableOrigin = Literal["ORIGINAL_CREATION", "LICENSED_RESALE"]
 FormatId = Annotated[str, StringConstraints(max_length=100)]
@@ -148,6 +154,9 @@ class UploadRules(BaseModel):
     payment_evidence: dict[FormatId, Limit] = Field(default_factory=dict)
     payment_qr: dict[FormatId, Limit] = Field(default_factory=dict)
     additional_evidence: dict[FormatId, Limit] = Field(default_factory=dict)
+    # P9 (owner, D-078): support-message and product-report attachments. Any V1 format (SVG
+    # only through the strict validator), never an archive. Absent means none are accepted.
+    support_attachments: dict[FormatId, Limit] = Field(default_factory=dict)
     archives: ArchiveRules | None = None
     # D-065: every allowed video format needs a codec rule, or the policy is invalid (closed).
     codecs: dict[FormatId, CodecRule] = Field(default_factory=dict)
@@ -162,6 +171,7 @@ class UploadRules(BaseModel):
             self.payment_evidence,
             self.payment_qr,
             self.additional_evidence,
+            self.support_attachments,
         ]
         if not {fmt for group in groups for fmt in group} <= V1_FORMATS:
             raise ValueError("V1 allows only JPEG, PNG, WebP, SVG, PDF, MP4, MKV and MP3.")
@@ -180,6 +190,7 @@ class UploadRules(BaseModel):
             self.payment_evidence,
             self.payment_qr,
             self.additional_evidence,
+            self.support_attachments,
         ]
         allowed = {fmt for group in groups for fmt in group}
         inner = set(self.archives.allowed_inner_formats) if self.archives else set()
@@ -192,6 +203,8 @@ class UploadRules(BaseModel):
             raise ValueError("Payment evidence and QR codes must be images.")
         if any(FORMATS[fmt].zip_container for fmt in self.additional_evidence):
             raise ValueError("Additional payment evidence cannot be an archive.")
+        if any(FORMATS[fmt].zip_container for fmt in self.support_attachments):
+            raise ValueError("Support attachments cannot be archives.")
         videos = {fmt for fmt in allowed | inner if FORMATS[fmt].kind == "video"}
         if not videos <= set(self.codecs):
             raise ValueError("Every allowed video format needs a codec rule.")
@@ -210,19 +223,21 @@ class UploadRules(BaseModel):
 
     def allowed(self, purpose: str, product_type: str) -> Mapping[str, int]:
         """The allowed formats and their size limits for one purpose and product type."""
-        if purpose == "RIGHTS_EVIDENCE":
-            return self.rights_evidence
-        if purpose == "PAYMENT_EVIDENCE":
-            return self.payment_evidence
-        if purpose == "PAYMENT_QR":
-            return self.payment_qr
-        if purpose == "ADDITIONAL_EVIDENCE":
-            return self.additional_evidence
         if purpose == "PRODUCT_FILE":
             for key, formats in self.product_files.items():
                 if key == product_type:
                     return formats
-        return {}
+            return {}
+        groups: dict[str, Mapping[str, int]] = {
+            "RIGHTS_EVIDENCE": self.rights_evidence,
+            "PAYMENT_EVIDENCE": self.payment_evidence,
+            "PAYMENT_QR": self.payment_qr,
+            "ADDITIONAL_EVIDENCE": self.additional_evidence,
+            # Refund evidence follows the approved payment-evidence limits (D-064, D-078).
+            "REFUND_EVIDENCE": self.additional_evidence,
+            "SUPPORT_ATTACHMENT": self.support_attachments,
+        }
+        return groups.get(purpose, {})
 
 
 def parse_upload_rules(
