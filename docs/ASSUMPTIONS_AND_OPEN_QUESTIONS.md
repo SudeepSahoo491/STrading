@@ -167,6 +167,7 @@ The original conflict:
 - Google Play's payments policy generally requires Play Billing, or an approved alternative-billing program, for digital goods sold in-app.
 - **Question:** will the app be distributed through Google Play, or sideloaded/other stores? Has counsel reviewed this?
 - This decides whether `BillingRouter` needs a real mode other than manual.
+- **Owner (2026-10-05, D-089):** the consumer app is distributed as an APK only, with no Google Play Store publication. Counsel review and the integrity and referral implications stay open (Q-064, Q-065).
 
 **Q-002 🟢 Legal approvals required by the PDF itself.**
 - (a) Pooled resale capacity (§12 legal gate).
@@ -371,10 +372,11 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 
 ### Content and product
 
-**Q-015 🟡 (P11) Missing screenshots.**
+**Q-015 ✅ RESOLVED (owner, 2026-10-05; D-088) Missing screenshots.**
 - The PDF refers to "a page example" (§25) and "the sample examples in screenshot" (§61). **No screenshots are included in the PDF.**
 - Please add the reference screenshots to the project, e.g. `docs/reference/`, before UI implementation.
 - **Owner update:** the examples will go in `docs/reference/little_ui_example/` and cover about 3 tabs. They are small hints only and must not be copied wholesale; the STrading design is intended to be substantially different (see UI_SPEC.md, "Reference UI examples").
+- **Resolution:** the owner approved and froze the Cyprus Clay visual design (`docs/design/`); the reference screenshots stay inspiration only.
 
 **Q-024 ✅ RESOLVED (owner D-048 item 3; D-065 item 5; owner D-067, 2026-09-28) Software, executables and archives.** *V1 accepts no archive of any kind (ZIP, 7Z, TAR.GZ …), no executable and no software package. SOFTWARE, 3D_ASSET and OTHER are disabled by policy. Uploaded binaries are never executed; ClamAV, type detection and executable refusal are never bypassed. SOFTWARE stays in the domain model. Widening this needs a code change and the owner's approval (the policy validator enforces the allowlist).*
 - Are SOFTWARE products allowed in V1, given §73's warnings? Which formats (APK? ZIP?) are permitted?
@@ -492,3 +494,11 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 **Q-062 🟡 (before production, P12) How Super Admin security alerts reach the phone and the Gmail accounts.** D-082 item 3 requires alerts to the phone and both trusted Gmail accounts when a recovery is requested (and P10 also alerts on completion, cancellation and a password change). D-082 item 4 rules out STrading email *codes* and says no email-sending provider is needed for sign-in; no owner decision names a channel for *alerts*. P10 (D-087 item 14) records every alert per channel (`core.admin_security_alerts`), logs it locally (masked) and shows alerts and pending recoveries in the admin panel at once; nothing is sent to the phone or Gmail yet. *Options for the owner:* an SMS provider for the phone alert and a transactional email provider for the Gmail alerts (each a credential kept in Secret Manager), or alerts through the separate Android Super Admin app's notifications (Phase 11A), or both. Not blocking P10.
 
 **Q-063 🟢 (with P11) The public UI configuration keys.** §39 and D-083 item 6 make public UI configuration (banners, home section order, feature visibility, maintenance mode, promotional text, category visibility, price filter ranges, support contact, announcements) editable by SUPER_ADMIN. P10 builds the typed configuration endpoint for the keys that exist (`resale_capacity.model`, the feature flags) but defines no public UI keys: their shapes and the consumer read endpoint belong with the Android app's UI contract (P11). *Proposal:* define each key with a strict schema (text lengths, allowed values, no markup) when the app needs it, served by a public `GET /v1/config/public`.
+
+### Found at the P11 design approval
+
+**Q-064 🟡 (before P11's Play Integrity integration and before any release) Integrity attestation and release signing for APK-only distribution.** The backend requires a passing Play Integrity verdict on sign-in, refresh and sensitive endpoints (SECURITY_MODEL §3.1). Play Integrity's app-recognition verdict is tied to Google Play's records, so an APK not installed from Google Play may not be recognised. The owner must decide how the APK build is attested, how release signing keys are held, and how the APK is distributed and updated. Nothing is configured now (D-089).
+
+**Q-065 🟡 (P11 deep links) Fresh-install referral attribution without the Play Install Referrer.** D-069 planned a verified App Link plus the Play Install Referrer for fresh installs. Without Google Play, a referral link opened before the app is installed may not reach the app after installation. The owner must decide how a fresh APK install receives the referral. No referral-code field may be added without a new owner decision (D-069 item 1).
+
+**Q-066 🟡 (before P11 security hardening) Which consumer endpoints require a Play Integrity verdict?** D-004 as adopted by D-065 and SECURITY_MODEL §3.1 require a passing verdict on sign-in, refresh and the money, evidence and listing endpoint classes, and ARCHITECTURE §4.5 also describes an integrity token for opening Owned Things content. The built API gates the sign-in and session paths and the order, payment-destination and refund mutations, but not the listing and product endpoints or `open-session`, so the coverage is not aligned with the documented scope. An explicit owner/security decision is needed on which endpoint classes must require a verdict, and then the code or the documentation is aligned to it. It interacts with Q-064, because APK-only distribution (D-089) may affect the production integrity strategy. Nothing is relaxed until the decision is made.

@@ -61,6 +61,8 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
   - binding it to a device key, with a Keystore proof-of-possession signature on refresh, is not required in V1 (D-004 resolved by D-065; optional future hardening). V1 relies on backend sessions, rotation with reuse detection, Play Integrity, suspicious-session controls, step-up and server-side authorization.
 - **New accounts** are created only through `/v1/auth/register` with a username that follows D-043, after the OTP is verified.
 - **Play Integrity** is required on sign-in, refresh, and money, evidence and listing endpoints. A failed verdict means refusal or step-up, per policy.
+  - **Open (Q-064):** the consumer app is distributed as an APK only (D-089). Play Integrity behaviour for an APK not installed from Google Play is unresolved, so non-dev integrity cannot be assumed. Nothing here is redesigned or relaxed.
+  - **Open (Q-066):** the code requires a verdict on the sign-in and session endpoints and on order, payment-destination and refund mutations, but not on listing or product endpoints or on opening Owned Things content. Which endpoint classes must require a verdict is an unresolved owner/security decision; nothing is relaxed until it is made.
 - **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, large-value listings (owner, D-064 item 6: **₹5,000 or more**, the versioned `listing.step_up` policy; enforced at create, price change and publish, D-065), large payouts and account recovery (§48). §48 also lists changing a password, which does not apply to consumers in V1 (D-044).
 - **Passwords:** none for consumers in V1 (D-044). If they are added later through a new owner decision, §3's rules apply: Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change.
 - **Enumeration resistance.** `/auth/start` responds identically whether or not the phone exists.
@@ -199,8 +201,8 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 - **Evidence files** (payment and rights) are hashed and version-chained: a replacement creates a new version and the old one is kept (§16). They are bound to order/product and user, and readable only by the submitter and authorized staff.
 - **Owned Things delivery:**
   - the server authorizes each content session (user, licence, order, account, content and freeze status)
-  - short TTL, device-bound
-  - watermark per user/licence/order
+  - short TTL, bound to the user and the backend session; no device binding (D-065, D-071)
+  - watermarking deferred (D-048, Q-034): no watermark until the owner decides
   - app-private encrypted cache with Keystore-wrapped keys
   - `FLAG_SECURE`, no share/export intents, no exported providers
   - revocation on sync (D-019)
@@ -211,7 +213,7 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 - No secrets embedded. A release-pipeline check scans the APK/AAB for keys and credential patterns and fails the build if any are found.
 - R8 obfuscation, resource shrinking, stripped debug info, `debuggable=false`, `allowBackup=false` (or strict backup rules excluding tokens and cache).
 - Network security config: cleartext disabled, certificate pinning with backup pins.
-- Play Integrity verdicts checked **server-side**. The app never decides its own integrity.
+- Play Integrity verdicts checked **server-side**. The app never decides its own integrity. Under APK-only distribution (D-089) how integrity is attested is open (Q-064).
 - Root/emulator/tamper heuristics are *signals* sent to the server, never trusted gates on their own.
 - Deep links (referral links) are validated verified App Links and never carry auth state. The code they carry is only displayed for the user to confirm; it is recorded only on explicit confirmation at account creation, and its preview needs a sign-up ticket (D-069).
 - Owned Things content never opens offline; content sessions are bound to the user and backend session, and certificates are served through short-lived grants, never bucket or permanent URLs (D-071, D-072).
@@ -303,7 +305,7 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 | 24 | Seller payment-instruction substitution | Instruction snapshot frozen per order; destination changes need step-up; approved destinations only | Change events on active orders (blocked) | Reject change; alert | instruction history, audit |
 | 25 | Behaviour-score manipulation | Points server-only; recovery triggers only on verified events; rate-limited | Recovery via self-trade signals | Reverse events via compensating entries | behaviour_events |
 | 26 | Referral-freeze farming (getting referrals blocked to harm referrer, or cycling accounts) | Cases only, admin decides; history immutable | Pattern analysis on blocked referrals | Admin judgement, protect innocent referrers | referral_accountability_cases |
-| 27 | Unauthorized local-content extraction | Encrypted cache, Keystore, FLAG_SECURE, no export, short sessions, watermark | Watermark tracing of leaks, abnormal open-session rates | Revoke licence/access, account action | owned_item_access_events |
+| 27 | Unauthorized local-content extraction | Encrypted cache, Keystore, FLAG_SECURE, no export, short sessions; watermark when enabled (deferred, D-048) | Watermark tracing of leaks (once enabled), abnormal open-session rates | Revoke licence/access, account action | owned_item_access_events |
 | 28 | Licence provenance forgery | Platform rights records only after backend acceptance; external PDFs are evidence only; hashes | Evidence review, fingerprint conflicts | Reject, revoke chain, suspend | rights_evidence, licence_transfer_events |
 
 ---

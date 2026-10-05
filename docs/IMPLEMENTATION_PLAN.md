@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phases 0 to 9 are complete and merged into `develop` (with the private-override work, PR #4, and the Q-061 read limit, PR #5; `develop` at `5339f70`). Phase 10 is implemented and verified on `feature/p10-admin-api-web`, not yet merged; P11 and P12 need the owner's explicit go-ahead.**
+**Current status: Phases 0 to 10 are complete and merged into `develop` (with the private-override work, PR #4, the Q-061 read limit, PR #5, and P10, PR #6; `develop` at `62d193a`). The P11 UI design is approved and frozen (D-088, [`docs/design/`](design/)); the consumer app is distributed as an APK only (D-089). P11 implementation has not started and needs the owner's explicit go-ahead; P12 needs its own go-ahead.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -541,7 +541,7 @@ Built to the owner's D-078 and D-080, with the engineering specifics in D-079 an
 - Bootstrap can run only once. Replaying or re-using the token fails.
 - XSS/CSRF test suite passes. The CSP is enforced.
 
-### P10 status (2026-10-05): implemented and verified on `feature/p10-admin-api-web` (from `develop` at `5339f70`); not pushed or merged (awaiting the owner)
+### P10 status (2026-10-05): COMPLETE and merged into `develop` (`feature/p10-admin-api-web` from `develop` at `5339f70`, commits `b3532b1`, `d2b070d` and `b792cdc`, PR #6, merge commit `62d193a`; CI green on the PR and on `develop`)
 Built to the owner's P10 instruction and decisions D-080, D-082 to D-086, with the engineering specifics in **D-087**.
 - **Migration `0014_staff_identity`** (reversible): the `strading_staff` role; `core.admin_users`, `admin_user_events`, `admin_totp_factors`, `admin_sessions`, `admin_auth_flows`, `admin_bootstrap_tokens`, `admin_invitations`, `admin_recovery_requests`, `admin_security_alerts`, `admin_capability_grants`; `audit.adjustment_visibility_events` (D-039); `core.reward_overrides.public_id` and the override ceiling trigger (D-085).
 - **admin-api** (`strading.admin_api`): 129 operations under `/v1/admin` (contract `backend/openapi/admin-api-v1.json`): the bootstrap, sign-in, step-up, logout, password, sessions, recovery and invitation flows; staff management; users (summary, Balance Record view, freezes and blocks, phone blocks, rename, audited phone reveal); orders, payments, payment evidence (signed views), the review queue and decisions, cancellation, open-review, the verification re-run, false UTR; refunds, pricing disputes and obligations; moderation, listings, reports, reviews, fraud signals and risk reviews; behaviour, intervention cases, referral accountability and penalties; Method 1 adjustments with hide/unhide and the Private Balance Overrides section (Method 2); rewards, commissions, the global reward policy and overrides; Customer Care, alerts and broadcasts; licences and Owned Things; audit and its verification; configuration and feature flags; dashboard and system health.
@@ -555,8 +555,23 @@ Built to the owner's P10 instruction and decisions D-080, D-082 to D-086, with t
 
 ## Phase 11 — Flutter Android app
 It can start in parallel after P3 using a mocked API from the OpenAPI schema, but it is integrated feature by feature as the backend phases complete.
-**Prerequisites:** 🔴 **Q-015** (reference screenshots), **C-006** (discovery UI). 🟡 C-002. ✅ C-014 (D-072).
-**Carried-in follow-ups:** B6, a per-IP rate limit on `/v1/auth/refresh`, built before mobile integration (D-046).
+**Prerequisites:** ✅ Q-015 (resolved by D-088). ✅ C-006 (D-049). 🟡 C-002 (the other §25 filters wait for the owner). ✅ C-014 (D-072). The owner's explicit P11 implementation go-ahead.
+**Visual design (frozen, D-088):** [`docs/design/`](design/) (P11_UI_DECISIONS, P11_UI_DESIGN_SYSTEM, P11_UI_SCREEN_SPEC, P11_UI_STATE_SPEC). UI_SPEC defines behaviour, wording and data.
+**Open dependencies (none resolved; details in `docs/design/P11_UI_DECISIONS.md` §3 D). Contract additions need the owner's approval before they are built.**
+- *A. Before any Flutter implementation:* the owner's explicit P11 implementation go-ahead (the design is frozen and the documentation is consistent).
+- *B. Before particular P11 features:*
+  - B6, the per-IP rate limit on `/v1/auth/refresh` (approved, D-046; not built yet): before auth integration.
+  - D-1, consent-document text delivery: before the terms gate end to end.
+  - D-5, the payment-route conflict between UI_SPEC §6 and D-062: before checkout.
+  - D-3, the seller-evidence deadline: before the seller countdown.
+  - D-4 display fields and `next_action` on order summaries (found in the P11 readiness audit): before the active-order strip, the Sell hub and the affected display elements.
+  - The approved Message Box section filter (C-8), server side: before Message Box section filtering.
+  - Q-063, the public UI configuration keys and endpoint: before maintenance and banner integration.
+  - D-6, the referral link domain: before verified App Links (which also need the release signing certificate, Q-064).
+  - Q-065, fresh-install referral attribution without the Play Install Referrer: before fresh-install referral (the already-installed-app referral flow does not depend on it).
+- *C. Before security hardening:* Q-066, which consumer endpoints require a Play Integrity verdict; Q-064 before any production or non-dev integrity work (local and dev use only the existing integrity stub).
+- *D. Before release:* the release signing and APK distribution decision (Q-064, D-089) and the owner's authorization to build an APK.
+**Carried-in follow-ups:** B6 (listed under B above).
 **Scope:** everything in [UI_SPEC.md](UI_SPEC.md):
 - auth, the 5 tabs, product detail, the checkout/evidence flow and states, the sell wizard, team, my, Owned Things
 - the secure viewer (D-019), message box, support, behaviour history, the Balance Record (D-084: Income/Expense tabs, chips, remaining selling capacity, empty states)
@@ -585,7 +600,7 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 ## Phase 12 — Infrastructure and delivery (cloud)
 **Prerequisites:** the owner explicitly authorizes cloud work and supplies project, billing and domains **through the console or their own tooling, never by pasting secrets into chat**. 🟡 Q-042 (phone-key custody).
 **Carried-in follow-ups (D-045, D-046):**
-- the Play Integrity API verifier;
+- the Play Integrity API verifier, **dependent on Q-064**: the consumer app is distributed as an APK only (D-089), and how integrity is attested for an APK not installed from Google Play is unresolved;
 - Firebase revocation and disabled-user checks;
 - KMS access-token signing with `kid` rotation;
 - the phone-key custody resolved in Q-042 (D-065 item 5): KMS envelope encryption, the consumer API encrypt-only, decryption only in an audited function, separate least-privilege permissions, versioned keys;

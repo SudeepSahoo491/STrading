@@ -2147,3 +2147,31 @@ Each item is labelled **PDF** (a requirement of `STrading.pdf`), **Owner** (an a
 20. **Configuration.** `/config` accepts only the known remote-config keys with their validators (today `resale_capacity.model`, whose legal gate `runtime_config` enforces); `/feature-flags` only the known flags (pooled capacity needs a legal reference in production). The §39 public UI keys (banners, section order, announcements) have no typed schema or consumer endpoint yet; they belong with the app's UI contract in P11.
 21. **Contract action endpoints as built.** Pricing disputes are refund cases of kind `PRICING_DISPUTE` with the same actions (`/refunds/{id}/…`). The intervention-case decision is `/behaviour/{user_id}/restore` or `/keep-restricted` with the case. The staff re-run of verification is `/orders/{id}/verification/run`; it changes nothing the worker would not (a held order stays held, D-068). The private-override actions are `/private-overrides/{id}/{hide|unhide|revoke|reinstate}`, with the `Idempotency-Key` as the request key.
 22. **The admin web** (`admin-web/`: React 19, TypeScript strict, Vite, React Router, the Firebase JS SDK) is served by admin-api from its own origin, so the session cookie never crosses origins and no CORS is needed. Strict CSP (`default-src 'none'`; scripts and styles from self only; no inline code, no `eval`, no framing; Google identity endpoints and reCAPTCHA only), `X-Frame-Options: DENY`, `nosniff`, no referrer, HSTS and `no-store` for the API. The client sends the CSRF token on every write and a fresh `Idempotency-Key` on money actions, retries once after step-up with the same key, and treats `401` as the end of the session. React renders all user content as text; lint rules and tests forbid raw HTML, inline styles, `eval` and browser token storage. `npm audit --omit=dev` is clean: a patched `@grpc/grpc-js`, pulled in by Firebase's Firestore package and never bundled, is pinned through `overrides`.
+
+## D-088 — P11 UI design approved and frozen: "Cyprus Clay" · Owner decision (P11 design preparation, 2026-10-05) — resolves Q-015; replaces UI_SPEC's "visual design waits for the screenshots"
+- **Approved direction:** Cyprus Clay, restrained claymorphism (about 80 % clean product design, 20 % tactile depth). It is recorded in `docs/design/` (P11_UI_DECISIONS §0, P11_UI_DESIGN_SYSTEM, P11_UI_SCREEN_SPEC, P11_UI_STATE_SPEC); "Verified Clarity" stays there as superseded history.
+- **Approved decisions C-1 to C-21:**
+  - **Look and platform:** Inter with tabular figures; light theme for V1 with dark-ready tokens and dark secure viewers; Material Symbols Rounded plus a few custom glyphs; a separate brand-mark stage; minimum API 24; English for V1, localization-ready.
+  - **Navigation and screens:** 12 notification categories mapped to the 5 Message Box sections with backend filtering; an extended floating Customer Care action in MY; referral milestones in MY with a TEAM link card; the Sell hub as the SELL landing; an active-order strip on HOME and BUY.
+  - **Copy and dates:** portrait and landscape; IST dates as `4 Oct 2026, 12:59:50 pm`; one consolidated copy review at the start of P11; sentence-case buttons.
+  - **Colour semantics:** True Pink Deep and Turmeric Deep as accessible variants; Info and Frozen as supporting colours; Cyprus on Tiffany tint for verified states; restricted subdued in the True Pink family; Charcoal Violet for platform credit, with a glyph, chip or label on every credit amount.
+- **Palette:**
+  - Brand: Cyprus `#004741`, Sand `#F0EDE4`, Sand Light `#F8F6F0`, Sand Deep `#E5E1D5`, Dark Gray `#171717`.
+  - Accent: Charcoal Violet `#3C1A47`, credit tint `#ECE3EF`, Tiffany `#21F1A8`, verified tint `#C8F7E5`.
+  - Semantic: Turmeric `#FFBE0B` / Deep `#7A5200`; True Pink `#FD1843` / Deep `#B80D33` / tint `#FFE1E7`; Info `#2B5C8A`; Frozen `#3E5873`.
+- **True Pink is semantic only, never a brand colour.** Tiffany and Turmeric are never body text on Sand.
+- **Frozen system rules:** the money, platform-credit and capacity rules (design system §4, consistent with D-065, D-072, D-084), the depth limits, motion, navigation and accessibility rules.
+- **Not resolved by this decision:**
+  - consent-document delivery
+  - Q-063
+  - the contract additions: the C-8 section filter, seller-evidence deadline, settlement status, resale eligibility, last sync time, enum statuses, allowed product types
+  - the payment-route conflict between UI_SPEC §6 and D-062
+  - the referral domain
+  - Q-001 and integrity under APK-only distribution (D-089)
+- No code, contract or migration changes. P11 implementation still needs the owner's explicit go-ahead.
+
+## D-089 — Consumer app distribution: APK only, no Google Play Store · Owner decision (2026-10-05) — answers Q-001's distribution question in part
+- The consumer app is distributed as an APK only and is not published on the Google Play Store.
+- Nothing is configured now: no Google Play App Signing, no signing key, no APK. Release signing and the distribution channel are a later, separate decision.
+- The Play Integrity requirements (SECURITY_MODEL §3.1 and §9, D-045, D-065) are not redesigned here. The open implications are recorded as Q-064 (integrity attestation and release signing for an APK not installed from Google Play) and Q-065 (fresh-install referral attribution without the Play Install Referrer that D-069 planned).
+- Q-001's remaining questions stay open for the owner and counsel.
