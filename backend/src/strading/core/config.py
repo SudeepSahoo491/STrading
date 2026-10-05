@@ -10,6 +10,7 @@ git-ignored ``.env.local`` loaded explicitly by the developer (``uv run --env-fi
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -31,6 +32,8 @@ _BUCKET_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$"
 _ENDPOINT_PATTERN = r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
 # An HTTPS origin with an optional path, no query or fragment (referral App Links, D-069).
 _HTTPS_BASE_PATTERN = r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$"
+# A browser origin: scheme, host and optional port, nothing else.
+_ORIGIN_PATTERN = r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
 
 
 class Settings(BaseSettings):
@@ -132,6 +135,31 @@ class Settings(BaseSettings):
     # Engineering abuse limits (not business limits).
     content_open_limit_per_user_per_hour: int = Field(default=240, ge=1, le=100_000)
     certificate_limit_per_user_per_hour: int = Field(default=60, ge=1, le=10_000)
+    # ---- the admin API (P10: D-082, D-083, D-087) ----
+    # Base64 of 32 random bytes: AES-256-GCM for staff authenticator secrets. KMS in P12.
+    staff_secret_encryption_key: SecretStr | None = None
+    # Owner values (D-064 item 6, D-083 item 3): web sessions 15 minutes idle, 8 hours at most.
+    # Settings may only shorten them.
+    admin_session_idle_seconds: int = Field(default=900, ge=60, le=900)
+    admin_session_absolute_seconds: int = Field(default=8 * 3600, ge=600, le=8 * 3600)
+    admin_step_up_max_age_seconds: int = Field(default=300, ge=60, le=900)
+    admin_flow_ttl_seconds: int = Field(default=600, ge=120, le=1800)
+    # The admin web's origin(s); same-origin requests are always allowed (CSRF defence, §49).
+    admin_allowed_origins: frozenset[str] = frozenset()
+    # The built admin web (admin-web/dist), served by the admin API with a strict CSP.
+    admin_web_dist_dir: str | None = None
+    # The Firebase *web* configuration the admin web needs for phone OTP and Google sign-in.
+    # Public identifiers, not secrets (Firebase web API keys identify the project); set per
+    # environment (P12), never in Git. Local runs use the Firebase Auth emulator instead.
+    admin_firebase_web_api_key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    admin_firebase_auth_domain: str | None = Field(default=None, pattern=r"^[a-z0-9.-]{4,128}$")
+    # Local/test only: the Firebase Auth emulator address as the browser reaches it.
+    admin_firebase_emulator_url: str | None = Field(default=None, pattern=_ENDPOINT_PATTERN)
+    # Engineering abuse limits for staff (D-087), not business limits.
+    admin_auth_limit_per_ip_per_hour: int = Field(default=120, ge=1, le=10_000)
+    admin_login_limit_per_account_per_hour: int = Field(default=10, ge=1, le=1_000)
+    admin_step_up_limit_per_hour: int = Field(default=20, ge=1, le=1_000)
+    admin_api_limit_per_staff_per_minute: int = Field(default=600, ge=1, le=100_000)
 
     @model_validator(mode="after")
     def _enforce_environment_rules(self) -> Settings:
@@ -154,6 +182,13 @@ class Settings(BaseSettings):
             raise ValueError("The storage emulator and local signing are only for local and test.")
         if self.integrity_mode == "stub" and self.env not in _INTEGRITY_STUB_ENVIRONMENTS:
             raise ValueError("The Play Integrity stub is only allowed in local, test and dev.")
+        if self.admin_firebase_emulator_url and self.env not in _EMULATOR_ENVIRONMENTS:
+            raise ValueError("The Firebase Auth emulator is only allowed in local and test.")
+        for origin in self.admin_allowed_origins:
+            if not re.fullmatch(_ORIGIN_PATTERN, origin):
+                raise ValueError("STRADING_ADMIN_ALLOWED_ORIGINS must list plain origins.")
+            if self.env in _HARDENED_ENVIRONMENTS and not origin.startswith("https://"):
+                raise ValueError("The admin web origin must use HTTPS in staging and prod.")
         return self
 
     @property

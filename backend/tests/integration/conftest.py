@@ -47,6 +47,7 @@ LOGIN_ROLES = {
     "it_admin": roles.ADMIN,
     "it_readonly": roles.READONLY,
     "it_media": roles.MEDIA,
+    "it_staff": roles.STAFF,  # P10: the admin API (migration 0014)
 }
 
 
@@ -122,6 +123,7 @@ class DbUrls:
     admin: str
     readonly: str
     media: str
+    staff: str
 
 
 @pytest.fixture(scope="session")
@@ -161,6 +163,7 @@ def db_urls(postgres_url: str, migrated_template: dict[str, str]) -> Iterator[Db
             admin=as_login(postgres_url, "it_admin", migrated_template["it_admin"], name),
             readonly=as_login(postgres_url, "it_readonly", migrated_template["it_readonly"], name),
             media=as_login(postgres_url, "it_media", migrated_template["it_media"], name),
+            staff=as_login(postgres_url, "it_staff", migrated_template["it_staff"], name),
         )
     finally:
         execute_autocommit(postgres_url, f"DROP DATABASE {name} WITH (FORCE)")

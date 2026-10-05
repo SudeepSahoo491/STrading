@@ -6,6 +6,9 @@ repos:
     hooks:
       - id: check-added-large-files
         args: ["--maxkb=512"]
+        # The generated OpenAPI contracts are text, reviewed and drift-checked in CI
+        # (export_openapi --check); the size check is for accidental binaries.
+        exclude: ^backend/openapi/[a-z0-9-]+\.json$
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml

@@ -73,6 +73,8 @@ class RewardOverride(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    # P10 (migration 0014): set on every override created through the admin API.
+    public_id: Mapped[str | None] = mapped_column(String(16), unique=True)
     default_rate_bps: Mapped[int] = mapped_column(Integer)
     override_rate_bps: Mapped[int] = mapped_column(Integer)
     fixed_component_paise: Mapped[int] = mapped_column(BigInteger)

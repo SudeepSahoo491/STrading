@@ -123,6 +123,54 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # P10 admin API (D-013): a separate service with its own login (strading_admin_api, a member
+  # of strading_staff, migration 0014) and sessions. The admin web runs with `npm run dev` in
+  # admin-web/ (proxied to this port) or is served from its build (STRADING_ADMIN_WEB_DIST_DIR).
+  # The first Super Admin is created with a one-time token:
+  #   docker compose exec admin-api python -m strading.tools.admin_bootstrap_token
+  admin-api:
+    build:
+      context: ./backend
+    command:
+      - sh
+      - -c
+      - set -a && . /app/local-keys/keys.env && set +a && exec uvicorn --factory strading.admin_api.main:create_admin_api_app --host 0.0.0.0 --port 8001 --no-access-log
+    volumes:
+      - local-keys:/app/local-keys:ro
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: admin-api
+      STRADING_LOG_LEVEL: INFO
+      # Phone OTP and Google sign-in through the Firebase Auth emulator (D-082; local only).
+      STRADING_FIREBASE_PROJECT_ID: demo-strading
+      STRADING_FIREBASE_AUTH_EMULATOR: "true"
+      STRADING_ADMIN_FIREBASE_EMULATOR_URL: http://127.0.0.1:9099
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_admin_api@postgres:5432/strading
+      STRADING_REDIS_URL: redis://redis:6379/0
+      STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
+      STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
+      STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      local-keys:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
   # P6 order jobs (D-014 local implementation): its own login (strading_order_jobs, a member
   # of strading_admin), no auth or payment-data keys (it never decrypts payment details).
   order-jobs:

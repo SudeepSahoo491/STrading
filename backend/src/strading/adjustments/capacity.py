@@ -6,6 +6,12 @@ for this purpose) with the case and the derived total before and after, plus the
 ``DELTA`` adds or removes an amount; ``SET_TO_TARGET`` (D-039) records the delta that reaches
 the target. The total may become negative; the deficit carries forward (D-054). Never shown to
 users as a balance (§79).
+
+**Recorded values only (owner D-084, P10).** The before and after values and the
+``SET_TO_TARGET`` target are the *recorded* capacity (``capacity.recorded_total``: everything
+but the private SUPER_ADMIN overrides), so a private override never appears in this ordinary
+history, and the user's Balance Record shows exactly the target after a ``SET_TO_TARGET``.
+The private overrides still add to the effective capacity on top.
 """
 
 from __future__ import annotations
@@ -57,7 +63,7 @@ async def write_capacity_adjustment(
     if amount_paise == 0:
         raise AppError(ErrorCode.VALIDATION_ERROR, "An adjustment must change the value.")
     await capacity.lock_capacity_scope(session, user_id)
-    old_total = await capacity.pooled_total(session, user_id)
+    old_total = await capacity.recorded_total(session, user_id)
     new_total = old_total + amount_paise
     entry_id = uuid7()
     await session.execute(
@@ -136,7 +142,7 @@ async def adjust_capacity(
     await capacity.lock_capacity_scope(session, user_id)
     delta = amount_paise
     if kind == "SET_TO_TARGET":
-        delta = amount_paise - await capacity.pooled_total(session, user_id)
+        delta = amount_paise - await capacity.recorded_total(session, user_id)
     change = await write_capacity_adjustment(
         session,
         staff,

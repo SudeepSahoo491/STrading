@@ -193,6 +193,16 @@ async def pooled_total(session: AsyncSession, user_id: uuid.UUID) -> int:
     return int(value)
 
 
+async def recorded_total(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """The total from recorded events only: ``pooled_total`` without the private SUPER_ADMIN
+    overrides (owner D-084). Ordinary histories, the Balance Record and every Method 1
+    adjustment's before and after values use it, so a private override never shows there."""
+    value: int = (
+        await session.execute(text("SELECT ledger.capacity_override_total(:u)"), {"u": user_id})
+    ).scalar_one()
+    return await pooled_total(session, user_id) - int(value)
+
+
 async def pooled_available(session: AsyncSession, user_id: uuid.UUID) -> int:
     """What may still be reserved: the total, floored at zero (a deficit is not a ceiling)."""
     return max(await pooled_total(session, user_id), 0)

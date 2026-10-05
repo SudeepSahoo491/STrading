@@ -71,6 +71,11 @@ PUBLIC_ID_PREFIXES: Final[frozenset[str]] = frozenset(
         "REV",  # P9: product reviews (§74)
         "RMC",  # P9: referral milestone claims (D-080 item 8)
         "OVR",  # P9: secret SUPER_ADMIN capacity overrides (D-080 item 3)
+        "STF",  # P10: staff accounts (D-082, D-083)
+        "ASN",  # P10: admin sessions (D-083 item 3)
+        "INV",  # P10: ADMIN invitations (D-012, D-083 item 1)
+        "ARC",  # P10: Super Admin recovery requests (D-082 item 3)
+        "RWO",  # P10: reward-rate overrides (D-085)
     }
 )
 _PUBLIC_ID = re.compile(r"^([A-Z]{3,4})-([0-9A-HJKMNP-TV-Z]{12})$")

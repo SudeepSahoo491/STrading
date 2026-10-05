@@ -27,6 +27,7 @@ It is a listing limit, never cash, a wallet or anything withdrawable (§22, §79
 
 from __future__ import annotations
 
+import uuid
 from typing import Final, Literal
 
 from sqlalchemy import text
@@ -175,6 +176,22 @@ async def balance_record(
     limit: int,
 ) -> BalanceRecordOut:
     """One tab and chip of the caller's Balance Record, newest first."""
+    return await balance_record_for(
+        session, auth.user_id, side=side, category=category, cursor=cursor, limit=limit
+    )
+
+
+async def balance_record_for(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    side: RecordSide,
+    category: RecordCategory,
+    cursor: str | None,
+    limit: int,
+) -> BalanceRecordOut:
+    """One tab and chip of one user's Balance Record: the same view for the user (above) and,
+    on the admin API, for staff (P10, A-002). Method 2 overrides are never rows here."""
     if category not in CATEGORIES[side]:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
@@ -187,7 +204,7 @@ async def balance_record(
         await session.execute(
             text(_EVENTS),
             {
-                "u": auth.user_id,
+                "u": user_id,
                 "side": side,
                 "category": category,
                 "after_at": after_at,

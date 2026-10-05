@@ -16,6 +16,12 @@ Claim checks (Firebase's documented rules): issuer
 most 128 characters, ``exp`` in the future, ``iat`` and ``auth_time`` not in the future,
 sign-in provider ``phone`` and a ``phone_number`` claim.
 
+**Google accounts for staff (P10, owner D-082).** The Super Admin's trusted Gmail accounts are
+proven with Google OAuth/OIDC through Firebase Auth's Google provider: the admin web signs in with
+Google and sends the resulting Firebase ID token, and ``verify_google`` applies the same checks
+with sign-in provider ``google.com``, the Google account ID from ``firebase.identities`` and a
+verified ``@gmail.com`` address. STrading never sees a Google password (D-082 item 4).
+
 Not yet done: checking whether Firebase has revoked the user's tokens or disabled the user.
 That needs Admin API credentials through workload identity, which arrive with the cloud
 setup (P12, tracked in D-045). Until then, backend sessions remain the authority for
@@ -57,8 +63,23 @@ class VerifiedPhoneIdentity:
     auth_time: datetime  # when the user last completed an OTP
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedGoogleIdentity:
+    subject: str  # the Google account ID (stable; the email address may change)
+    email: str  # verified, lower-case Gmail address
+    auth_time: datetime
+
+
 class IdentityTokenVerifier(Protocol):
     async def verify(self, token: str) -> VerifiedPhoneIdentity: ...
+
+
+class GoogleTokenVerifier(Protocol):
+    async def verify_google(self, token: str) -> VerifiedGoogleIdentity: ...
+
+
+# D-082: the trusted accounts are Gmail accounts.
+GMAIL_DOMAINS: Final = frozenset({"gmail.com", "googlemail.com"})
 
 
 def _utc_now() -> datetime:
@@ -72,9 +93,9 @@ def _timestamp(claims: dict[str, Any], name: str) -> datetime:
     return datetime.fromtimestamp(value, tz=UTC)
 
 
-def validate_claims(
+def _validate_common(
     claims: dict[str, Any], *, project_id: str, now: datetime
-) -> VerifiedPhoneIdentity:
+) -> tuple[str, datetime, dict[str, Any]]:
     if claims.get("iss") != f"https://securetoken.google.com/{project_id}":
         raise IdentityTokenError("Unexpected issuer.")
     if claims.get("aud") != project_id:
@@ -91,12 +112,47 @@ def validate_claims(
     if auth_time.timestamp() > now_ts + _CLOCK_SKEW_SECONDS:
         raise IdentityTokenError("Authentication time in the future.")
     firebase = claims.get("firebase")
-    if not isinstance(firebase, dict) or firebase.get("sign_in_provider") != "phone":
+    if not isinstance(firebase, dict):
+        raise IdentityTokenError("Missing sign-in details.")
+    return subject, auth_time, firebase
+
+
+def validate_claims(
+    claims: dict[str, Any], *, project_id: str, now: datetime
+) -> VerifiedPhoneIdentity:
+    subject, auth_time, firebase = _validate_common(claims, project_id=project_id, now=now)
+    if firebase.get("sign_in_provider") != "phone":
         raise IdentityTokenError("Not a phone sign-in.")
     phone = claims.get("phone_number")
     if not isinstance(phone, str) or not phone:
         raise IdentityTokenError("No phone number in token.")
     return VerifiedPhoneIdentity(subject=subject, phone_number=phone, auth_time=auth_time)
+
+
+def validate_google_claims(
+    claims: dict[str, Any], *, project_id: str, now: datetime
+) -> VerifiedGoogleIdentity:
+    """A Google sign-in with a verified Gmail address (D-082)."""
+    _, auth_time, firebase = _validate_common(claims, project_id=project_id, now=now)
+    if firebase.get("sign_in_provider") != "google.com":
+        raise IdentityTokenError("Not a Google sign-in.")
+    identities = firebase.get("identities")
+    google_ids = identities.get("google.com") if isinstance(identities, dict) else None
+    if (
+        not isinstance(google_ids, list)
+        or len(google_ids) != 1
+        or not isinstance(google_ids[0], str)
+        or not 0 < len(google_ids[0]) <= _MAX_SUBJECT_LENGTH
+    ):
+        raise IdentityTokenError("No Google account in token.")
+    email = claims.get("email")
+    if claims.get("email_verified") is not True or not isinstance(email, str):
+        raise IdentityTokenError("The Google account has no verified email address.")
+    email = email.strip().lower()
+    local, _, domain = email.partition("@")
+    if not local or len(email) > 254 or domain not in GMAIL_DOMAINS:
+        raise IdentityTokenError("Not a Gmail account.")
+    return VerifiedGoogleIdentity(subject=google_ids[0], email=email, auth_time=auth_time)
 
 
 def _b64_json(segment: str) -> dict[str, Any]:
@@ -118,14 +174,20 @@ class EmulatorTokenVerifier:
         self._project_id = project_id
         self._clock = clock
 
-    async def verify(self, token: str) -> VerifiedPhoneIdentity:
+    def _claims(self, token: str) -> dict[str, Any]:
         if len(token) > _MAX_TOKEN_LENGTH or token.count(".") != 2:
             raise IdentityTokenError("Malformed token.")
         header_segment, payload_segment, _ = token.split(".")
         if _b64_json(header_segment).get("alg") != "none":
             raise IdentityTokenError("Emulator tokens are unsigned.")
-        return validate_claims(
-            _b64_json(payload_segment), project_id=self._project_id, now=self._clock()
+        return _b64_json(payload_segment)
+
+    async def verify(self, token: str) -> VerifiedPhoneIdentity:
+        return validate_claims(self._claims(token), project_id=self._project_id, now=self._clock())
+
+    async def verify_google(self, token: str) -> VerifiedGoogleIdentity:
+        return validate_google_claims(
+            self._claims(token), project_id=self._project_id, now=self._clock()
         )
 
 
@@ -149,7 +211,7 @@ class FirebaseTokenVerifier:
 
         self._key_resolver = key_resolver
 
-    async def verify(self, token: str) -> VerifiedPhoneIdentity:
+    async def _claims(self, token: str) -> dict[str, Any]:
         if len(token) > _MAX_TOKEN_LENGTH:
             raise IdentityTokenError("Malformed token.")
         try:
@@ -166,4 +228,12 @@ class FirebaseTokenVerifier:
             )
         except (jwt.PyJWTError, OSError) as exc:
             raise IdentityTokenError("Invalid ID token.") from exc
+        return dict(claims)
+
+    async def verify(self, token: str) -> VerifiedPhoneIdentity:
+        claims = await self._claims(token)
         return validate_claims(claims, project_id=self._project_id, now=self._clock())
+
+    async def verify_google(self, token: str) -> VerifiedGoogleIdentity:
+        claims = await self._claims(token)
+        return validate_google_claims(claims, project_id=self._project_id, now=self._clock())

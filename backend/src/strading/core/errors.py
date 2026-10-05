@@ -68,6 +68,11 @@ class ErrorCode(StrEnum):
     LICENSE_INACTIVE = "LICENSE_INACTIVE"
     CONTENT_ACCESS_DENIED = "CONTENT_ACCESS_DENIED"
     ACCESS_GRANT_EXPIRED = "ACCESS_GRANT_EXPIRED"
+    # P10: the admin API (D-082, D-083, D-087).
+    ADMIN_SIGN_IN_FAILED = "ADMIN_SIGN_IN_FAILED"
+    ADMIN_FLOW_INVALID = "ADMIN_FLOW_INVALID"
+    STAFF_STEP_UP_REQUIRED = "STAFF_STEP_UP_REQUIRED"
+    CSRF_FAILED = "CSRF_FAILED"
 
 
 # HTTP status and the fixed public message for each code.
@@ -135,6 +140,16 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
         "This item cannot be opened right now. Please contact support.",
     ),
     ErrorCode.ACCESS_GRANT_EXPIRED: (403, "This access has expired. Please open it again."),
+    ErrorCode.ADMIN_SIGN_IN_FAILED: (401, "The sign-in details are not correct."),
+    ErrorCode.ADMIN_FLOW_INVALID: (
+        401,
+        "This verification is invalid or has expired. Please start again.",
+    ),
+    ErrorCode.STAFF_STEP_UP_REQUIRED: (
+        403,
+        "Please confirm your password and authenticator code to continue.",
+    ),
+    ErrorCode.CSRF_FAILED: (403, "This request could not be verified. Please reload the page."),
 }
 
 # Explicit: several codes share a status (422), so framework HTTP errors map to the generic one.
