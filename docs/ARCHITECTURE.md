@@ -98,6 +98,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 - Identity-Aware Proxy + admin login (password + MFA) + RBAC + step-up for sensitive actions + short session timeout (§36).
 - Includes the super admin bootstrap, login and recovery (D-011, D-082), admin invitations (D-012, D-083 item 1), sessions for the web and the separate Android Super Admin app (D-083 items 3 and 4), SUPER_ADMIN-only staff actions with no second approval (D-080; ADMIN permissions are delegated later), remote config and feature flags (§39, D-032) and audit log viewing (§67).
 - It shares the domain/service package with `api`, so business rules are not duplicated. It only exposes admin use cases.
+- **Built in P10 (D-087):** `strading.admin_api` (129 operations under `/v1/admin`, plus health) on the `strading_staff` database role (a member of `strading_admin`; the only role that reads the staff identity tables of migration 0014); staff identity, sessions, flows, invitations, recovery and the central capability checks in `strading.staff`; the admin web (`admin-web/`, React + TypeScript + Vite) served by admin-api from the same origin with a strict CSP, so the session cookie never crosses origins and no CORS is configured. Locally: Compose service `admin-api` on `127.0.0.1:8001` and `npm run dev` in `admin-web/` (proxied). IAP verification and the Secret Manager delivery of the bootstrap token arrive in P12; until then staging and prod keep admin-api unavailable.
 
 ### 3.4 Workers — §2, §16, §17, §44, §58, §73, §80
 | Worker | Trigger | Responsibility | Access (least privilege §70) |
@@ -121,7 +122,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
   | `uploads-approved` | scanned and approved originals | media-processor | api (to create delivery sessions) |
   | `product-previews` | reduced previews (no watermark while Q-034 is deferred) | media-processor | api (short-lived signed GET) |
   | `product-files` | production product files | media-processor | api content-session issuer |
-  | `payment-evidence` (proposed: evidence is kept separate from product files) | buyer/seller screenshots, additional evidence | media-processor (after scan) | admin-api (finance/admin roles) |
+  | `payment-evidence` (proposed: evidence is kept separate from product files) | buyer/seller screenshots, additional evidence | media-processor (after scan) | admin-api (SUPER_ADMIN; 5-minute signed URLs, audited views) |
   | `generated-certificates` | not used (D-074: certificates are rendered on request) | — | — |
   | backups/archives | DB exports, audit digests | backup jobs | restricted operators only |
 

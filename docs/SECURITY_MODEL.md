@@ -75,6 +75,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - **Sessions (owner, D-064 item 6, D-083 item 3):** web 15 minutes idle and **8 hours** absolute; the separate Android Super Admin app keeps a rotating-refresh session across restarts for at most **12 hours**; then full re-login. Logout revokes; password or factor changes and security events can revoke every session; sensitive actions need fresh step-up.
 - **Admin onboarding** is by invitation and super-admin approval. The super admin never learns admin passwords (D-012, approved by D-083 item 1). Every ADMIN has zero permissions until the owner delegates.
 - Every admin login, successful or failed, is audited (§67).
+- **Built in P10 (D-087):** a separate `admin-api` on its own database role (`strading_staff`, the only role that reads staff identity tables); Argon2id passwords; the D-082 factors proven in order through single-use verification flows (each Firebase phone or Google token must be earned after the flow began; five failures end a flow); RFC 6238 authenticator codes never accepted twice; the session in the `__Host-strading-admin` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`), stored hashed, 15 minutes idle and 8 hours absolute (database-capped); step-up = password + fresh authenticator code for 5 minutes; recovery effective no earlier than 24 hours later (database CHECK) with alerts recorded per channel (delivery provider Q-062); any `Authorization` header refused, so consumer tokens never reach the admin API.
 
 ---
 
@@ -110,7 +111,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 | Invite, approve and suspend admins (P10, D-012, D-083 item 1); delegate ADMIN permissions (later, by owner decision) | — | 🔐 |
 | View audit logs; decrypt full phone / bank numbers (audited reveal) | — | 🔐 |
 
-The service layer enforces this today (`auth.staff.SUPER_ADMIN_ONLY`; an ADMIN principal is refused everywhere, D-081). Step-up, MFA and the admin session arrive with the admin API in P10.
+Enforced twice (P10, D-087): the admin API checks one named capability per route centrally (`staff.permissions`; SUPER_ADMIN holds all, an ADMIN only delegated ones and `DELEGABLE` is empty, so every ADMIN is refused everywhere) with the 🔐 step-up, and every service-layer use case still checks `auth.staff.SUPER_ADMIN_ONLY` (D-081). The private override, staff management, configuration, feature flags and the global reward policy are never delegable.
 
 ---
 
@@ -221,9 +222,9 @@ The service layer enforces this today (`auth.staff.SUPER_ADMIN_ONLY`; an ADMIN p
 ## 10. Admin security (§35–§39)
 - The admin web app and admin API are separate from the consumer app (§35, §61).
 - IAP + MFA + RBAC + step-up + session timeout. No shared accounts.
-- Second-admin approval for high-value adjustments (§37). Separation of duties: the requester can never be the approver.
+- **No second-admin approval** for any action (owner D-080 item 2, superseding §37's high-value rule): SUPER_ADMIN acts directly, every action is audited with its reason.
 - Remote config cannot change security-critical behaviour without SUPER_ADMIN step-up (D-032). Arbitrary code or UI injection is impossible: config is typed and validated, never executable (§39).
-- The admin web sets a strict CSP, `X-Frame-Options: DENY`, SameSite cookies, CSRF tokens, output encoding and sanitized rendering of user-generated content (XSS, §49).
+- The admin web sets a strict CSP, `X-Frame-Options: DENY`, SameSite cookies, CSRF tokens, output encoding and sanitized rendering of user-generated content (XSS, §49). **Built in P10 (D-087):** served by admin-api from its own origin; CSP `default-src 'none'` with scripts and styles from self only (no inline code, no `eval`, no framing); every state-changing request needs the session's CSRF token, and cross-site requests (`Origin`, `Sec-Fetch-Site`) are refused before any handler; React renders user content as text and lint plus tests forbid raw HTML, inline styles and browser token storage; `no-store` on API responses; HSTS.
 - Every admin action produces an audit log with before/after snapshots and a reason (§67).
 
 ---
