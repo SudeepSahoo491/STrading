@@ -15,7 +15,7 @@ This is a *contract plan*. The OpenAPI schema generated in Phase 1 onward become
 - **Authentication:**
   - Consumer: `Authorization: Bearer <access JWT>` (D-005).
   - Sensitive routes also carry `X-Integrity-Token` (Play Integrity). `X-Device-Proof` (a Keystore-key signature over method + path + body hash + timestamp + nonce) is not required in V1 (D-004 resolved by D-065; optional future hardening); it is not part of the V1 contract.
-  - Admin: IAP header + admin session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`) + CSRF token.
+  - Admin (built in P10, §12): IAP header (P12) + the admin session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`) + MFA + the CSRF token; any `Authorization` header is refused.
 - **Authorization:** every endpoint checks permissions server-side and applies object-level ownership checks (§50). Another user's object returns `404 NOT_FOUND`.
 - **Idempotency (§57):** mandatory `Idempotency-Key` (UUID) on every mutating money, entitlement or evidence endpoint, marked **🔁**. The server stores key + request fingerprint + response, scoped to the caller and endpoint. A same key with a different body returns `422 IDEMPOTENCY_KEY_REUSED`. A repeated request returns the stored response byte-for-byte with header `Idempotent-Replayed: true`. A missing or non-UUID key returns `422 VALIDATION_ERROR` (`loc: header.Idempotency-Key`). A duplicate arriving while the original is still running waits, and after 10 s returns `409 CONFLICT_STATE` (retry). A failed request does not consume its key. Keys are kept for 7 days (D-041).
 - **Server-authoritative (🛡):** the server computes these fields and rejects or ignores them if the client sends them: price limits, reward, commission, capacity, status, verified flags, ownership, owner IDs, roles.
@@ -172,14 +172,14 @@ A cancelled order releases only the buyer's hold; the seller's reservation stays
 
 | Method & path | Src | Auth | Idem | Notes |
 |---|---|---|---|---|
-| POST `/v1/transaction-verification/{order_id}/run` | [PDF] | **system/admin only** | 🔁 | **Not built in P6 (D-063).** The order-jobs worker runs `TransactionVerificationService.verify_order` once both evidence packages are accepted: it completes only when every D-060 control passes, and holds anything failed, conflicting or uncertain in `VERIFYING`, with no staff case until a party asks for help (D-068; never an automatic rejection). The staff re-run arrives with the admin API (P10). Consumers can never trigger verification. |
-| GET `/v1/transaction-verification/{order_id}` | [PDF] | buyer/seller of the order | | The same summary as `verification-status`. The admin detail view is P10. |
+| POST `/v1/transaction-verification/{order_id}/run` | [PDF] | **system/admin only** | 🔁 | **Not built in P6 (D-063).** The order-jobs worker runs `TransactionVerificationService.verify_order` once both evidence packages are accepted: it completes only when every D-060 control passes, and holds anything failed, conflicting or uncertain in `VERIFYING`, with no staff case until a party asks for help (D-068; never an automatic rejection). The staff re-run is built in P10 (`POST /v1/admin/orders/{id}/verification/run`, §12). Consumers can never trigger verification. |
+| GET `/v1/transaction-verification/{order_id}` | [PDF] | buyer/seller of the order | | The same summary as `verification-status`. The admin detail view is built in P10 (§12). |
 | POST `/v1/payment-review-cases/{id}/evidence-uploads` | §15 | the requested party | 🔁 | `{content_type, size_bytes}` → an upload grant for requested additional evidence (`ADDITIONAL_EVIDENCE`; owner limits, D-064 item 7: JPEG/PNG/WebP ≤ 8 MiB, PDF ≤ 15 MiB, MP4 H.264/AAC ≤ 50 MiB; no archives). Only while the case is `AWAITING_EVIDENCE` from that party. |
 | POST `/v1/payment-review-cases/{id}/additional-evidence` | [PDF] | the requested party | 🔁 | `{upload_ids[1..5], utr?, note?}`. Staff-requested stronger evidence (§15), or the evidence of the remaining amount after an underpayment (D-080 item 7); SUPER_ADMIN decides, and approval is never below the order amount. |
 
 Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409, `EVIDENCE_WINDOW_CLOSED` 409, `DESTINATION_LIMIT_REACHED` 409, `DESTINATION_IN_USE` 409, `CANCEL_LIMIT_REACHED` 429, `UPLOAD_REJECTED` 422 (reasons `TYPE_NOT_ALLOWED`, `EXTENSION_MISMATCH`, `SIZE_EXCEEDED`), `CONFLICT_STATE` 409. Every upload grant (`/v1/uploads`, `evidence-uploads`, `qr-uploads`, review-case `evidence-uploads`) takes `{content_type, file_name, size_bytes}` (D-067). A missing or malformed P6 policy, or a missing payment-data key, answers `503`.
 
-**Staff use cases without endpoints (P6).** Approve, reject, request additional evidence, cancel (`SELLER_EVIDENCE_MISSING` and others), freeze and unfreeze are service-layer use cases (`payments.review`) with a staff principal; SUPER_ADMIN alone decides (owner D-080 item 1, superseding D-064 item 4); ADMIN has no permission until the owner delegates it. The P10 endpoints are listed in §12. The evidence upload limits (D-064 item 7) are published in `uploads.rules` version 1 (D-065); an upload grant answers `UPLOAD_REJECTED` for a type or size outside them, and `503` if the policy were missing or invalid (fail closed).
+**Staff use cases without endpoints (P6).** Approve, reject, request additional evidence, cancel (`SELLER_EVIDENCE_MISSING` and others), freeze and unfreeze are service-layer use cases (`payments.review`) with a staff principal; SUPER_ADMIN alone decides (owner D-080 item 1, superseding D-064 item 4); ADMIN has no permission until the owner delegates it. The admin endpoints are built in P10 (§12). The evidence upload limits (D-064 item 7) are published in `uploads.rules` version 1 (D-065); an upload grant answers `UPLOAD_REJECTED` for a type or size outside them, and `503` if the policy were missing or invalid (fail closed).
 
 ---
 
@@ -240,56 +240,80 @@ Error statuses (P6): `LISTING_UNAVAILABLE` 409, `PAYMENT_ROUTE_UNAVAILABLE` 409,
 | POST `/v1/refunds/{id}/evidence-uploads` | [proposed] §64, D-078 | 🔁 | **Built in P9.** The instructed seller only, while the case awaits the refund (else `409`); Play Integrity. Upload grant with the approved evidence limits (JPEG/PNG/WebP 8 MiB, PDF 15 MiB, MP4 50 MiB). |
 | POST `/v1/refunds/{id}/evidence` | [proposed] §64, D-078 | 🔁 | **Built in P9.** `{upload_ids[1..5], utr?, note?}`; Play Integrity. Evidence only: staff verify it. There is no consumer endpoint that requests, approves or issues a refund (§64). |
 
-**Staff use cases without endpoints (P9; the admin API is P10).** `support.staff` (reply, revisioned edit of one's own reply, status, priority, staff history), `notifications.staff` (targeted alerts and their revisions, broadcasts), `refunds.staff` (open a case from the buyer's ticket, hold, instruct, verify evidence, seller default, complete with chosen reversals, reject, obligation settlement and reversal), `adjustments.capacity` (staff capacity correction), `adjustments.override` (the secret SUPER_ADMIN override and its security records, D-080 item 3; never exposed to consumers or ADMIN), `reviews.staff` (hide, unhide), `reports.staff.close` (now announces "Report resolved").
+**Staff use cases (P9; their admin endpoints are built in P10, §12).** `support.staff` (reply, revisioned edit of one's own reply, status, priority, staff history), `notifications.staff` (targeted alerts and their revisions, broadcasts), `refunds.staff` (open a case from the buyer's ticket, hold, instruct, verify evidence, seller default, complete with chosen reversals, reject, obligation settlement and reversal), `adjustments.capacity` (staff capacity correction), `adjustments.override` (the secret SUPER_ADMIN override and its security records, D-080 item 3; never exposed to consumers or ADMIN), `reviews.staff` (hide, unhide), `reports.staff.close` (now announces "Report resolved").
 
 ---
 
-## 12. Admin API (`admin-api`) — §35–§39, §59
+## 12. Admin API (`admin-api`) — §35–§39, §59 · **Built in P10** (D-087)
 
-**Authentication:** IAP + admin session + MFA. **Authorization** per the SECURITY_MODEL matrix: SUPER_ADMIN only until the owner delegates ADMIN permissions (D-080 item 1). 🔐 = step-up. There is no second approval (D-080 item 2).
+A separate service (`strading.admin_api.main:create_admin_api_app`, its own database role `strading_staff`) serving only `/v1/admin/*` and the built admin web; the consumer API serves none of these routes. The generated contract is `backend/openapi/admin-api-v1.json`.
 
-**Read endpoints [PDF]:**
-- `/v1/admin/users`, `products`, `orders`, `payments`, `payment-evidence`, `verification`, `rewards`, `commissions`, `licenses`, `reports`, `fraud`, `behaviour`, `referral-accountability`, `owned-items`, `support`, `audit`
-- Filterable and paginated.
-- Per-user views of every ledger (A-002).
-- Full phone and bank numbers are only decrypted through an explicit 🔐 "reveal" action that is audited.
+**Authentication** (owner D-082, D-083 item 3): IAP in the cloud (P12; until then staging and prod keep the admin API unavailable) + the admin session cookie `__Host-strading-admin` (`HttpOnly`, `Secure`, `SameSite=Strict`) + MFA + the CSRF token in `X-CSRF-Token` on every state-changing request. Any request carrying an `Authorization` header is refused (`401`): consumer tokens never authorize the admin API. A cross-site state-changing request (`Origin` not the admin host's, or `Sec-Fetch-Site: cross-site`) is refused with `403 CSRF_FAILED` before any handler. Web sessions end after 15 idle minutes and at 8 hours at the latest.
 
-**Mutating endpoints [PDF]:**
+**Authorization:** one capability per route, checked centrally (`staff.permissions`); SUPER_ADMIN holds every capability; an ADMIN holds none until the owner delegates (D-080 item 1, D-083 item 1). 🔐 = a fresh step-up (current password + authenticator code, 5 minutes) per the SECURITY_MODEL matrix. There is no second approval anywhere (D-080 item 2). 🔁 = `Idempotency-Key` required.
+
+**Errors (P10):** `ADMIN_SIGN_IN_FAILED` (401: a wrong password or factor; one generic answer), `ADMIN_FLOW_INVALID` (401: an unknown, expired, spent or failed verification flow), `STAFF_STEP_UP_REQUIRED` (403), `CSRF_FAILED` (403), plus the generic codes. A malformed or unknown ID is `404`.
+
+**Pre-session flows** (rate limited per IP; no session):
+
+| Method & path | Purpose |
+|---|---|
+| GET `/v1/admin/auth/config` | The public Firebase web configuration and the session limits (no secrets). |
+| POST `/v1/admin/bootstrap` · POST `/v1/admin/bootstrap/complete` | One-time Super Admin setup with the operator's bootstrap token (D-082 item 7): phone → primary Gmail → secondary Gmail → authenticator, then username and password. `404` once the Super Admin exists; the token is spent at the start. |
+| POST `/v1/admin/auth/login` · POST `/v1/admin/auth/login/complete` | Sign-in (D-082 item 2): password, then phone OTP and primary Gmail, then the authenticator code; sets the session cookie and returns the session with its CSRF token. |
+| POST `/v1/admin/auth/flow/phone` · `/flow/google` · `/flow/authenticator` | The shared verification steps (Firebase phone ID token; Firebase Google ID token; authenticator enrolment, the secret shown once). |
+| POST `/v1/admin/recovery` · POST `/v1/admin/recovery/request` · POST `/v1/admin/recovery/{id}/complete` | Super Admin recovery (D-082 item 3): `RESET_PASSWORD`, `RECOVER_USERNAME`, `CHANGE_PHONE`, `CHANGE_PRIMARY_GMAIL`, `CHANGE_SECONDARY_GMAIL`, `RESET_AUTHENTICATOR`; phone OTP and both Gmail accounts; effective no earlier than 24 hours later, with alerts; completion with the one-time completion token; every session revoked. |
+| POST `/v1/admin/invitations/accept` · POST `/v1/admin/invitations/accept/complete` | The invitee's side (D-012): the invited phone and Gmail, own authenticator, own username and password; the account is `PENDING_APPROVAL`. |
+
+**The signed-in session:**
+
+| Method & path | Notes |
+|---|---|
+| GET `/v1/admin/auth/session` | Staff, capabilities, CSRF token, limits, pending recoveries. |
+| POST `/v1/admin/auth/step-up` | Password + authenticator code. |
+| POST `/v1/admin/auth/logout` | Revokes the session. |
+| POST `/v1/admin/auth/password` 🔐 | Revokes every other session; alerts every channel (D-082 item 5). |
+| GET `/v1/admin/auth/sessions` · POST `/v1/admin/auth/sessions/revoke-all` 🔐 | The account's sessions; sign out everywhere. |
+| GET `/v1/admin/auth/alerts` · GET `/v1/admin/recovery` · POST `/v1/admin/recovery/{id}/cancel` 🔐 | Security alerts; recoveries; cancel a pending recovery. |
+
+**Read endpoints [PDF §59]** (filterable by `user_id` where it applies, keyset-paged with `cursor`, at most 100 a page): `/v1/admin/users` (+ `/{id}` summary and `/{id}/balance-record`, the user's own Balance Record view, D-084), `products` (+ `/{id}`), `listings`, `orders` (+ `/{id}` with history, settlement, payment, evidence, review cases and verification records), `payments` 🔐, `payment-evidence` 🔐 (OCR readings and integrity signals; `/{id}/file` gives a 5-minute signed URL, audited), `verification` 🔐 (the payment-review queue; `/payment-review-cases/{id}` 🔐), `rewards`, `commissions`, `licenses` (+ `/{id}`), `reports`, `reviews`, `fraud`, `risk-reviews`, `behaviour`, `intervention-cases`, `referral-accountability`, `referrals?referrer_id=`, `false-utr-incidents` 🔐, `penalties` 🔐, `refunds` (+ `/{id}`), `refund-obligations`, `owned-items`, `support` (+ `/support/tickets/{id}` with every revision), `alerts`, `broadcasts`, `notification-templates`, `adjustments`, `reward-policy`, `reward-overrides`, `admins` (+ `/{id}`), `invitations`, `config`, `audit` 🔐 (+ `/audit/verify` 🔐), `dashboard`, `system-health`. Full phone numbers only through POST `/v1/admin/users/{id}/reveal-phone` 🔐 (audited).
+
+**Mutating endpoints [PDF §59]:**
 
 | Method & path | Idem | Notes |
 |---|---|---|
-| POST `/v1/admin/adjustments` | 🔁 | `{user_id, type, kind: DELTA\|SET_TO_TARGET, amount, case_id, reason}`. 🔐 (D-039). Lists and per-user views exclude hidden adjustments unless the caller is SUPER_ADMIN (`include_hidden=true`). |
-| POST `/v1/admin/adjustments/{id}/hide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Hides from normal admin views only; the adjustment stays effective. Audited. |
-| POST `/v1/admin/adjustments/{id}/unhide` | 🔁 | [proposed] D-039. SUPER_ADMIN + 🔐. `{reason}`. Audited. |
-| POST `/v1/admin/freezes` | 🔁 | `{subject_type: USER\|LISTING\|SETTLEMENT\|ORDER\|REFERRAL_CODE, subject_id, action: FREEZE\|UNFREEZE\|BLOCK\|UNBLOCK, reason, case_id}` 🔐 |
-| POST `/v1/admin/penalties` | 🔁 | `{incident_id, case_id, amount_paise (the exact amount the admin enters), reason}` 🔐. No formula or policy amount (owner, Q-054, D-076 item 4). |
-| POST `/v1/admin/config` | 🔁 | `{key, value, class, reason, effective_from}`. Rules per D-032 as reconciled by D-083 item 6 and D-085: SUPER_ADMIN only; the global reward rate and fixed reward are published as a new versioned `rewards.default` policy with step-up, reason and `effective_from` (orders keep their snapshot); the referral commission and platform fee are not editable. |
+| POST `/v1/admin/adjustments` | 🔁 | 🔐 **Method 1** (D-039, D-084): `{user_id, kind: DELTA\|SET_TO_TARGET, amount_paise, case_id (TKT/CASE/RFD), reason}`. Before/after values are the recorded capacity (private overrides excluded, D-087 item 17). Shown in the admin history and the user's Balance Record. |
+| POST `/v1/admin/adjustments/{id}/hide` · `/unhide` | | 🔐 D-039: hides from the normal admin views only; the adjustment stays effective and in the user's Balance Record; hidden ones listed only with `include_hidden=true` (SUPER_ADMIN). |
+| POST `/v1/admin/freezes` | 🔁 | 🔐 `{subject_type: USER\|LISTING\|SETTLEMENT\|ORDER\|REFERRAL_CODE, subject_id, action: FREEZE\|UNFREEZE\|BLOCK\|UNBLOCK, reason}`: users freeze/unfreeze (an `ADMIN_DECISION` restriction) and block/unblock (always reversible, D-076 item 2); orders and their settlements freeze/unfreeze; listings freeze; referral links block/unblock. Anything else `422`. |
+| POST `/v1/admin/penalties` | 🔁 | 🔐 `{incident_id, amount_paise, reason}`: the exact amount the admin enters (Q-054). Also POST `/penalties/incidents/{id}/no-penalty`, `/penalties/settlements` 🔁, `/penalties/{entry_id}/reverse` 🔁, and POST `/orders/{id}/false-utr` to mark an incident. |
+| POST `/v1/admin/config` | 🔁 | 🔐 `{key, value, reason, effective_from?}` for the known typed remote-config keys only (today `resale_capacity.model`, legal gate enforced). The referral commission and platform fee are not editable; the global reward rate has its own endpoint. |
 
-**Action endpoints [proposed]:** needed so that PDF admin capabilities are explicit, typed and audited rather than generic.
+**Action endpoints:**
 
-| Method & path | Purpose (PDF §) |
+| Method & path | Purpose |
 |---|---|
-| POST `/v1/admin/bootstrap` | one-time super admin setup (§36, D-011) |
-| POST `/v1/admin/auth/login`, `/mfa/verify`, `/step-up`, `/logout`, `/recovery/*` | admin authentication (§36). Super Admin (D-082): password, Firebase phone OTP, Google OIDC with the primary trusted Gmail, authenticator code; recovery needs phone OTP and both Gmail accounts, then a 24-hour wait. Sessions per D-083 item 3 (web, Android admin app). |
-| POST `/v1/admin/invitations`, POST `/v1/admin/admins/{id}/approve \| suspend \| roles` | recruitment (§36, D-012, D-083 item 1); approved ADMIN accounts have zero permissions |
-| POST `/v1/admin/payment-review-cases/{id}/decision` | VERIFY/REJECT → triggers finalization (§15, §56) 🔐 🔁. SUPER_ADMIN (D-080 item 1). VERIFY is never allowed without the seller's required evidence (D-059), nor below the order amount (D-058 item e, D-080 item 7). |
-| ~~POST `/v1/admin/payment-review-cases/{id}/assign`~~ | Withdrawn for now: SUPER_ADMIN decides every case (D-080 item 1). Assignment returns only if the owner delegates review to ADMIN. |
-| POST `/v1/admin/payment-review-cases/{id}/request-evidence` | §15 |
-| POST `/v1/admin/moderation/{id}/decision` | approve/reject listing (§13, §34) |
-| POST `/v1/admin/reports/{id}/action` | §11 and §33 actions |
-| POST `/v1/admin/reward-overrides` | §10 🔐 🔁: SUPER_ADMIN, or an ADMIN holding the delegated capability; lowering only for a delegated ADMIN; never above the global maximum in force (D-085); targets **exactly one product or one listing** (never a user, a seller, all products or an order; D-065 item 2); records actor, rate, fixed component, previous value, reason or case, start, expiry. Affects future orders only. |
-| POST `/v1/admin/admins/{id}/capabilities` | SUPER_ADMIN only 🔐: grant or revoke a delegated capability such as the reward override (D-064 item 3). Audited. |
-| POST `/v1/admin/refunds` | §64 🔐 🔁 (the "POST /refunds" in the §57 list) |
-| POST `/v1/admin/pricing-disputes/{id}/resolve` | §38 |
-| POST `/v1/admin/behaviour/{user_id}/restore` | after the user's help request: the first restoration exactly +0.5, later the admin's amount up to 10.0, or keep restricted (D-076 item 3) 🔐 |
-| POST `/v1/admin/intervention-cases/{id}/decision` | §21A |
-| POST `/v1/admin/referral-accountability/{id}/decision` | §21A |
-| ~~POST `/v1/admin/payment-destinations/{id}/approve \| suspend`~~ | Withdrawn: D-062 item 2 has no destination approval system. A staff suspension, if wanted, needs an owner decision. |
-| POST `/v1/admin/support/tickets/{id}/messages`, PATCH `…/messages/{mid}` (creates a revision) | §32, D-010 |
-| ~~POST `/v1/admin/approvals/{id}/approve \| reject`~~ | Withdrawn: no second approval (D-080 item 2). |
-| POST `/v1/admin/feature-flags` | §35, D-032 (super admin 🔐) |
-| GET/POST `/v1/admin/private-overrides`, POST `…/{id}/hide \| unhide \| revoke \| reinstate`, GET `…/{id}/actions`, GET `…/verify` | the **Private Balance Overrides** section (Method 2; D-080 item 3, D-083 item 2, D-084), SUPER_ADMIN 🔐 only: a signed delta for a selected user (never `SET_TO_TARGET`), the security records (hidden ones on request), hide/unhide (visibility) and revoke/reinstate (effect), all recorded in append-only hash chains; nothing is deleted. Service layer built 2026-10-04; endpoints in P10. Separate from **Normal Balance/Capacity Adjustments** (`POST /v1/admin/adjustments`, Method 1). |
-| GET `/v1/admin/system-health` | §35 |
+| POST `/v1/admin/invitations` 🔐 · POST `/v1/admin/invitations/{id}/revoke` 🔐 | Invite an ADMIN (Gmail, phone, ≤ 7 days, reason); the token is returned once. |
+| POST `/v1/admin/admins/{id}/approve \| suspend \| restore` 🔐 | Approve (zero permissions), suspend (sessions revoked), restore. The Super Admin cannot be suspended. *(No `roles` endpoint: ADMIN is the only assignable role, D-087 item 12.)* |
+| POST `/v1/admin/admins/{id}/capabilities` 🔐 | The delegation record (D-083 item 1): refused for every capability until the owner delegates one. |
+| POST `/v1/admin/payment-review-cases/{id}/decision` 🔐 🔁 | `{decision: VERIFY\|REJECT, amount_received_paise?, reason}`; VERIFY finalizes (§56); never without the seller's evidence (D-059) or below the order amount (D-058 item e, D-080 item 7). |
+| POST `/v1/admin/payment-review-cases/{id}/request-evidence` 🔐 | `{party, note}` (§15). |
+| POST `/v1/admin/orders/{id}/open-review` 🔐 · `/cancel` 🔐 🔁 · `/verification/run` 🔐 🔁 | Open review on a party's request (D-068); staff cancel (`SELLER_EVIDENCE_MISSING`, `STAFF_DECISION`); the staff re-run of transaction verification (a held order stays held). |
+| POST `/v1/admin/moderation/{product_id}/decision` | Approve or reject a product (§13, §34). |
+| POST `/v1/admin/reports/{case_id}/action` | Escalate (optionally blocking) or close a report case (§11, §33). |
+| POST `/v1/admin/reviews/{id}/hide \| unhide` | Never for negativity (§74). |
+| POST `/v1/admin/risk-reviews/{case_id}/decision` | A held listing's risk review (P8). |
+| POST `/v1/admin/reward-policy` 🔐 🔁 | `{purchase_rate_bps, purchase_fixed_paise, effective_from, reason}`: a new versioned `rewards.config` (D-085 item 2); orders keep their snapshot. |
+| POST `/v1/admin/reward-overrides` 🔐 🔁 · `/reward-overrides/{id}/revoke` 🔐 🔁 | One product or listing (D-065 item 2), never above the global maximum in force (D-085 item 1; `409`); future orders only. |
+| POST `/v1/admin/refunds` 🔐 🔁 | Open a refund or pricing-dispute case (`kind: REFUND\|PRICING_DISPUTE`) from the buyer's ticket; then `/refunds/{id}/hold` 🔁, `/release-hold`, `/instruct` 🔁, `/verify-evidence`, `/seller-default` 🔁, `/complete` 🔁 (the chosen reversals), `/reject`; `/refund-obligations/settle` 🔁 and `/refund-obligations/{entry_id}/reverse` 🔁 (§38, §64). *(The pricing-dispute "resolve" is these case actions, D-087 item 21.)* |
+| POST `/v1/admin/behaviour/{user_id}/restore` 🔐 · `/keep-restricted` 🔐 | With the intervention case: the first restoration exactly +0.5, later the admin's amount (D-076 item 3). *(This is the intervention-case decision.)* |
+| POST `/v1/admin/referral-accountability/{id}/decision` 🔐 | `{lift_restriction, unblock_link, reason}` (D-076 item 1). |
+| POST `/v1/admin/support/tickets/{id}/messages`, PATCH `…/messages/{mid}` (a revision), POST `…/status`, `…/priority` | Customer Care (§32, D-010). |
+| POST `/v1/admin/alerts`, PATCH `/v1/admin/alerts/{id}` (a revision), POST `/v1/admin/broadcasts` | The Message Box (D-078); templates only, never free-form markup. |
+| POST `/v1/admin/users/{id}/username` | The audited rename (D-043): format, uniqueness and impersonation checks. |
+| POST `/v1/admin/users/{id}/phone-block` 🔐 · `/phone-block/lift` 🔐 | The blocked-phone list (B4, D-076 item 7). |
+| POST `/v1/admin/feature-flags` 🔐 🔁 | Known flags only; pooled capacity in production needs a legal-approval reference (D-032, D-083 item 6). |
+| GET/POST `/v1/admin/private-overrides`, POST `…/{id}/hide \| unhide \| revoke \| reinstate`, GET `…/{id}/actions`, GET `…/verify`, GET `…/users/{user_id}/capacity` | The **Private Balance Overrides** section (Method 2; D-080 item 3, D-083 item 2, D-084), SUPER_ADMIN 🔐 only, reads included: a signed delta (never `SET_TO_TARGET`), the `Idempotency-Key` is the request key; hide/unhide (visibility), revoke/reinstate (effect); both hash chains verified; the effective capacity with overrides appears only here. |
+| ~~POST `/v1/admin/payment-review-cases/{id}/assign`~~ · ~~`/payment-destinations/{id}/approve \| suspend`~~ · ~~`/approvals/{id}/approve \| reject`~~ | Withdrawn (D-080 items 1 and 2, D-062 item 2). |
 
 ---
 

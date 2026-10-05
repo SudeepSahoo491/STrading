@@ -5,7 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from strading.tools.export_openapi import DEFAULT_OUTPUT, main, render_schema
+from strading.tools.export_openapi import (
+    ADMIN_OUTPUT,
+    DEFAULT_OUTPUT,
+    main,
+    render_admin_schema,
+    render_schema,
+)
 
 
 def test_committed_schema_is_up_to_date() -> None:
@@ -192,7 +198,25 @@ def test_schema_documents_health_and_error_envelope() -> None:
 
 def test_check_mode_detects_drift(tmp_path: Path) -> None:
     target = tmp_path / "api.json"
+    admin = ["--admin-output", str(tmp_path / "admin.json")]
 
-    assert main(["--check", "--output", str(target)]) == 1
-    assert main(["--output", str(target)]) == 0
-    assert main(["--check", "--output", str(target)]) == 0
+    assert main(["--check", "--output", str(target), *admin]) == 1
+    assert main(["--output", str(target), *admin]) == 0
+    assert main(["--check", "--output", str(target), *admin]) == 0
+
+
+def test_committed_admin_schema_is_up_to_date() -> None:
+    assert ADMIN_OUTPUT.read_text(encoding="utf-8") == render_admin_schema(), (
+        "Admin OpenAPI schema is stale: run `uv run python -m strading.tools.export_openapi`"
+    )
+
+
+def test_admin_schema_is_admin_only_and_has_no_bearer_scheme() -> None:
+    schema = json.loads(render_admin_schema())
+    paths = set(schema["paths"])
+    assert {"/health/live", "/health/ready"} <= paths
+    assert all(p.startswith(("/v1/admin/", "/health/")) for p in paths)
+    # Staff authenticate with the admin session cookie only; no bearer scheme is offered.
+    assert "HTTPBearer" not in schema.get("components", {}).get("securitySchemes", {})
+    assert "/v1/admin/private-overrides" in paths
+    assert "/v1/admin/reward-policy" in paths

@@ -23,7 +23,9 @@ from strading.db import roles
 
 LOCAL_USERS: Final = {
     "strading_api": roles.APP,
-    "strading_admin_api": roles.ADMIN,
+    # P10: the admin API logs in with the staff role (a member of the admin role, migration
+    # 0014), the only role that reads the staff identity tables.
+    "strading_admin_api": roles.STAFF,
     "strading_reporting": roles.READONLY,
     "strading_media_worker": roles.MEDIA,  # P4 media-processor (D-034)
     # P6 order jobs (expiry, evidence acceptance, timers, verification): the admin role holds
@@ -40,22 +42,24 @@ async def create_local_users(migration_url: str) -> list[str]:
     try:
         async with engine.begin() as connection:
             for user, group in LOCAL_USERS.items():
-                exists = (
-                    await connection.execute(
-                        text("SELECT 1 FROM pg_roles WHERE rolname = :u"), {"u": user}
-                    )
-                ).scalar_one_or_none()
-                if exists is None:
-                    # PostgreSQL cannot bind role names as parameters. Both names are module
-                    # constants, re-validated here, and never come from user input, so the
-                    # semgrep rule avoid-sqlalchemy-text is suppressed for this one statement.
-                    if not (_ROLE_NAME.fullmatch(user) and _ROLE_NAME.fullmatch(group)):
-                        raise ValueError("Invalid role name.")
+                # PostgreSQL cannot bind role names as parameters. Both names are module
+                # constants, re-validated here, and never come from user input, so the semgrep
+                # rule avoid-sqlalchemy-text is suppressed for these statements.
+                if not (_ROLE_NAME.fullmatch(user) and _ROLE_NAME.fullmatch(group)):
+                    raise ValueError("Invalid role name.")
+                found = await connection.execute(
+                    text("SELECT 1 FROM pg_roles WHERE rolname = :u"), {"u": user}
+                )
+                if found.first() is None:
                     statement = f"CREATE ROLE {user} LOGIN IN ROLE {group}"
-                    # nosemgrep
-                    ddl = text(statement)
-                    await connection.execute(ddl)
                     created.append(user)
+                else:
+                    # An existing login gains its current group (idempotent), so a local
+                    # database created before P10 gives the admin API the staff role.
+                    statement = f"GRANT {group} TO {user}"
+                # nosemgrep
+                ddl = text(statement)
+                await connection.execute(ddl)
     finally:
         await engine.dispose()
     return created

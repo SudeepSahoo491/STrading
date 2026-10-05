@@ -1,4 +1,4 @@
-"""FastAPI application factory shared by every HTTP service (api now, admin-api in P10).
+"""FastAPI application factory shared by every HTTP service (api, and admin-api since P10).
 
 Each service passes its own settings, title and routers. The factory wires the cross-cutting
 pieces identically everywhere: masked structured logging, the request context middleware,
@@ -13,6 +13,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, FastAPI
+from starlette.middleware import Middleware
 
 from strading import __version__
 from strading.core.config import Settings
@@ -70,11 +71,17 @@ def create_app(
     routers: Sequence[APIRouter] = (),
     readiness_checks: Sequence[ReadinessCheck] = (),
     closers: Sequence[Closer] = (),
+    interactive_docs: bool = True,
+    middleware: Sequence[Middleware] = (),
 ) -> FastAPI:
     """``readiness_checks`` and ``closers`` let a service add its own dependencies (for
-    example the consumer API's authentication configuration) to readiness and shutdown."""
+    example the consumer API's authentication configuration) to readiness and shutdown.
+    ``interactive_docs=False`` never serves ``/docs`` or ``/openapi.json`` (the admin API: its
+    contract is exported offline, and its CSP would not allow the docs page anyway).
+    ``middleware`` runs inside the request context (so its responses carry the request ID) and
+    outside the size limit."""
     configure_logging(settings)
-    docs = settings.api_docs_enabled
+    docs = settings.api_docs_enabled and interactive_docs
     app = FastAPI(
         title=title,
         version=__version__,
@@ -90,8 +97,11 @@ def create_app(
     app.state.readiness_checks = []
 
     register_exception_handlers(app)
-    # Starlette runs the last-added middleware first: request context wraps the size limit.
+    # Starlette runs the last-added middleware first: request context wraps the service's own
+    # middleware, which wraps the size limit.
     app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=settings.max_request_body_bytes)
+    for extra in reversed(middleware):
+        app.add_middleware(extra.cls, *extra.args, **extra.kwargs)
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(health_router)

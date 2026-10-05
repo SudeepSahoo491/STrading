@@ -13,6 +13,8 @@ phone keys would orphan every stored phone):
   signBlob instead (P12).
 * ``STRADING_PAYMENT_DATA_ENCRYPTION_KEY`` and ``STRADING_PAYMENT_DATA_HMAC_KEY``: 32 random
   bytes each, protecting sellers' payment details (P6, D-062). Never replaced once written.
+* ``STRADING_STAFF_SECRET_ENCRYPTION_KEY``: 32 random bytes protecting staff authenticator
+  secrets and deriving the admin CSRF key (P10, D-087). Never replaced once written.
 
 Where the keys live:
 * **Docker Compose:** a named volume (``local-keys``), created on first start. The keys never
@@ -46,6 +48,8 @@ KEYS = (
     # P6: sellers' bank account numbers and UPI IDs (encryption) and duplicate detection (HMAC).
     "STRADING_PAYMENT_DATA_ENCRYPTION_KEY",
     "STRADING_PAYMENT_DATA_HMAC_KEY",
+    # P10: staff authenticator secrets (AES-256-GCM) and the admin CSRF key derivation.
+    "STRADING_STAFF_SECRET_ENCRYPTION_KEY",
 )
 _PEM_KEYS = {
     "STRADING_ACCESS_TOKEN_SIGNING_KEY": generate_signing_key_pem,

@@ -108,10 +108,12 @@ async def snapshot_rewards(
             rounding=policy.value.rounding,
             override_id=None,
         )
+    # D-085 item 1: an override never exceeds the global maximum in force when the order is
+    # created, even if the global rate was lowered after the override was set.
     return RewardSnapshot(
         policy_version=policy.version,
-        rate_bps=override.override_rate_bps,
-        fixed_paise=override.fixed_component_paise,
+        rate_bps=min(override.override_rate_bps, policy.value.purchase_rate_bps),
+        fixed_paise=min(override.fixed_component_paise, policy.value.purchase_fixed_paise),
         seller_bonus_paise=policy.value.seller_evidence_reward_paise,
         rounding=policy.value.rounding,
         override_id=override.id,

@@ -1,5 +1,6 @@
 # Backend CI: lint, type-check, tests (real PostgreSQL/Redis via testcontainers), OpenAPI
-# drift, dependency audit, SAST, container build and secret scan.
+# drift (consumer and admin contracts), dependency audit, SAST, container build, the admin web
+# (P10) and secret scan.
 # Committed in Phase 1; it only runs once the owner connects a GitHub remote.
 # Actions are pinned to exact release tags; pinning to commit SHAs is the next hardening step.
 name: backend-ci
@@ -82,6 +83,9 @@ jobs:
       - name: Semgrep (SAST)
         working-directory: .
         run: semgrep scan --error --metrics=off --config p/python --config p/security-audit backend/src
+      - name: Semgrep on the admin web (P10)
+        working-directory: .
+        run: semgrep scan --error --metrics=off --config p/typescript --config p/react admin-web/src
 
   container-build:
     runs-on: ubuntu-latest
@@ -123,6 +127,27 @@ jobs:
         if: always()
         working-directory: .
         run: docker compose --profile media down -v
+
+  # P10 admin web (D-013): lint (no raw HTML, no inline styles), strict TypeScript, tests
+  # (CSRF, step-up, route guards, XSS), the production build and a production dependency audit.
+  admin-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
 
   secret-scan:
     runs-on: ubuntu-latest

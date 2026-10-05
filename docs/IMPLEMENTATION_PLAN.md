@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phases 0 to 5 are complete and merged into `develop` (P4 via PR #2; P5 via PR #3, merge commit `a56a3b0`). P6 has not started and needs the owner's explicit go-ahead.**
+**Current status: Phases 0 to 9 are complete and merged into `develop` (with the private-override work, PR #4, and the Q-061 read limit, PR #5; `develop` at `5339f70`). Phase 10 is implemented and verified on `feature/p10-admin-api-web`, not yet merged; P11 and P12 need the owner's explicit go-ahead.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -540,6 +540,16 @@ Built to the owner's D-078 and D-080, with the engineering specifics in D-079 an
 - SUPER_ADMIN reaches every staff endpoint; an ADMIN reaches none until a permission is delegated (a test per endpoint).
 - Bootstrap can run only once. Replaying or re-using the token fails.
 - XSS/CSRF test suite passes. The CSP is enforced.
+
+### P10 status (2026-10-05): implemented and verified on `feature/p10-admin-api-web` (from `develop` at `5339f70`); not pushed or merged (awaiting the owner)
+Built to the owner's P10 instruction and decisions D-080, D-082 to D-086, with the engineering specifics in **D-087**.
+- **Migration `0014_staff_identity`** (reversible): the `strading_staff` role; `core.admin_users`, `admin_user_events`, `admin_totp_factors`, `admin_sessions`, `admin_auth_flows`, `admin_bootstrap_tokens`, `admin_invitations`, `admin_recovery_requests`, `admin_security_alerts`, `admin_capability_grants`; `audit.adjustment_visibility_events` (D-039); `core.reward_overrides.public_id` and the override ceiling trigger (D-085).
+- **admin-api** (`strading.admin_api`): 129 operations under `/v1/admin` (contract `backend/openapi/admin-api-v1.json`): the bootstrap, sign-in, step-up, logout, password, sessions, recovery and invitation flows; staff management; users (summary, Balance Record view, freezes and blocks, phone blocks, rename, audited phone reveal); orders, payments, payment evidence (signed views), the review queue and decisions, cancellation, open-review, the verification re-run, false UTR; refunds, pricing disputes and obligations; moderation, listings, reports, reviews, fraud signals and risk reviews; behaviour, intervention cases, referral accountability and penalties; Method 1 adjustments with hide/unhide and the Private Balance Overrides section (Method 2); rewards, commissions, the global reward policy and overrides; Customer Care, alerts and broadcasts; licences and Owned Things; audit and its verification; configuration and feature flags; dashboard and system health.
+- **Staff identity and security** (`strading.staff`): Argon2id passwords; the D-082 factors in order through single-use flows; RFC 6238 authenticator; cookie sessions with 15 minutes idle and 8 hours absolute; CSRF tokens and an origin check; step-up (password + authenticator); recovery with phone and both Gmail accounts, a 24-hour wait and alerts per channel; invitations and approval with zero permissions; central capabilities with nothing delegable; consumer tokens refused.
+- **Admin web** (`admin-web/`, React + TypeScript + Vite): sign-in, bootstrap, invitation and recovery flows (Firebase phone OTP and Google sign-in); dashboard; payment reviews; orders; refunds and disputes; moderation, reports, reviews, fraud; behaviour; referral accountability; Customer Care; the Message Box; users and per-user ledgers with the Balance Record; balance and capacity (Method 1 and Method 2 as separate sections); reward configuration; staff; audit; configuration; system health; the account page. Served by admin-api with a strict CSP.
+- **Corrections:** Method 1 before/after values and `SET_TO_TARGET` now use the recorded capacity, so a private override never shows in ordinary history (D-084 consistency, D-087 item 17); the order snapshot is capped by the global reward policy in force (D-085).
+- **Tooling:** `strading.tools.admin_bootstrap_token` (local/test/dev; Secret Manager in P12), the staff key in `local_keys`, the staff login in `local_db_users`, the Compose `admin-api` service, both OpenAPI contracts in `export_openapi`, and the `admin-web` CI job.
+- **Not built (later phases or open):** the Android Super Admin app and its rotating session (Phase 11A, Q-060); IAP verification and the Secret Manager bootstrap delivery (P12); delivery of security alerts to the phone and Gmail (Q-062); the §39 public UI configuration keys (Q-063, with P11); FCM (P11/P12).
 
 ---
 
