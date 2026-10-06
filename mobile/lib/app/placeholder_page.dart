@@ -10,9 +10,12 @@ import '../design/design.dart';
 import 'routes.dart';
 
 class TabPlaceholderPage extends StatelessWidget {
-  const TabPlaceholderPage({required this.title, super.key});
+  const TabPlaceholderPage({required this.title, this.content, super.key});
 
   final String title;
+
+  /// Foundation-level content only (MY carries "Sign out" until the MY phase).
+  final Widget? content;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +29,15 @@ class TabPlaceholderPage extends StatelessWidget {
             onPressed: () => context.push(Routes.messageBox),
           ),
         ),
-        body: const SizedBox.expand(),
+        body: content == null
+            ? const SizedBox.expand()
+            : Align(
+                alignment: Alignment.topLeft,
+                child: Padding(
+                  padding: EdgeInsets.all(Space.pageMargin(MediaQuery.sizeOf(context).width)),
+                  child: content,
+                ),
+              ),
       ),
     );
   }

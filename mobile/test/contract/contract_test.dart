@@ -81,11 +81,42 @@ void main() {
     expect(gradle, contains('minSdk = 24'));
   });
 
+  test('no production Firebase configuration; the emulator only on the development path (D-092)', () {
+    final files = [
+      ...sources('lib', {'.dart'}),
+      ...sources('android', {'.kt', '.xml', '.kts', '.properties', '.json'}),
+      ...sources('config', {'.json'}),
+    ];
+    final production = [
+      RegExp(r'AIza[0-9A-Za-z_\-]{20,}'), // Google API keys
+      RegExp(r'firebaseio\.com|firebaseapp\.com|identitytoolkit\.googleapis\.com'),
+      RegExp(r'com\.google\.gms\.google-services|google-services'),
+    ];
+    for (final file in files) {
+      final text = file.readAsStringSync();
+      for (final pattern in production) {
+        expect(pattern.hasMatch(text), isFalse, reason: '${file.path} matches ${pattern.pattern}');
+      }
+      if (file.path.endsWith('.dart') && !file.path.endsWith('firebase_phone_verifier.dart')) {
+        expect(text, isNot(contains('useAuthEmulator')), reason: file.path);
+      }
+    }
+    // Only the local configuration names the emulator.
+    for (final file in sources('config', {'.json'})) {
+      final names = file.path.endsWith('local.json');
+      expect(file.readAsStringSync().contains('STRADING_FIREBASE_AUTH_EMULATOR'), names, reason: file.path);
+    }
+  });
+
   test('the Android manifest keeps the security baseline', () {
     final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
     expect(manifest, contains('android:allowBackup="false"'));
     expect(manifest, contains('android:networkSecurityConfig="@xml/network_security_config"'));
     expect(RegExp('android:exported="true"').allMatches(manifest).length, 1, reason: 'only the launcher is exported');
+    // The Firebase Auth SDK's exported redirect activities and revocation service are removed (D-092).
+    for (final component in ['GenericIdpActivity', 'RecaptchaActivity', 'RevocationBoundService']) {
+      expect(RegExp('$component" tools:node="remove"').hasMatch(manifest), isTrue, reason: component);
+    }
     final release = File('android/app/src/main/res/xml/network_security_config.xml').readAsStringSync();
     expect(release, contains('cleartextTrafficPermitted="false"'));
     expect(release, isNot(contains('<domain-config')));

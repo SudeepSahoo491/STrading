@@ -26,6 +26,9 @@ class StTextField extends StatelessWidget {
     this.autofillHints,
     this.onChanged,
     this.focusNode,
+    this.autofocus = false,
+    this.onSubmitted,
+    this.textInputAction,
     super.key,
   });
 
@@ -45,6 +48,9 @@ class StTextField extends StatelessWidget {
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onChanged;
   final FocusNode? focusNode;
+  final bool autofocus;
+  final ValueChanged<String>? onSubmitted;
+  final TextInputAction? textInputAction;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +74,9 @@ class StTextField extends StatelessWidget {
           inputFormatters: inputFormatters,
           autofillHints: autofillHints,
           onChanged: onChanged,
+          autofocus: autofocus,
+          onSubmitted: onSubmitted,
+          textInputAction: textInputAction,
           style: (monospace ? AppType.monoId.copyWith(fontSize: 16) : AppType.bodyL).copyWith(
             color: enabled ? colors.textPrimary : colors.textDisabled,
           ),
@@ -114,11 +123,26 @@ class StTextField extends StatelessWidget {
 /// Six OTP boxes backed by one text field, so TalkBack reads one control. Supports
 /// SMS Retriever / User Consent auto-fill through `oneTimeCode` (no READ_SMS, §66).
 class StOtpField extends StatefulWidget {
-  const StOtpField({required this.onCompleted, this.length = 6, this.errorText, super.key});
+  const StOtpField({
+    required this.onCompleted,
+    this.length = 6,
+    this.errorText,
+    this.onChanged,
+    this.enabled = true,
+    this.semanticLabel = 'Verification code',
+    this.autofocus = false,
+    super.key,
+  });
 
   final int length;
   final ValueChanged<String> onCompleted;
   final String? errorText;
+  final ValueChanged<String>? onChanged;
+  final bool enabled;
+
+  /// The accessible name of the single code field.
+  final String semanticLabel;
+  final bool autofocus;
 
   @override
   State<StOtpField> createState() => _StOtpFieldState();
@@ -143,6 +167,7 @@ class _StOtpFieldState extends State<StOtpField> {
 
   void _onChanged(String value) {
     setState(() {});
+    widget.onChanged?.call(value);
     if (value.length == widget.length) widget.onCompleted(value);
   }
 
@@ -175,13 +200,20 @@ class _StOtpFieldState extends State<StOtpField> {
                 child: TextField(
                   controller: _controller,
                   focusNode: _focus,
+                  enabled: widget.enabled,
+                  autofocus: widget.autofocus,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    border: InputBorder.none,
+                    labelText: widget.semanticLabel,
+                    semanticCounterText: '',
+                  ),
                   keyboardType: TextInputType.number,
                   autofillHints: const [AutofillHints.oneTimeCode],
                   maxLength: widget.length,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   showCursor: false,
                   enableInteractiveSelection: false,
-                  decoration: const InputDecoration(counterText: '', border: InputBorder.none),
                   onChanged: _onChanged,
                 ),
               ),

@@ -19,8 +19,10 @@ import '../core/network/pinning.dart';
 import '../core/providers.dart';
 import '../design/tokens/colors.dart';
 import '../design/tokens/typography.dart';
+import '../features/auth/application/auth_providers.dart';
+import '../features/auth/data/firebase_phone_verifier.dart';
+import '../features/auth/data/phone_verifier.dart';
 import 'app.dart';
-import 'router.dart';
 
 Future<void> bootstrap() async {
   final logger = AppLogger();
@@ -39,14 +41,24 @@ Future<void> bootstrap() async {
     }
 
     final httpClient = await createHttpClient(config.pinning, rootBundle);
+    final PhoneVerifier phoneVerifier;
+    try {
+      phoneVerifier = await FirebaseEmulatorSetup.connect(config);
+    } on Object catch (error) {
+      logger.error('Phone verification unavailable', error);
+      runApp(const ConfigurationErrorApp());
+      return;
+    }
     runApp(
       ProviderScope(
         overrides: [
           appConfigProvider.overrideWithValue(config),
           httpClientProvider.overrideWithValue(httpClient),
           loggerProvider.overrideWithValue(logger),
+          phoneVerifierProvider.overrideWithValue(phoneVerifier),
+          sessionGuardProvider.overrideWith((ref) => ref.watch(sessionManagerProvider)),
         ],
-        child: StradingApp(router: createRouter()),
+        child: const StradingRoot(),
       ),
     );
   }, (error, stack) => logger.error('Uncaught error', error));

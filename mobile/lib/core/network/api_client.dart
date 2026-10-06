@@ -9,6 +9,10 @@
 /// * Only reads are retried automatically (network failure or timeout); a mutation is
 ///   retried only when the user retries it, with the same key.
 /// * The client never logs headers or bodies, and refuses admin paths.
+/// * An authenticated request answered `401 UNAUTHENTICATED` (an expired access token)
+///   asks the [SessionGuard] for a new token once and is sent again; if the refresh
+///   fails, its failure is returned instead. `SESSION_REVOKED` tells the guard that
+///   the session has ended.
 library;
 
 import 'dart:async';
@@ -56,6 +60,19 @@ class RetryPolicy {
 
 typedef Sleep = Future<void> Function(Duration duration);
 
+/// The session side of authenticated requests, implemented by the session manager.
+abstract interface class SessionGuard {
+  /// Renews the access token after the server answered `401 UNAUTHENTICATED` to a
+  /// request sent with [rejectedAccessToken]. Completes when a newer token is stored
+  /// (at once if another caller already replaced it); otherwise throws the refresh's
+  /// [ApiFailure] (a session that ended is cleaned up first). One refresh is shared
+  /// between concurrent callers.
+  Future<void> refreshAfterUnauthenticated({String? rejectedAccessToken});
+
+  /// The server answered `SESSION_REVOKED`: local session state is cleared.
+  Future<void> sessionRevoked();
+}
+
 class ApiClient {
   ApiClient({
     required http.Client httpClient,
@@ -67,13 +84,15 @@ class ApiClient {
     this.timeout = const Duration(seconds: 20),
     this.readRetry = const RetryPolicy(),
     Sleep? sleep,
+    SessionGuard? Function()? sessionGuard,
   }) : _http = httpClient,
        _config = config,
        _tokens = tokens,
        _integrity = integrity,
        _reachability = reachability,
        _logger = logger,
-       _sleep = sleep ?? Future<void>.delayed;
+       _sleep = sleep ?? Future<void>.delayed,
+       _sessionGuard = sessionGuard;
 
   final http.Client _http;
   final AppConfig _config;
@@ -84,6 +103,7 @@ class ApiClient {
   final Duration timeout;
   final RetryPolicy readRetry;
   final Sleep _sleep;
+  final SessionGuard? Function()? _sessionGuard;
 
   /// A read. Retried automatically on network failure or timeout.
   Future<ApiResponse> get(
@@ -95,7 +115,10 @@ class ApiClient {
     var attempt = 0;
     while (true) {
       try {
-        return await _send('GET', path, query: query, authenticated: authenticated, integrity: integrity);
+        return await _withRefresh(
+          authenticated,
+          () => _send('GET', path, query: query, authenticated: authenticated, integrity: integrity),
+        );
       } on ApiFailure catch (failure) {
         final canRetry =
             (failure.kind == ApiFailureKind.network || failure.kind == ApiFailureKind.timeout) &&
@@ -123,13 +146,16 @@ class ApiClient {
     }
     action?.markAttempt();
     try {
-      final response = await _send(
-        verb,
-        path,
-        body: body,
-        authenticated: authenticated,
-        integrity: integrity,
-        idempotencyKey: action?.key,
+      final response = await _withRefresh(
+        authenticated,
+        () => _send(
+          verb,
+          path,
+          body: body,
+          authenticated: authenticated,
+          integrity: integrity,
+          idempotencyKey: action?.key,
+        ),
       );
       action?.finish();
       return response;
@@ -137,6 +163,30 @@ class ApiClient {
       // A retryable failure keeps the action open so a retry reuses the same key.
       if (!failure.retryable) action?.finish();
       rethrow;
+    }
+  }
+
+  /// Sends once more after a refresh when the server rejected an expired access token.
+  /// A request that was never sent (no stored token) is not refreshed.
+  Future<ApiResponse> _withRefresh(bool authenticated, Future<ApiResponse> Function() attempt) async {
+    final sentWith = authenticated ? await _tokens.accessToken() : null;
+    try {
+      return await attempt();
+    } on ApiFailure catch (failure) {
+      final guard = _sessionGuard?.call();
+      if (!authenticated || guard == null || failure.statusCode != 401) rethrow;
+      if (failure.kind == ApiFailureKind.sessionRevoked) {
+        await guard.sessionRevoked();
+        rethrow;
+      }
+      if (failure.kind != ApiFailureKind.unauthenticated) rethrow;
+      await guard.refreshAfterUnauthenticated(rejectedAccessToken: sentWith);
+      try {
+        return await attempt();
+      } on ApiFailure catch (again) {
+        if (again.statusCode == 401) await guard.sessionRevoked();
+        rethrow;
+      }
     }
   }
 

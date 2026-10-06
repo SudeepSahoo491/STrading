@@ -3,8 +3,9 @@
 /// ever placed here, because the APK will be inspected (PDF §46).
 ///
 /// The configuration fails closed: an unknown environment, a non-HTTPS API outside
-/// local development, or a staging/production build without certificate pins is
-/// refused, and the app then shows a configuration error and makes no request.
+/// local development, a staging/production build without certificate pins, or a
+/// Firebase Auth emulator address outside local/test/dev is refused, and the app then
+/// shows a configuration error and makes no request.
 library;
 
 import '../network/pinning.dart';
@@ -24,6 +25,9 @@ enum AppEnvironment {
 
   bool get requiresPinning => this == staging || this == prod;
 
+  /// The local Firebase Auth emulator is a development tool only (owner, D-092).
+  bool get allowsFirebaseAuthEmulator => this == local || this == test || this == dev;
+
   static AppEnvironment? parse(String value) {
     for (final env in values) {
       if (env.name == value) return env;
@@ -41,8 +45,24 @@ class ConfigurationError implements Exception {
   String toString() => 'ConfigurationError: $message';
 }
 
+/// The address of the local Firebase Auth emulator (`host:port`).
+class FirebaseEmulatorAddress {
+  const FirebaseEmulatorAddress({required this.host, required this.port});
+
+  final String host;
+  final int port;
+
+  @override
+  String toString() => '$host:$port';
+}
+
 class AppConfig {
-  AppConfig._({required this.environment, required this.apiBaseUri, required this.pinning});
+  AppConfig._({
+    required this.environment,
+    required this.apiBaseUri,
+    required this.pinning,
+    required this.firebaseAuthEmulator,
+  });
 
   /// Validates and builds a configuration. Throws [ConfigurationError] instead of
   /// returning anything unsafe.
@@ -50,6 +70,7 @@ class AppConfig {
     required String environment,
     required String apiBaseUrl,
     PinningPolicy pinning = PinningPolicy.none,
+    String firebaseAuthEmulator = '',
   }) {
     final env = AppEnvironment.parse(environment.trim());
     if (env == null) {
@@ -78,14 +99,37 @@ class AppConfig {
         'Staging and production builds need certificate pins (a primary and a backup); none are configured.',
       );
     }
-    return AppConfig._(environment: env, apiBaseUri: uri, pinning: pinning);
+    return AppConfig._(
+      environment: env,
+      apiBaseUri: uri,
+      pinning: pinning,
+      firebaseAuthEmulator: _emulator(firebaseAuthEmulator.trim(), env),
+    );
   }
 
-  /// Reads `STRADING_ENV` and `STRADING_API_BASE_URL` from the build.
+  /// Reads `STRADING_ENV`, `STRADING_API_BASE_URL` and the optional
+  /// `STRADING_FIREBASE_AUTH_EMULATOR` from the build.
   factory AppConfig.fromBuild() => AppConfig.create(
     environment: const String.fromEnvironment('STRADING_ENV'),
     apiBaseUrl: const String.fromEnvironment('STRADING_API_BASE_URL'),
+    firebaseAuthEmulator: const String.fromEnvironment('STRADING_FIREBASE_AUTH_EMULATOR'),
   );
+
+  /// Parses `host:port`. Only local/test/dev may name an emulator, and only on a local
+  /// host; staging and production can never point at it.
+  static FirebaseEmulatorAddress? _emulator(String value, AppEnvironment env) {
+    if (value.isEmpty) return null;
+    if (!env.allowsFirebaseAuthEmulator) {
+      throw const ConfigurationError('The Firebase Auth emulator is allowed only in local, test and dev builds.');
+    }
+    final separator = value.lastIndexOf(':');
+    final host = separator > 0 ? value.substring(0, separator) : '';
+    final port = separator > 0 ? int.tryParse(value.substring(separator + 1)) : null;
+    if (!_localHosts.contains(host) || port == null || port < 1 || port > 65535) {
+      throw const ConfigurationError('The Firebase Auth emulator must be a local host and port.');
+    }
+    return FirebaseEmulatorAddress(host: host, port: port);
+  }
 
   static const Set<String> _localHosts = {'10.0.2.2', '127.0.0.1', 'localhost'};
 
@@ -94,4 +138,8 @@ class AppConfig {
   final AppEnvironment environment;
   final Uri apiBaseUri;
   final PinningPolicy pinning;
+
+  /// The local Firebase Auth emulator, or null (no phone verification provider; the
+  /// real Firebase project is P12).
+  final FirebaseEmulatorAddress? firebaseAuthEmulator;
 }

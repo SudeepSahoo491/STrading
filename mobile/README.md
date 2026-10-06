@@ -1,20 +1,26 @@
 # mobile/ — STrading consumer app (Flutter, Android)
 
-Phase 11. **Foundation only** so far (D-090): no feature screens yet. The app is an
+Phase 11. The foundation (D-090) and consumer sign-in (D-091 B6, D-092); no other
+feature screens yet. The app is an
 untrusted client: it displays backend values and never computes money, rewards,
 capacity, statuses or eligibility. Behaviour and wording: [UI_SPEC](../docs/UI_SPEC.md).
 Visual design (frozen, D-088): [docs/design/](../docs/design/).
 
 ## Run locally
 ```
+docker compose up --build -d          # from the repo root: API, PostgreSQL, Redis, Firebase Auth emulator
 flutter pub get
-flutter run --dart-define-from-file=config/local.json   # emulator → local API at 10.0.2.2:8000
+flutter run --dart-define-from-file=config/local.json   # Android emulator → API 10.0.2.2:8000, Auth emulator 10.0.2.2:9099
 flutter analyze
-flutter test
+flutter test                          # unit, widget and contract tests
+flutter test test_e2e                 # sign-in end to end against the local stack (skips if it is down)
 ```
 `config/local.json` holds non-secret local values only. Builds without a valid
-configuration (unknown environment, non-HTTPS API, staging/production without pins)
-show a configuration screen and make no request.
+configuration (unknown environment, non-HTTPS API, staging/production without pins, a
+Firebase Auth emulator outside local/test/dev) show a configuration screen and make no
+request. Sign-in codes come from the Firebase Auth emulator (no SMS; the emulator prints
+them and lists them at `http://127.0.0.1:9099/emulator/v1/projects/demo-strading/verificationCodes`).
+Staging and production have no phone provider until the real Firebase project (P12).
 
 Do not build or sign an APK: distribution is APK-only with no Google Play (D-089), and
 release signing is an open decision (Q-064). Release builds carry no signing config.
@@ -27,6 +33,8 @@ release signing is an open decision (Q-064). Release builds carry no signing con
   FLAG_SECURE and sensitive copy).
 - `lib/design/`: Cyprus Clay tokens, `ClaySurface` with its rules, reusable components
   and the money / platform credit / selling capacity components.
+- `lib/features/auth/`: sign-in (phone, code, username), session restore, refresh and
+  sign out, and the session, integrity, terms-gate and restricted-account screens.
 - `test/`: unit, widget and contract tests (the contract tests read
   `../backend/openapi/api-v1.json`).
 
@@ -39,3 +47,5 @@ release signing is an open decision (Q-064). Release builds carry no signing con
   neutral.
 - Text contrast at least 4.5:1, control outlines at least 3:1, targets at least 48 dp.
 - The integrity stub exists only in local, test and dev (Q-064, Q-066 open).
+- The Firebase Auth emulator only in local, test and dev; no production Firebase
+  configuration is committed.

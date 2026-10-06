@@ -1,29 +1,51 @@
 /// The routing foundation (go_router, D-090). Each tab keeps its own back stack
 /// (StatefulShellRoute); the Message Box sits above the shell. Unknown locations
 /// fall back to Home. Deep links are added with the deep-link phase (D-6, Q-065).
+///
+/// With a [RouteGuard] (the app always passes one), the session state decides the
+/// location: splash while the stored session is checked, sign-in when signed out,
+/// the terms gate and the account status interstitial after sign-in, and the tabs
+/// only for a session the backend confirmed (see `authRedirect`).
 library;
 
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/auth/presentation/session_pages.dart';
+import '../features/auth/presentation/sign_in_page.dart';
 import 'placeholder_page.dart';
 import 'routes.dart';
 import 'shell.dart';
 
-GoRouter createRouter({String initialLocation = Routes.home}) {
-  StatefulShellBranch branch(String path, String title) => StatefulShellBranch(
+/// Decides redirects from the session state; [refresh] notifies when it changes.
+abstract interface class RouteGuard {
+  Listenable get refresh;
+
+  String? redirect(String location);
+}
+
+GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
+  StatefulShellBranch branch(String path, String title, {Widget? content}) => StatefulShellBranch(
     routes: [
       GoRoute(
         path: path,
-        pageBuilder: (context, state) => NoTransitionPage(child: TabPlaceholderPage(title: title)),
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: TabPlaceholderPage(title: title, content: content),
+        ),
       ),
     ],
   );
 
   return GoRouter(
-    initialLocation: initialLocation,
+    initialLocation: initialLocation ?? (guard == null ? Routes.home : Routes.splash),
+    refreshListenable: guard?.refresh,
     redirect: (context, state) {
       final location = state.uri.path;
-      final known = Routes.tabs.contains(location) || location == Routes.messageBox;
+      final known = Routes.tabs.contains(location) || location == Routes.messageBox || Routes.auth.contains(location);
+      if (guard != null) {
+        final target = guard.redirect(known ? location : Routes.home);
+        if (target != null && target != location) return target;
+      }
       return known ? null : Routes.home;
     },
     routes: [
@@ -34,10 +56,16 @@ GoRouter createRouter({String initialLocation = Routes.home}) {
           branch(Routes.buy, 'Buy'),
           branch(Routes.sell, 'Sell'),
           branch(Routes.team, 'Team'),
-          branch(Routes.my, 'My'),
+          branch(Routes.my, 'My', content: guard == null ? null : const SignOutButton()),
         ],
       ),
       GoRoute(path: Routes.messageBox, builder: (context, state) => const MessageBoxPlaceholderPage()),
+      GoRoute(path: Routes.splash, builder: (context, state) => const SplashPage()),
+      GoRoute(path: Routes.signIn, builder: (context, state) => const SignInPage()),
+      GoRoute(path: Routes.terms, builder: (context, state) => const TermsGatePage()),
+      GoRoute(path: Routes.restricted, builder: (context, state) => const RestrictedAccountPage()),
+      GoRoute(path: Routes.sessionUnavailable, builder: (context, state) => const SessionUnavailablePage()),
+      GoRoute(path: Routes.integrity, builder: (context, state) => const IntegrityFailurePage()),
     ],
   );
 }

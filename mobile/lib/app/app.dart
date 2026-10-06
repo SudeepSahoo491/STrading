@@ -3,9 +3,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../design/design.dart';
+import '../features/auth/application/auth_route_guard.dart';
+import 'router.dart';
 
 class StradingApp extends StatelessWidget {
   const StradingApp({required this.router, super.key});
@@ -22,6 +25,30 @@ class StradingApp extends StatelessWidget {
       routerConfig: router,
     );
   }
+}
+
+/// The app with session-driven routing: the router is created once and follows the
+/// session state through [SessionRouteGuard].
+class StradingRoot extends ConsumerStatefulWidget {
+  const StradingRoot({super.key});
+
+  @override
+  ConsumerState<StradingRoot> createState() => _StradingRootState();
+}
+
+class _StradingRootState extends ConsumerState<StradingRoot> {
+  late final SessionRouteGuard _guard = SessionRouteGuard(ref);
+  late final GoRouter _router = createRouter(guard: _guard);
+
+  @override
+  void dispose() {
+    _router.dispose();
+    _guard.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => StradingApp(router: _router);
 }
 
 /// Shown when the build configuration is invalid (unknown environment, non-HTTPS

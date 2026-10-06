@@ -1,7 +1,6 @@
 /// Session tokens (D-005, D-042). The backend issues a short-lived access token and
 /// a rotating refresh token; both are stored only in the Keystore-backed store. The
-/// sign-in and refresh flows that fill this store arrive with the authentication
-/// phase; logout cleanup is fixed here.
+/// sign-in and refresh flows that fill it are in `features/auth` (session manager).
 library;
 
 import 'secure_store.dart';
@@ -55,10 +54,23 @@ class SessionCleanup {
   final TokenStore _tokens;
   final List<ProtectedContentCache> _caches;
 
+  /// Every step runs even if an earlier one fails; the first failure is rethrown.
   Future<void> run() async {
-    await _tokens.clear();
-    for (final cache in _caches) {
-      await cache.purgeAll();
+    Object? failure;
+    StackTrace? trace;
+    Future<void> step(Future<void> Function() action) async {
+      try {
+        await action();
+      } on Object catch (error, stack) {
+        failure ??= error;
+        trace ??= stack;
+      }
     }
+
+    await step(_tokens.clear);
+    for (final cache in _caches) {
+      await step(cache.purgeAll);
+    }
+    if (failure != null) Error.throwWithStackTrace(failure!, trace!);
   }
 }

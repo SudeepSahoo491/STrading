@@ -2,7 +2,9 @@
 library;
 
 export 'clay/clay_surface.dart';
+export 'components/brand.dart';
 export 'components/buttons.dart';
+export 'components/feedback.dart';
 export 'components/glyphs.dart';
 export 'components/inputs.dart';
 export 'components/navigation.dart';

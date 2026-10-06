@@ -34,6 +34,10 @@ final integrityProvider = Provider<IntegrityProvider>(
   (ref) => integrityProviderFor(ref.watch(appConfigProvider).environment),
 );
 
+/// The session side of the API client (refresh after an expired access token, end of
+/// session). Bootstrap points it at the auth feature's session manager.
+final sessionGuardProvider = Provider<SessionGuard?>((ref) => null);
+
 final platformSecurityProvider = Provider<PlatformSecurity>((ref) => PlatformSecurity());
 
 final apiClientProvider = Provider<ApiClient>(
@@ -44,5 +48,6 @@ final apiClientProvider = Provider<ApiClient>(
     integrity: ref.watch(integrityProvider),
     reachability: ref.watch(connectivityProvider.notifier),
     logger: ref.watch(loggerProvider),
+    sessionGuard: () => ref.read(sessionGuardProvider),
   ),
 );
