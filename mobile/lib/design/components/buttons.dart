@@ -1,0 +1,350 @@
+/// Buttons (design system §10.1). Every state pairs depth with a non-shadow cue:
+/// pressed darkens the fill, focus draws a ring, disabled drops all depth and
+/// changes the fill, loading swaps the label for a spinner without changing width.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../clay/clay_surface.dart';
+import '../tokens/colors.dart';
+import '../tokens/depth.dart';
+import '../tokens/spacing.dart';
+import '../tokens/typography.dart';
+
+enum StButtonVariant { primary, secondary, tonal, text, destructive }
+
+class StButton extends StatefulWidget {
+  const StButton({
+    required this.label,
+    required this.onPressed,
+    this.variant = StButtonVariant.primary,
+    this.icon,
+    this.loading = false,
+    this.expand = false,
+    this.semanticLabel,
+    super.key,
+  });
+
+  const StButton.secondary({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.loading = false,
+    this.expand = false,
+    this.semanticLabel,
+    super.key,
+  }) : variant = StButtonVariant.secondary;
+
+  const StButton.tonal({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.loading = false,
+    this.expand = false,
+    this.semanticLabel,
+    super.key,
+  }) : variant = StButtonVariant.tonal;
+
+  const StButton.text({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.loading = false,
+    this.expand = false,
+    this.semanticLabel,
+    super.key,
+  }) : variant = StButtonVariant.text;
+
+  const StButton.destructive({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.loading = false,
+    this.expand = false,
+    this.semanticLabel,
+    super.key,
+  }) : variant = StButtonVariant.destructive;
+
+  /// Sentence case (C-16).
+  final String label;
+
+  /// Null disables the button.
+  final VoidCallback? onPressed;
+  final StButtonVariant variant;
+  final IconData? icon;
+  final bool loading;
+  final bool expand;
+  final String? semanticLabel;
+
+  @override
+  State<StButton> createState() => _StButtonState();
+}
+
+class _StButtonState extends State<StButton> {
+  bool _pressed = false;
+  bool _focused = false;
+
+  bool get _enabled => widget.onPressed != null && !widget.loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final variant = widget.variant;
+    final disabled = widget.onPressed == null;
+
+    late final Color fill;
+    late final Color foreground;
+    late final ClayLevel level;
+    var onPrimary = false;
+    BoxBorder? border;
+
+    if (disabled) {
+      fill = variant == StButtonVariant.text ? Colors.transparent : colors.surfaceInset;
+      foreground = colors.textDisabled;
+      level = ClayLevel.flat;
+    } else {
+      switch (variant) {
+        case StButtonVariant.primary:
+          fill = _pressed ? colors.primaryPressed : colors.primary;
+          foreground = colors.onPrimary;
+          level = ClayLevel.elevated;
+          onPrimary = true;
+        case StButtonVariant.secondary:
+          fill = _pressed ? colors.background : colors.surface;
+          foreground = colors.textPrimary;
+          level = ClayLevel.subtle;
+          border = Border.all(color: colors.borderStrong);
+        case StButtonVariant.tonal:
+          fill = _pressed ? colors.surfaceInset : colors.primaryContainer;
+          foreground = colors.primary;
+          level = ClayLevel.subtle;
+        case StButtonVariant.text:
+          fill = _pressed ? colors.surfaceInset : Colors.transparent;
+          foreground = colors.primary;
+          level = ClayLevel.flat;
+        case StButtonVariant.destructive:
+          fill = _pressed ? const Color(0xFF9A0B2B) : colors.errorText;
+          foreground = const Color(0xFFFFFFFF);
+          level = ClayLevel.subtle;
+          onPrimary = true;
+      }
+    }
+
+    final height = widget.expand ? Sizes.buttonLarge : Sizes.button;
+    final label = Text(widget.label, style: AppType.labelL.copyWith(color: foreground), maxLines: 1);
+    final content = Row(
+      mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (widget.icon != null) ...[
+          Icon(widget.icon, size: Sizes.iconSm, color: foreground),
+          const SizedBox(width: Space.s2),
+        ],
+        Flexible(child: label),
+      ],
+    );
+
+    final body = Stack(
+      alignment: Alignment.center,
+      children: [
+        Opacity(opacity: widget.loading ? 0 : 1, child: content),
+        if (widget.loading)
+          SizedBox.square(
+            dimension: Sizes.iconSm,
+            child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
+          ),
+      ],
+    );
+
+    final surface = ClaySurface(
+      level: level,
+      color: fill,
+      onPrimary: onPrimary,
+      pressed: _pressed && level != ClayLevel.flat,
+      border: border,
+      borderRadius: Radii.button,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height, minWidth: Sizes.touch),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: variant == StButtonVariant.text ? Space.s3 : Space.s5),
+          child: Center(widthFactor: widget.expand ? null : 1, child: body),
+        ),
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      enabled: _enabled,
+      label: widget.semanticLabel ?? widget.label,
+      excludeSemantics: true,
+      child: SizedBox(
+        width: widget.expand ? double.infinity : null,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: _enabled ? widget.onPressed : null,
+                borderRadius: Radii.button,
+                splashFactory: NoSplash.splashFactory,
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                onHighlightChanged: (value) => setState(() => _pressed = value && _enabled),
+                onFocusChange: (value) => setState(() => _focused = value),
+                child: surface,
+              ),
+            ),
+            if (_focused)
+              const Positioned(left: -4, top: -4, right: -4, bottom: -4, child: _FocusRing(radius: Radii.md)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The 2 dp Cyprus focus ring drawn outside a 2 dp gap.
+class _FocusRing extends StatelessWidget {
+  const _FocusRing({required this.radius});
+
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius + 4),
+          border: Border.all(color: colors.focusRing, width: 2),
+        ),
+      ),
+    );
+  }
+}
+
+/// A 40 dp round floating control with a 48 dp target: back, close, Message Box.
+class StFloatingIconButton extends StatelessWidget {
+  const StFloatingIconButton({
+    required this.icon,
+    required this.semanticLabel,
+    required this.onPressed,
+    this.badgeCount,
+    super.key,
+  });
+
+  final IconData icon;
+  final String semanticLabel;
+  final VoidCallback? onPressed;
+  final int? badgeCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final count = badgeCount ?? 0;
+    final label = count > 0 ? '$semanticLabel, $count unread' : semanticLabel;
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: Sizes.touch,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            splashFactory: NoSplash.splashFactory,
+            onTap: onPressed,
+            child: Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  ClaySurface(
+                    level: ClayLevel.subtle,
+                    borderRadius: BorderRadius.circular(Radii.full),
+                    child: SizedBox.square(
+                      dimension: Sizes.floatingIcon,
+                      child: Icon(icon, size: 21, color: colors.textPrimary),
+                    ),
+                  ),
+                  if (count > 0) Positioned(top: -4, right: -4, child: StBadge(count: count)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The unread badge: Dark Gray with Tiffany numerals (12.13:1), capped at 99+.
+class StBadge extends StatelessWidget {
+  const StBadge({required this.count, super.key});
+
+  final int count;
+
+  static String labelFor(int count) => count > 99 ? '99+' : '$count';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return ExcludeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        decoration: BoxDecoration(color: colors.badgeBackground, borderRadius: Radii.pill),
+        alignment: Alignment.center,
+        child: Text(labelFor(count), style: AppType.labelS.copyWith(color: colors.badgeText, height: 1)),
+      ),
+    );
+  }
+}
+
+/// The extended floating action used for Customer Care in MY (C-9).
+class StExtendedFab extends StatelessWidget {
+  const StExtendedFab({required this.icon, required this.label, required this.onPressed, super.key});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: const BorderRadius.all(Radius.circular(18)),
+          splashFactory: NoSplash.splashFactory,
+          child: ClaySurface(
+            level: ClayLevel.elevated,
+            onPrimary: true,
+            color: colors.primary,
+            borderRadius: const BorderRadius.all(Radius.circular(18)),
+            child: SizedBox(
+              height: Sizes.buttonLarge,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14, right: 18),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Tiffany on Cyprus: 7.19:1.
+                    Icon(icon, size: 22, color: colors.accent),
+                    const SizedBox(width: Space.s2),
+                    Text(label, style: AppType.labelL.copyWith(color: colors.onPrimary)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,48 @@
+/// Dependency wiring (Riverpod, D-090). Bootstrap overrides [appConfigProvider] and
+/// [httpClientProvider]; tests override whatever they need.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+
+import 'config/app_config.dart';
+import 'logging/app_logger.dart';
+import 'network/api_client.dart';
+import 'network/connectivity.dart';
+import 'security/integrity.dart';
+import 'security/platform_security.dart';
+import 'security/secure_store.dart';
+import 'security/token_store.dart';
+
+final appConfigProvider = Provider<AppConfig>(
+  (ref) => throw StateError('appConfigProvider must be overridden at bootstrap.'),
+);
+
+final httpClientProvider = Provider<http.Client>(
+  (ref) => throw StateError('httpClientProvider must be overridden at bootstrap.'),
+);
+
+final loggerProvider = Provider<AppLogger>((ref) => AppLogger());
+
+final secureStoreProvider = Provider<SecureKeyValueStore>((ref) => KeystoreSecureStore());
+
+final tokenStoreProvider = Provider<TokenStore>((ref) => TokenStore(ref.watch(secureStoreProvider)));
+
+final sessionCleanupProvider = Provider<SessionCleanup>((ref) => SessionCleanup(tokens: ref.watch(tokenStoreProvider)));
+
+final integrityProvider = Provider<IntegrityProvider>(
+  (ref) => integrityProviderFor(ref.watch(appConfigProvider).environment),
+);
+
+final platformSecurityProvider = Provider<PlatformSecurity>((ref) => PlatformSecurity());
+
+final apiClientProvider = Provider<ApiClient>(
+  (ref) => ApiClient(
+    httpClient: ref.watch(httpClientProvider),
+    config: ref.watch(appConfigProvider),
+    tokens: ref.watch(tokenStoreProvider),
+    integrity: ref.watch(integrityProvider),
+    reachability: ref.watch(connectivityProvider.notifier),
+    logger: ref.watch(loggerProvider),
+  ),
+);

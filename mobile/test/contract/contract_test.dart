@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:strading/core/network/api_paths.dart';
+
+/// Guards that keep the consumer app inside its contract and free of admin code.
+void main() {
+  List<File> sources(String dir, Set<String> extensions) => Directory(
+    dir,
+  ).listSync(recursive: true).whereType<File>().where((f) => extensions.any((e) => f.path.endsWith(e))).toList();
+
+  test('every API path the app uses exists in the committed consumer contract', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final paths = (contract['paths']! as Map<String, Object?>).keys.toSet();
+    for (final path in ApiPaths.all) {
+      expect(paths, contains(path), reason: '$path is not in backend/openapi/api-v1.json');
+      expect(ApiPaths.isConsumerPath(path), isTrue);
+    }
+  });
+
+  test('the consumer app contains no admin API code, hosts or routes', () {
+    final files = [
+      ...sources('lib', {'.dart'}),
+      ...sources('android/app/src', {'.kt', '.xml', '.kts'}),
+      File('android/app/build.gradle.kts'),
+    ];
+    final banned = [
+      RegExp(r'/v1/admin\b'),
+      RegExp(r'admin[-_]api'),
+      RegExp(r'__Host-strading-admin'),
+      RegExp('admin_bootstrap'),
+    ];
+    for (final file in files) {
+      final text = file.readAsStringSync();
+      for (final pattern in banned) {
+        final hits = pattern.allMatches(text).where((m) {
+          // Allowed only inside the guards that refuse admin paths and hosts.
+          final line = text.substring(text.lastIndexOf('\n', m.start) + 1, text.indexOf('\n', m.start));
+          return !line.contains('startsWith') && !line.contains('never talk to the admin');
+        });
+        expect(hits, isEmpty, reason: '${file.path} references "${pattern.pattern}"');
+      }
+    }
+  });
+
+  test('UI strings never use forbidden value wording', () {
+    // UI_SPEC §1 and design system §4: no wallet, quota, earn or cash framing, and no
+    // "Payment Successful" (only the backend's COMPLETED status may be shown).
+    final forbidden = RegExp(
+      r'\b(wallet|quota|remaining balance|today.?s earn|total.?s earn|cash earned|cash balance|asset balance|'
+      r'investment return|guaranteed profit|payment successful)\b',
+      caseSensitive: false,
+    );
+    final literal = RegExp(r"'(?:[^'\\\n]|\\.)*'");
+    for (final file in sources('lib', {'.dart'})) {
+      for (final match in literal.allMatches(file.readAsStringSync())) {
+        expect(forbidden.hasMatch(match.group(0)!), isFalse, reason: '${file.path}: ${match.group(0)}');
+      }
+    }
+  });
+
+  test('no secrets, keystores or signing configuration are committed with the app', () {
+    expect(
+      Directory('.').listSync(recursive: true).whereType<File>().where((f) {
+        final p = f.path.toLowerCase();
+        return p.endsWith('.jks') ||
+            p.endsWith('.keystore') ||
+            p.endsWith('key.properties') ||
+            p.endsWith('google-services.json');
+      }),
+      isEmpty,
+    );
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(
+      gradle,
+      isNot(contains('signingConfigs.getByName("debug")')),
+      reason: 'release is never signed with the debug key',
+    );
+    expect(gradle, contains('applicationId = "com.strading.app"'));
+    expect(gradle, contains('minSdk = 24'));
+  });
+
+  test('the Android manifest keeps the security baseline', () {
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android:allowBackup="false"'));
+    expect(manifest, contains('android:networkSecurityConfig="@xml/network_security_config"'));
+    expect(RegExp('android:exported="true"').allMatches(manifest).length, 1, reason: 'only the launcher is exported');
+    final release = File('android/app/src/main/res/xml/network_security_config.xml').readAsStringSync();
+    expect(release, contains('cleartextTrafficPermitted="false"'));
+    expect(release, isNot(contains('<domain-config')));
+  });
+}
