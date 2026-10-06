@@ -7,6 +7,7 @@
   and evidence endpoints (P6 onward). It returns the caller's public user ID.
 * ``READ_LIMIT``: the per-user read limit (``api.read.user``, owner Q-061) on authenticated
   consumer GET routes.
+* ``REFRESH_IP_LIMIT``: the per-IP limit on ``/v1/auth/refresh`` (``auth.refresh.ip``, B6).
 * ``require_capability(name)``: the D-031 gate. Non-active accounts get
   ``ACCOUNT_RESTRICTED``, missing terms get ``TERMS_NOT_ACCEPTED`` (§0A).
 * ``require_step_up``: a fresh OTP re-authentication within the configured window (§48).
@@ -98,6 +99,27 @@ async def enforce_read_limit(request: Request, auth: CurrentAuth) -> None:
 
 # Added to each authenticated consumer GET route's ``dependencies`` (one dependency for all).
 READ_LIMIT = Depends(enforce_read_limit)
+
+REFRESH_IP_BUCKET = "auth.refresh.ip"
+
+
+async def enforce_refresh_ip_limit(request: Request) -> None:
+    """B6: the per-IP limit on the public ``/v1/auth/refresh`` (D-046). It runs before the
+    integrity check and before any token lookup, so a flood from one address never reaches the
+    database; requests under the limit are handled exactly as before. Generous and short-
+    windowed because of carrier-grade NAT; the shared limiter keys it by a hash of the address
+    and fails closed with ``503`` when Redis is unreachable."""
+    services = auth_services(request)
+    await services.rate_limiter.hit(
+        REFRESH_IP_BUCKET,
+        request.client.host if request.client else "unknown",
+        limit=services.settings.auth_refresh_limit_per_ip,
+        window_seconds=services.settings.auth_refresh_window_seconds,
+    )
+
+
+# The ``dependencies`` of the refresh route (decorator dependencies run first).
+REFRESH_IP_LIMIT = Depends(enforce_refresh_ip_limit)
 
 
 async def authenticated_principal(request: Request) -> str:

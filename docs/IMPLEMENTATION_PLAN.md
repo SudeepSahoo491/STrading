@@ -560,7 +560,7 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 **Open dependencies (none resolved; details in `docs/design/P11_UI_DECISIONS.md` §3 D). Contract additions need the owner's approval before they are built.**
 - *A. Before any Flutter implementation:* the owner's explicit P11 implementation go-ahead (the design is frozen and the documentation is consistent).
 - *B. Before particular P11 features:*
-  - B6, the per-IP rate limit on `/v1/auth/refresh` (approved, D-046; not built yet): before auth integration.
+  - ✅ B6, the per-IP rate limit on `/v1/auth/refresh` (approved, D-046): built on `feature/p11-auth` (owner go-ahead 2026-10-06; D-091) before auth integration.
   - D-1, consent-document text delivery: before the terms gate end to end.
   - D-5, the payment-route conflict between UI_SPEC §6 and D-062: before checkout.
   - D-3, the seller-evidence deadline: before the seller countdown.
@@ -571,7 +571,7 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
   - Q-065, fresh-install referral attribution without the Play Install Referrer: before fresh-install referral (the already-installed-app referral flow does not depend on it).
 - *C. Before security hardening:* Q-066, which consumer endpoints require a Play Integrity verdict; Q-064 before any production or non-dev integrity work (local and dev use only the existing integrity stub).
 - *D. Before release:* the release signing and APK distribution decision (Q-064, D-089) and the owner's authorization to build an APK.
-**Carried-in follow-ups:** B6 (listed under B above).
+**Carried-in follow-ups:** B6 (listed under B above; built, D-091).
 **P11 foundation status (2026-10-05):** implemented on `feature/p11-foundation` (not merged; D-090): the Flutter project (`mobile/`, `com.strading.app`, API 24, no release signing), the Cyprus Clay tokens, clay rules and reusable components, the value-amount components, the shell and routing (5 tabs, Message Box), the API client (envelope, typed failures, idempotent actions, read retries, offline detection, redacted logging), Keystore-backed token storage and session cleanup, the integrity abstraction (local/test/dev stub only), the pinning policy (no pins shipped) and FLAG_SECURE support. `flutter analyze` clean; unit and widget tests pass. Feature work waits for the next explicit gate.
 **Scope:** everything in [UI_SPEC.md](UI_SPEC.md):
 - auth, the 5 tabs, product detail, the checkout/evidence flow and states, the sell wizard, team, my, Owned Things

@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     # Generous: many mobile users share carrier-grade NAT addresses.
     auth_limit_per_ip_per_hour: int = Field(default=300, ge=1, le=100_000)
     step_up_limit_per_user_per_hour: int = Field(default=10, ge=1, le=100)
+    # B6: the per-IP bucket on the public `/v1/auth/refresh`. Deliberately generous (300 per
+    # minute, about 3,000 devices refreshing every 10 minutes behind one carrier-grade NAT
+    # address) and with a short window, so a shared address is never locked out for long.
+    auth_refresh_limit_per_ip: int = Field(default=300, ge=1, le=100_000)
+    auth_refresh_window_seconds: int = Field(default=60, ge=1, le=3600)
     # Authenticated consumer reads (owner, Q-061): one bucket per user, never keyed by the
     # requested resource ID, so changing the ID in a URL never resets the count.
     api_read_limit_per_user: int = Field(default=120, ge=1, le=100_000)

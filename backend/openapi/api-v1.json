@@ -8102,7 +8102,7 @@
     },
     "/v1/auth/refresh": {
       "post": {
-        "description": "Rotate the refresh token (30 days from each rotation). Reusing an old one ends the\nwhole session; a failed integrity verdict revokes it (B5).",
+        "description": "Rotate the refresh token (30 days from each rotation). Reusing an old one ends the\nwhole session; a failed integrity verdict revokes it (B5). Rate limited per IP address\n(B6): over the limit the answer is `429 RATE_LIMITED` with `retry_after_seconds`, before\nany token is read, so the presented refresh token stays valid.",
         "operationId": "refresh_v1_auth_refresh_post",
         "parameters": [
           {

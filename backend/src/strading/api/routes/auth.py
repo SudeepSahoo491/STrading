@@ -37,6 +37,7 @@ from strading.api.routes.schemas import (
 )
 from strading.auth.dependencies import (
     READ_LIMIT,
+    REFRESH_IP_LIMIT,
     CurrentAuth,
     IntegrityCheck,
     SessionIntegrity,
@@ -195,7 +196,12 @@ async def referral_preview(
     )
 
 
-@router.post("/refresh", response_model=SuccessEnvelope[TokensOut], responses=_PUBLIC_ERRORS)
+@router.post(
+    "/refresh",
+    response_model=SuccessEnvelope[TokensOut],
+    responses=_PUBLIC_ERRORS,
+    dependencies=[REFRESH_IP_LIMIT],
+)
 async def refresh(
     body: RefreshIn,
     request: Request,
@@ -204,7 +210,9 @@ async def refresh(
     _: SessionIntegrity,
 ) -> SuccessEnvelope[TokensOut]:
     """Rotate the refresh token (30 days from each rotation). Reusing an old one ends the
-    whole session; a failed integrity verdict revokes it (B5)."""
+    whole session; a failed integrity verdict revokes it (B5). Rate limited per IP address
+    (B6): over the limit the answer is `429 RATE_LIMITED` with `retry_after_seconds`, before
+    any token is read, so the presented refresh token stays valid."""
     tokens = await service.refresh(body.refresh_token, ip=client_ip(request))
     _no_store(response)
     return success(_tokens_out(tokens))

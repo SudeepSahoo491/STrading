@@ -92,3 +92,15 @@ def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
         assert get_settings().env == "test"
     finally:
         get_settings.cache_clear()
+
+
+def test_refresh_ip_limit_is_generous_short_windowed_and_bounded() -> None:
+    """B6 (D-091): carrier-grade NAT puts many phones behind one address, so the default is
+    generous with a short window; the range stays bounded."""
+    settings = Settings(env="test")
+    assert settings.auth_refresh_limit_per_ip == 300
+    assert settings.auth_refresh_window_seconds == 60
+    with pytest.raises(ValidationError):
+        Settings(env="test", auth_refresh_limit_per_ip=0)
+    with pytest.raises(ValidationError):
+        Settings(env="test", auth_refresh_window_seconds=3601)
