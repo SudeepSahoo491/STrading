@@ -1,4 +1,4 @@
-import 'dart:ui' show SemanticsFlag;
+import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -143,6 +143,26 @@ void main() {
       expect(find.text('Price'), findsOneWidget, reason: 'labels stay visible above the field');
     });
 
+    testWidgets('a fixed prefix is visible on an empty field; an error draws the error outline', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(themed(const StTextField(label: 'Mobile number', prefixText: '+91')));
+      expect(find.text('+91'), findsOneWidget);
+      expect(tester.getSize(find.text('+91')).width, greaterThan(0));
+      InputDecoration decoration() => tester.widget<TextField>(find.byType(TextField)).decoration!;
+      expect((decoration().enabledBorder! as OutlineInputBorder).borderSide.color, Palette.borderStrong);
+      await tester.pumpWidget(
+        themed(const StTextField(label: 'Mobile number', prefixText: '+91', errorText: 'Enter a valid number')),
+      );
+      expect((decoration().enabledBorder! as OutlineInputBorder).borderSide.color, Palette.truePink);
+      expect((decoration().focusedBorder! as OutlineInputBorder).borderSide.color, Palette.truePink);
+      expect(
+        find.bySemanticsLabel(RegExp('^Mobile number')),
+        findsOneWidget,
+        reason: 'the field carries its label once',
+      );
+      handle.dispose();
+    });
+
     testWidgets('the OTP field completes after six digits', (tester) async {
       String? code;
       await tester.pumpWidget(themed(StOtpField(onCompleted: (value) => code = value)));
@@ -210,6 +230,70 @@ void main() {
         themed(const StTimelineItem(title: "Seller's evidence", state: TimelineNodeState.current)),
       );
       expect(find.bySemanticsLabel("Seller's evidence, current step"), findsOneWidget);
+    });
+  });
+
+  group('found on the Android device (physical-device verification)', () {
+    bool tappable(WidgetTester tester, Finder finder) =>
+        tester.getSemantics(finder).getSemanticsData().hasAction(SemanticsAction.tap);
+
+    testWidgets('every button-like control exposes a tap action for TalkBack', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        themed(
+          Column(
+            children: [
+              StButton(label: 'Send OTP', onPressed: () {}),
+              StFloatingIconButton(icon: Symbols.arrow_back_rounded, semanticLabel: 'Back', onPressed: () {}),
+              StFilterChip(label: 'Band', selected: false, onSelected: (_) {}),
+              StSegmentedTabs(labels: const ['Income', 'Expense'], selectedIndex: 0, onChanged: (_) {}),
+              StExtendedFab(icon: Symbols.support_agent_rounded, label: 'Customer Care', onPressed: () {}),
+              const StButton(label: 'Disabled', onPressed: null),
+            ],
+          ),
+        ),
+      );
+      expect(tappable(tester, find.byType(StButton).first), isTrue);
+      expect(tappable(tester, find.byType(StFloatingIconButton)), isTrue);
+      expect(tappable(tester, find.byType(StFilterChip)), isTrue);
+      expect(tappable(tester, find.bySemanticsLabel('Expense')), isTrue);
+      expect(tappable(tester, find.byType(StExtendedFab)), isTrue);
+      expect(tappable(tester, find.byType(StButton).last), isFalse, reason: 'a disabled button offers no action');
+      handle.dispose();
+    });
+
+    testWidgets('the semantic tap runs the action', (tester) async {
+      final handle = tester.ensureSemantics();
+      var taps = 0;
+      await tester.pumpWidget(themed(StButton(label: 'Verify', onPressed: () => taps++)));
+      tester.semantics.tap(find.semantics.byLabel('Verify'));
+      expect(taps, 1);
+      handle.dispose();
+    });
+
+    testWidgets('a button keeps its own height inside a parent with bounded height', (tester) async {
+      await tester.pumpWidget(
+        themed(
+          SizedBox(
+            height: 600,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: StButton.secondary(label: 'Sign out', onPressed: () {}),
+            ),
+          ),
+        ),
+      );
+      // 48 dp plus the secondary outline; never stretched to the parent's height.
+      expect(tester.getSize(find.byType(StButton)).height, lessThanOrEqualTo(Sizes.button + 2));
+    });
+
+    testWidgets('the OTP field is one TalkBack text field with its label', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(themed(StOtpField(onCompleted: (_) {})));
+      final field = find.bySemanticsLabel(RegExp('Verification code'));
+      expect(field, findsOneWidget);
+      expect(tester.getSemantics(field).getSemanticsData().hasFlag(SemanticsFlag.isTextField), isTrue);
+      handle.dispose();
     });
   });
 

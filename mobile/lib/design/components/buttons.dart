@@ -167,15 +167,19 @@ class _StButtonState extends State<StButton> {
         constraints: BoxConstraints(minHeight: height, minWidth: Sizes.touch),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: variant == StButtonVariant.text ? Space.s3 : Space.s5),
-          child: Center(widthFactor: widget.expand ? null : 1, child: body),
+          // heightFactor 1: the button keeps its own height inside any parent.
+          child: Center(widthFactor: widget.expand ? null : 1, heightFactor: 1, child: body),
         ),
       ),
     );
 
+    // excludeSemantics hides the inner InkWell, so the tap action is declared here:
+    // TalkBack's double-tap needs it.
     return Semantics(
       button: true,
       enabled: _enabled,
       label: widget.semanticLabel ?? widget.label,
+      onTap: _enabled ? widget.onPressed : null,
       excludeSemantics: true,
       child: SizedBox(
         width: widget.expand ? double.infinity : null,
@@ -246,6 +250,7 @@ class StFloatingIconButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      onTap: onPressed,
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: Sizes.touch,
@@ -315,6 +320,7 @@ class StExtendedFab extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      onTap: onPressed,
       excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,

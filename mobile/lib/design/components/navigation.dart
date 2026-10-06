@@ -129,6 +129,7 @@ class _NavItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${destination.label}, tab ${index + 1} of $count',
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,

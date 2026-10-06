@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cyprus Clay brand colours for the launch window (D-088; light only, C-3). -->
+<resources>
+    <color name="strading_cyprus">#004741</color>
+    <color name="strading_sand">#F0EDE4</color>
+</resources>

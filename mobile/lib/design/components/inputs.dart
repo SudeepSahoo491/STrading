@@ -64,39 +64,54 @@ class StTextField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: AppType.labelM.copyWith(color: colors.textSecondary)),
+        // The visible label names the field; TalkBack reads it once, on the field.
+        ExcludeSemantics(
+          child: Text(label, style: AppType.labelM.copyWith(color: colors.textSecondary)),
+        ),
         const SizedBox(height: 6),
-        TextField(
-          controller: controller,
-          focusNode: focusNode,
-          enabled: enabled,
-          keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
-          autofillHints: autofillHints,
-          onChanged: onChanged,
-          autofocus: autofocus,
-          onSubmitted: onSubmitted,
-          textInputAction: textInputAction,
-          style: (monospace ? AppType.monoId.copyWith(fontSize: 16) : AppType.bodyL).copyWith(
-            color: enabled ? colors.textPrimary : colors.textDisabled,
-          ),
-          decoration: InputDecoration(
-            // The visible label above is the field's accessible name.
-            labelText: null,
-            semanticCounterText: '',
-            filled: true,
-            fillColor: colors.surfaceInset,
-            isDense: false,
-            constraints: const BoxConstraints(minHeight: Sizes.field),
-            contentPadding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s4),
-            prefixText: prefixText == null ? null : '$prefixText ',
-            prefixStyle: AppType.bodyL.copyWith(color: colors.textSecondary, fontWeight: FontWeight.w500),
-            enabledBorder: border(colors.borderStrong, 1),
-            disabledBorder: border(colors.surfaceInset, 1),
-            focusedBorder: border(colors.focusRing, 2),
-            errorBorder: border(colors.errorOutline, 2),
-            focusedErrorBorder: border(colors.errorOutline, 2),
-            errorText: null,
+        Semantics(
+          label: label,
+          child: TextField(
+            controller: controller,
+            focusNode: focusNode,
+            enabled: enabled,
+            keyboardType: keyboardType,
+            inputFormatters: inputFormatters,
+            autofillHints: autofillHints,
+            onChanged: onChanged,
+            autofocus: autofocus,
+            onSubmitted: onSubmitted,
+            textInputAction: textInputAction,
+            style: (monospace ? AppType.monoId.copyWith(fontSize: 16) : AppType.bodyL).copyWith(
+              color: enabled ? colors.textPrimary : colors.textDisabled,
+            ),
+            decoration: InputDecoration(
+              // The visible label above is the field's accessible name.
+              labelText: null,
+              semanticCounterText: '',
+              filled: true,
+              fillColor: colors.surfaceInset,
+              isDense: false,
+              constraints: const BoxConstraints(minHeight: Sizes.field),
+              contentPadding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s4),
+              // A fixed prefix ("+91", "₹") stays visible whether or not the field is
+              // focused or empty (design system §10.4).
+              prefixIcon: prefixText == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(left: Space.s4, right: Space.s1),
+                      child: Text(
+                        prefixText!,
+                        style: AppType.bodyL.copyWith(color: colors.textSecondary, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+              prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+              // Error: a 2 dp True Pink outline whether or not the field has focus.
+              enabledBorder: hasError ? border(colors.errorOutline, 2) : border(colors.borderStrong, 1),
+              disabledBorder: border(colors.surfaceInset, 1),
+              focusedBorder: hasError ? border(colors.errorOutline, 2) : border(colors.focusRing, 2),
+              errorText: null,
+            ),
           ),
         ),
         if (hasError || helper != null) const SizedBox(height: 6),
@@ -197,6 +212,8 @@ class _StOtpFieldState extends State<StOtpField> {
             Positioned.fill(
               child: Opacity(
                 opacity: 0,
+                // The invisible field is the one TalkBack control for the code.
+                alwaysIncludeSemantics: true,
                 child: TextField(
                   controller: _controller,
                   focusNode: _focus,

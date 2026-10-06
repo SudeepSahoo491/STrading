@@ -51,6 +51,8 @@ class _SplashPageState extends State<SplashPage> {
       body: Semantics(
         label: 'STrading, checking your session',
         container: true,
+        // One announcement; the wordmark's own label is not read a second time.
+        excludeSemantics: true,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,

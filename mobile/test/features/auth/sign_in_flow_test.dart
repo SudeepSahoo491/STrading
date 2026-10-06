@@ -164,6 +164,7 @@ void main() {
       await controller().resendCode();
       expect(h.backend.to('/v1/auth/start'), hasLength(2));
       expect(h.verifier.sentTo, hasLength(2));
+      expect(state().codesSent, 2, reason: 'each new code starts an empty code field');
     });
 
     test('change number returns to the phone step and forgets the code session', () async {

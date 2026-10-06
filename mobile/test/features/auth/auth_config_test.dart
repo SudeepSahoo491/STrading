@@ -77,6 +77,16 @@ void main() {
       expect(emulator, contains('--project", "demo-strading"'));
     });
 
+    test('the emulator address is used exactly as configured (no plugin host rewriting)', () {
+      // A USB phone reaches the emulator at 127.0.0.1 through adb reverse; the plugin's
+      // default mapping to 10.0.2.2 only works on the Android emulator.
+      final source = File('lib/features/auth/data/firebase_phone_verifier.dart').readAsStringSync();
+      expect(source, contains('automaticHostMapping: false'));
+      final device = File('config/local-device.json').readAsStringSync();
+      expect(device, contains('"STRADING_FIREBASE_AUTH_EMULATOR": "127.0.0.1:9099"'));
+      expect(device, contains('"STRADING_ENV": "local"'));
+    });
+
     test('Firebase errors map to calm failure kinds', () {
       PhoneVerificationFailureKind kind(String code) =>
           mapFirebaseError(FirebaseException(plugin: 'auth', code: code)).kind;

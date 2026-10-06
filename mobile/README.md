@@ -22,6 +22,14 @@ request. Sign-in codes come from the Firebase Auth emulator (no SMS; the emulato
 them and lists them at `http://127.0.0.1:9099/emulator/v1/projects/demo-strading/verificationCodes`).
 Staging and production have no phone provider until the real Firebase project (P12).
 
+**A USB phone (debug only, D-093):** forward the two local ports over the cable, then build
+or run with the device configuration. Nothing is exposed on the network.
+```
+adb reverse tcp:8000 tcp:8000 && adb reverse tcp:9099 tcp:9099
+flutter run --dart-define-from-file=config/local-device.json
+```
+Never build a release APK or AAB, or sign with anything but the SDK debug key (D-089, Q-064).
+
 Do not build or sign an APK: distribution is APK-only with no Google Play (D-089), and
 release signing is an open decision (Q-064). Release builds carry no signing config.
 

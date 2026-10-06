@@ -28,6 +28,7 @@ class StFilterChip extends StatelessWidget {
       selected: selected,
       enabled: onSelected != null,
       label: label,
+      onTap: onSelected == null ? null : () => onSelected!(!selected),
       excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,
@@ -100,6 +101,7 @@ class StSegmentedTabs extends StatelessWidget {
                 button: true,
                 selected: i == selectedIndex,
                 label: labels[i],
+                onTap: () => onChanged(i),
                 excludeSemantics: true,
                 child: Material(
                   type: MaterialType.transparency,

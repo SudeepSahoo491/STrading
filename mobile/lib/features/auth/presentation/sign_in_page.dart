@@ -145,6 +145,7 @@ class _CodeStep extends ConsumerStatefulWidget {
 
 class _CodeStepState extends ConsumerState<_CodeStep> {
   String _code = '';
+  int _codesSent = 0;
 
   void _verify() => ref.read(signInControllerProvider.notifier).submitCode(_code);
 
@@ -156,6 +157,11 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
     final now = ref.watch(clockProvider);
     final limitedUntil = state.rateLimitedUntil;
     final resendAt = state.resendAvailableAt;
+    // A new code was sent: the field starts empty (the old digits are useless).
+    if (state.codesSent != _codesSent) {
+      _codesSent = state.codesSent;
+      _code = '';
+    }
     return SecondTicker(
       active: limitedUntil != null || resendAt != null,
       builder: (context) {
@@ -194,6 +200,7 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
             ),
             const SizedBox(height: Space.s5),
             StOtpField(
+              key: ValueKey('code-${state.codesSent}'),
               autofocus: true,
               enabled: !state.busy,
               errorText: codeError,

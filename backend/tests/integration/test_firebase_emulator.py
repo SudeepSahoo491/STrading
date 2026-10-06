@@ -57,7 +57,10 @@ def emulator_url(docker_engine: None) -> Iterator[str]:
         IMAGE_TAG, detach=True, ports={"9099/tcp": ("127.0.0.1", None)}
     )
     try:
-        deadline = time.monotonic() + 120
+        # A cold start of firebase-tools (node) measured 126 s on an 8 GB development
+        # machine and 32 s warm; 300 s keeps the test meaningful there without hiding a
+        # container that never starts.
+        deadline = time.monotonic() + 300
         while b"All emulators ready" not in container.logs():
             if time.monotonic() > deadline:
                 pytest.fail("The Firebase Auth emulator did not start in time.")

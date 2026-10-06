@@ -48,6 +48,7 @@ class SignInState {
     this.rateLimitedUntil,
     this.resendAvailableAt,
     this.notice,
+    this.codesSent = 0,
   });
 
   final SignInStep step;
@@ -64,6 +65,9 @@ class SignInState {
   /// A one-off message on the phone step (for example "Your code expired. Start again").
   final String? notice;
 
+  /// Counts the codes sent; the code field starts empty for each new code.
+  final int codesSent;
+
   String get maskedPhone => PhoneNumber.masked(nationalDigits);
 
   SignInState copyWith({
@@ -74,6 +78,7 @@ class SignInState {
     DateTime? Function()? rateLimitedUntil,
     DateTime? Function()? resendAvailableAt,
     String? Function()? notice,
+    int? codesSent,
   }) => SignInState(
     step: step ?? this.step,
     busy: busy ?? this.busy,
@@ -82,6 +87,7 @@ class SignInState {
     rateLimitedUntil: rateLimitedUntil != null ? rateLimitedUntil() : this.rateLimitedUntil,
     resendAvailableAt: resendAvailableAt != null ? resendAvailableAt() : this.resendAvailableAt,
     notice: notice != null ? notice() : this.notice,
+    codesSent: codesSent ?? this.codesSent,
   );
 }
 
@@ -114,7 +120,12 @@ class SignInController extends Notifier<SignInState> {
     state = state.copyWith(busy: true, nationalDigits: digits, error: () => null, notice: () => null);
     final sent = await _sendCode(digits);
     if (sent) {
-      state = state.copyWith(step: SignInStep.code, busy: false, resendAvailableAt: () => _now().add(resendDelay));
+      state = state.copyWith(
+        step: SignInStep.code,
+        busy: false,
+        resendAvailableAt: () => _now().add(resendDelay),
+        codesSent: state.codesSent + 1,
+      );
     } else {
       state = state.copyWith(busy: false);
     }
@@ -126,7 +137,11 @@ class SignInController extends Notifier<SignInState> {
     if (state.busy || isRateLimited() || (available != null && _now().isBefore(available))) return;
     state = state.copyWith(busy: true, error: () => null);
     final sent = await _sendCode(state.nationalDigits, resend: true);
-    state = state.copyWith(busy: false, resendAvailableAt: sent ? () => _now().add(resendDelay) : null);
+    state = state.copyWith(
+      busy: false,
+      resendAvailableAt: sent ? () => _now().add(resendDelay) : null,
+      codesSent: sent ? state.codesSent + 1 : null,
+    );
   }
 
   /// "Change number": back to the phone step; nothing is kept.

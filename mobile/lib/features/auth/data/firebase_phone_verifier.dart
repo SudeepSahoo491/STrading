@@ -36,7 +36,10 @@ abstract final class FirebaseEmulatorSetup {
     }
     final app = await Firebase.initializeApp(name: 'strading-auth-emulator', options: _demoOptions);
     final auth = FirebaseAuth.instanceFor(app: app);
-    await auth.useAuthEmulator(address.host, address.port);
+    // The configured host is used as is: `10.0.2.2` for the Android emulator,
+    // `127.0.0.1` for a USB phone through `adb reverse`. The plugin's automatic
+    // mapping would rewrite 127.0.0.1 to 10.0.2.2, which a physical phone cannot reach.
+    await auth.useAuthEmulator(address.host, address.port, automaticHostMapping: false);
     // The emulator sends no SMS and needs no app attestation; this setting exists
     // only on this development path.
     await auth.setSettings(appVerificationDisabledForTesting: true);

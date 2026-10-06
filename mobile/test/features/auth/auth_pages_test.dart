@@ -10,6 +10,8 @@ import 'package:strading/features/auth/application/auth_route_guard.dart';
 import 'package:strading/features/auth/application/session_controller.dart';
 import 'package:strading/features/auth/application/sign_in_controller.dart';
 import 'package:strading/features/auth/data/auth_models.dart';
+import 'package:strading/features/auth/data/phone_verifier.dart';
+import 'package:strading/features/auth/presentation/session_pages.dart';
 
 import 'auth_fakes.dart';
 
@@ -73,12 +75,26 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('the splash is announced once (found on the device)', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: h.container,
+          child: MaterialApp(theme: StradingTheme.light(), home: const SplashPage()),
+        ),
+      );
+      expect(find.bySemanticsLabel('STrading, checking your session'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'session\s+STrading')), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      handle.dispose();
+    });
+
     testWidgets('signed out: phone entry with the wordmark, +91 and Send OTP', (tester) async {
       await pumpApp(tester);
       await tester.pumpAndSettle();
       expect(find.byType(StWordmark), findsOneWidget);
       expect(find.text('Sign in with your phone'), findsOneWidget);
-      expect(find.text('+91 '), findsOneWidget);
+      expect(find.text('+91'), findsOneWidget, reason: 'the prefix is visible while the field is empty');
       expect(find.text('Send OTP'), findsOneWidget);
     });
 
@@ -114,6 +130,27 @@ void main() {
       expect(find.textContaining('9876543210'), findsNothing);
       expect(find.textContaining('Resend code in'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a resent code starts with an empty code field (found on the device)', (tester) async {
+      h.backend.existingAccount();
+      await pumpApp(tester);
+      await tester.enterText(find.byType(TextField), '9876543210');
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      h.verifier.confirmFailure = PhoneVerificationFailureKind.invalidCode;
+      await tester.enterText(find.byType(TextField), '111111');
+      await tester.pumpAndSettle();
+      expect(find.text(SignInText.wrongCode), findsOneWidget);
+      h.advance(SignInController.resendDelay);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Resend code'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+      expect(find.text('1'), findsNothing, reason: 'the old digits are gone');
+      expect(find.text(SignInText.wrongCode), findsNothing);
+      final verify = tester.widget<StButton>(find.widgetWithText(StButton, 'Verify'));
+      expect(verify.onPressed, isNull, reason: 'nothing to verify until the new code is typed');
     });
 
     testWidgets('a full sign-in reaches the tabs', (tester) async {

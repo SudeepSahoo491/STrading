@@ -211,6 +211,7 @@ class _StCopyFieldState extends State<StCopyField> {
           Semantics(
             button: true,
             label: _copied ? '${widget.label} copied' : 'Copy ${widget.label.toLowerCase()}',
+            onTap: _copy,
             excludeSemantics: true,
             child: SizedBox.square(
               dimension: Sizes.touch,
@@ -269,6 +270,7 @@ class StEvidenceCard extends StatelessWidget {
       return Semantics(
         button: true,
         label: '$title. $hint',
+        onTap: onPick,
         excludeSemantics: true,
         child: Material(
           type: MaterialType.transparency,

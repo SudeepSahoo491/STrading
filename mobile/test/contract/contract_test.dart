@@ -101,9 +101,9 @@ void main() {
         expect(text, isNot(contains('useAuthEmulator')), reason: file.path);
       }
     }
-    // Only the local configuration names the emulator.
+    // Only the local configurations (emulator and USB device) name the emulator.
     for (final file in sources('config', {'.json'})) {
-      final names = file.path.endsWith('local.json');
+      final names = file.uri.pathSegments.last.startsWith('local');
       expect(file.readAsStringSync().contains('STRADING_FIREBASE_AUTH_EMULATOR'), names, reason: file.path);
     }
   });
