@@ -4,6 +4,7 @@ library;
 export 'clay/clay_surface.dart';
 export 'components/brand.dart';
 export 'components/buttons.dart';
+export 'components/data_display.dart';
 export 'components/feedback.dart';
 export 'components/glyphs.dart';
 export 'components/inputs.dart';

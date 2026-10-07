@@ -24,6 +24,7 @@ class StFilterChip extends StatelessWidget {
     final colors = AppColors.of(context);
     final foreground = selected ? colors.onPrimary : colors.textSecondary;
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       enabled: onSelected != null,
@@ -89,15 +90,17 @@ class StSegmentedTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    // The 4 dp track padding sits inside each segment's hit area, so every segment is a
+    // full 48 dp target while the selected pill keeps its 40 dp look.
     return ClaySurface(
       level: ClayLevel.inset,
       borderRadius: Radii.pill,
-      padding: const EdgeInsets.all(Space.s1),
       child: Row(
         children: [
           for (var i = 0; i < labels.length; i++)
             Expanded(
               child: Semantics(
+                container: true,
                 button: true,
                 selected: i == selectedIndex,
                 label: labels[i],
@@ -110,16 +113,19 @@ class StSegmentedTabs extends StatelessWidget {
                     borderRadius: Radii.pill,
                     splashFactory: NoSplash.splashFactory,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: Sizes.touch - 8),
-                      child: i == selectedIndex
-                          ? ClaySurface(
-                              level: ClayLevel.elevated,
-                              selectedControl: true,
-                              color: colors.surface,
-                              borderRadius: Radii.pill,
-                              child: _SegmentLabel(text: labels[i], selected: true),
-                            )
-                          : _SegmentLabel(text: labels[i], selected: false),
+                      constraints: const BoxConstraints(minHeight: Sizes.touch),
+                      child: Padding(
+                        padding: const EdgeInsets.all(Space.s1),
+                        child: i == selectedIndex
+                            ? ClaySurface(
+                                level: ClayLevel.elevated,
+                                selectedControl: true,
+                                color: colors.surface,
+                                borderRadius: Radii.pill,
+                                child: _SegmentLabel(text: labels[i], selected: true),
+                              )
+                            : _SegmentLabel(text: labels[i], selected: false),
+                      ),
                     ),
                   ),
                 ),

@@ -14,9 +14,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
+import '../clay/clay_surface.dart';
 import '../components/glyphs.dart';
 import '../tokens/colors.dart';
+import '../tokens/depth.dart';
 import '../tokens/spacing.dart';
 import '../tokens/typography.dart';
 
@@ -76,6 +79,7 @@ class CreditAmount extends StatelessWidget {
     required this.label,
     this.size = AmountSize.m,
     this.pending = false,
+    this.pendingText = 'Pending',
     super.key,
   }) : assert(size != AmountSize.xl, 'Platform credit is never shown at the largest size.'),
        assert(label != '', 'Every credit amount carries a label (C-21).');
@@ -87,13 +91,17 @@ class CreditAmount extends StatelessWidget {
   final String label;
   final AmountSize size;
 
-  /// On an unfinished order the reward is pending (§62): shown with the word.
+  /// On an unfinished order the reward is pending (§62): shown with a `schedule` icon
+  /// and the word (design system §4 rule 8).
   final bool pending;
+
+  /// "Pending", or "Pending until verified" before an order exists (screen spec §4.5).
+  final String pendingText;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final spoken = '$label, $display, platform credit${pending ? ', pending' : ''}';
+    final spoken = '$label, $display, platform credit${pending ? ', ${pendingText.toLowerCase()}' : ''}';
     return Semantics(
       label: spoken,
       excludeSemantics: true,
@@ -114,16 +122,22 @@ class CreditAmount extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(label, style: AppType.labelM.copyWith(color: colors.textSecondary)),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: Space.s2,
                   children: [
-                    Flexible(
-                      child: Text(display, style: _amountStyle(size).copyWith(color: colors.credit), softWrap: false),
-                    ),
-                    if (pending) ...[
-                      const SizedBox(width: Space.s2),
-                      Text('Pending', style: AppType.labelM.copyWith(color: colors.warningText)),
-                    ],
+                    Text(display, style: _amountStyle(size).copyWith(color: colors.credit), softWrap: false),
+                    if (pending)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Symbols.schedule_rounded, size: Sizes.iconXs, color: colors.warningText),
+                          const SizedBox(width: Space.s1),
+                          Flexible(
+                            child: Text(pendingText, style: AppType.labelM.copyWith(color: colors.warningText)),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ],
@@ -233,6 +247,99 @@ class SignedAmount extends StatelessWidget {
       label: spoken,
       excludeSemantics: true,
       child: Text(display, style: AppType.amountM.copyWith(color: colors.money), softWrap: false),
+    );
+  }
+}
+
+/// HOME's "Total Purchase Rewards" card (screen spec §3 item 2): an L1 Sand Light card,
+/// never elevated, no tint and no gradient; the credit glyph tile, the label, the
+/// server's amount in `amount-l` and "Platform credit, not cash" (UI_SPEC §4). It is
+/// not a balance card: no chip or card-number motif, no counting-up amount.
+class StRewardCard extends StatelessWidget {
+  const StRewardCard({required this.display, this.label = 'Total Purchase Rewards', super.key});
+
+  /// The server's display string.
+  final String display;
+  final String label;
+
+  static const String note = 'Platform credit, not cash';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      container: true,
+      label: '$label, $display, platform credit, not cash',
+      excludeSemantics: true,
+      child: ClaySurface(
+        level: ClayLevel.subtle,
+        borderRadius: Radii.card,
+        padding: const EdgeInsets.all(Space.s5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: Sizes.iconTile,
+              height: Sizes.iconTile,
+              decoration: BoxDecoration(color: colors.creditContainer, borderRadius: BorderRadius.circular(Radii.md)),
+              alignment: Alignment.center,
+              child: CreditGlyph(color: colors.credit, size: Sizes.iconSm),
+            ),
+            const SizedBox(width: Space.s3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: AppType.labelM.copyWith(color: colors.textSecondary)),
+                  const SizedBox(height: Space.s1),
+                  Text(display, style: AppType.amountL.copyWith(color: colors.credit)),
+                  const SizedBox(height: Space.s1),
+                  Text(note, style: AppType.caption.copyWith(color: colors.textTertiary)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A flat credit chip: the credit glyph and the server's reward label, for example
+/// "₹136.99 (6.2% + ₹5)" (screen spec §4.1). Never a bare violet number (rule 0).
+class StCreditChip extends StatelessWidget {
+  const StCreditChip({required this.text, this.label = 'Purchase Reward', super.key});
+
+  /// The server's label.
+  final String text;
+
+  /// What the credit is, read by TalkBack before the amount.
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      label: '$label, $text, platform credit',
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: Sizes.pill + 4),
+        padding: const EdgeInsets.symmetric(horizontal: Space.s2, vertical: 3),
+        decoration: BoxDecoration(color: colors.creditContainer, borderRadius: Radii.pill),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CreditGlyph(color: colors.credit, size: Sizes.iconXs),
+            const SizedBox(width: Space.s1),
+            Flexible(
+              child: Text(
+                text,
+                style: AppType.labelM.copyWith(color: colors.credit, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

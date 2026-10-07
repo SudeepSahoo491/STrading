@@ -29,6 +29,8 @@ class StTextField extends StatelessWidget {
     this.autofocus = false,
     this.onSubmitted,
     this.textInputAction,
+    this.minLines,
+    this.maxLines = 1,
     super.key,
   });
 
@@ -51,6 +53,10 @@ class StTextField extends StatelessWidget {
   final bool autofocus;
   final ValueChanged<String>? onSubmitted;
   final TextInputAction? textInputAction;
+
+  /// Multi-line fields (a report reason) pass more than one line.
+  final int? minLines;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +88,8 @@ class StTextField extends StatelessWidget {
             autofocus: autofocus,
             onSubmitted: onSubmitted,
             textInputAction: textInputAction,
+            minLines: minLines,
+            maxLines: maxLines,
             style: (monospace ? AppType.monoId.copyWith(fontSize: 16) : AppType.bodyL).copyWith(
               color: enabled ? colors.textPrimary : colors.textDisabled,
             ),

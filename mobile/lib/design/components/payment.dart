@@ -209,6 +209,7 @@ class _StCopyFieldState extends State<StCopyField> {
             ),
           ),
           Semantics(
+            container: true,
             button: true,
             label: _copied ? '${widget.label} copied' : 'Copy ${widget.label.toLowerCase()}',
             onTap: _copy,
@@ -268,6 +269,7 @@ class StEvidenceCard extends StatelessWidget {
     if (state == EvidenceState.empty) {
       // Inset well, never dashed: dashed is reserved for selling capacity.
       return Semantics(
+        container: true,
         button: true,
         label: '$title. $hint',
         onTap: onPick,

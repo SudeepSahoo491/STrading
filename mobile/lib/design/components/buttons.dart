@@ -22,6 +22,7 @@ class StButton extends StatefulWidget {
     this.loading = false,
     this.expand = false,
     this.semanticLabel,
+    this.flat = false,
     super.key,
   });
 
@@ -32,6 +33,7 @@ class StButton extends StatefulWidget {
     this.loading = false,
     this.expand = false,
     this.semanticLabel,
+    this.flat = false,
     super.key,
   }) : variant = StButtonVariant.secondary;
 
@@ -42,6 +44,7 @@ class StButton extends StatefulWidget {
     this.loading = false,
     this.expand = false,
     this.semanticLabel,
+    this.flat = false,
     super.key,
   }) : variant = StButtonVariant.tonal;
 
@@ -52,6 +55,7 @@ class StButton extends StatefulWidget {
     this.loading = false,
     this.expand = false,
     this.semanticLabel,
+    this.flat = false,
     super.key,
   }) : variant = StButtonVariant.text;
 
@@ -62,6 +66,7 @@ class StButton extends StatefulWidget {
     this.loading = false,
     this.expand = false,
     this.semanticLabel,
+    this.flat = false,
     super.key,
   }) : variant = StButtonVariant.destructive;
 
@@ -75,6 +80,10 @@ class StButton extends StatefulWidget {
   final bool loading;
   final bool expand;
   final String? semanticLabel;
+
+  /// Drops the button's depth while keeping its fill: for actions inside a card,
+  /// whose contents stay flat (design system §6.4; screen spec §0, BUY).
+  final bool flat;
 
   @override
   State<StButton> createState() => _StButtonState();
@@ -94,7 +103,7 @@ class _StButtonState extends State<StButton> {
 
     late final Color fill;
     late final Color foreground;
-    late final ClayLevel level;
+    late ClayLevel level;
     var onPrimary = false;
     BoxBorder? border;
 
@@ -129,6 +138,8 @@ class _StButtonState extends State<StButton> {
           onPrimary = true;
       }
     }
+
+    if (widget.flat) level = ClayLevel.flat;
 
     final height = widget.expand ? Sizes.buttonLarge : Sizes.button;
     final label = Text(widget.label, style: AppType.labelL.copyWith(color: foreground), maxLines: 1);
@@ -176,6 +187,7 @@ class _StButtonState extends State<StButton> {
     // excludeSemantics hides the inner InkWell, so the tap action is declared here:
     // TalkBack's double-tap needs it.
     return Semantics(
+      container: true,
       button: true,
       enabled: _enabled,
       label: widget.semanticLabel ?? widget.label,
@@ -183,7 +195,11 @@ class _StButtonState extends State<StButton> {
       excludeSemantics: true,
       child: SizedBox(
         width: widget.expand ? double.infinity : null,
+        // Centred: in a stretched column (sticky bars, sheets) the visible button sits
+        // in the middle of its row instead of the top-left corner, so a tap on the
+        // button lands on it.
         child: Stack(
+          alignment: Alignment.center,
           clipBehavior: Clip.none,
           children: [
             Material(
@@ -248,6 +264,7 @@ class StFloatingIconButton extends StatelessWidget {
     final count = badgeCount ?? 0;
     final label = count > 0 ? '$semanticLabel, $count unread' : semanticLabel;
     return Semantics(
+      container: true,
       button: true,
       label: label,
       onTap: onPressed,
@@ -318,6 +335,7 @@ class StExtendedFab extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Semantics(
+      container: true,
       button: true,
       label: label,
       onTap: onPressed,

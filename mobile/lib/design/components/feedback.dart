@@ -11,8 +11,12 @@ import 'package:flutter/material.dart';
 import '../tokens/colors.dart';
 import '../tokens/spacing.dart';
 import '../tokens/typography.dart';
+import 'buttons.dart';
 
-enum SpotMotif { offline, restricted, error, protected }
+/// The spot motifs (design system §9): states, and the empty states "no products"
+/// (three tiles on a shelf, the third dashed), "no purchases" (a licence seal) and
+/// "no sales / listings" (a tag).
+enum SpotMotif { offline, restricted, error, protected, shelf, seal, tag }
 
 class StSpotIllustration extends StatelessWidget {
   const StSpotIllustration({required this.motif, super.key});
@@ -116,11 +120,133 @@ class _SoftTilePainter extends CustomPainter {
             ..lineTo(c.dx + 8 * s, c.dy - 6 * s),
           line,
         );
+      case SpotMotif.shelf:
+        canvas.drawLine(c.translate(-28 * s, 16 * s), c.translate(28 * s, 16 * s), line);
+        for (final dx in [-22.0, -4.0]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(c.dx + dx * s, c.dy - 6 * s, 14 * s, 18 * s), Radius.circular(3 * s)),
+            line,
+          );
+        }
+        // The third tile is outlined and dashed: the empty place on the shelf.
+        final empty = Path()
+          ..addRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(c.dx + 14 * s, c.dy - 6 * s, 14 * s, 18 * s), Radius.circular(3 * s)),
+          );
+        for (final metric in empty.computeMetrics()) {
+          for (var d = 0.0; d < metric.length; d += 5 * s) {
+            canvas.drawPath(metric.extractPath(d, d + 2.5 * s), line);
+          }
+        }
+      case SpotMotif.seal:
+        canvas.drawCircle(c.translate(0, -4 * s), 14 * s, line);
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx - 8 * s, c.dy + 7 * s)
+            ..lineTo(c.dx - 11 * s, c.dy + 22 * s)
+            ..lineTo(c.dx - 4 * s, c.dy + 18 * s)
+            ..lineTo(c.dx, c.dy + 23 * s)
+            ..moveTo(c.dx + 8 * s, c.dy + 7 * s)
+            ..lineTo(c.dx + 11 * s, c.dy + 22 * s)
+            ..lineTo(c.dx + 4 * s, c.dy + 18 * s),
+          line,
+        );
+      case SpotMotif.tag:
+        final tag = Path()
+          ..moveTo(c.dx - 20 * s, c.dy - 10 * s)
+          ..lineTo(c.dx + 4 * s, c.dy - 10 * s)
+          ..lineTo(c.dx + 20 * s, c.dy + 2 * s)
+          ..lineTo(c.dx + 4 * s, c.dy + 14 * s)
+          ..lineTo(c.dx - 20 * s, c.dy + 14 * s)
+          ..close();
+        canvas.drawPath(tag, line);
+        canvas.drawCircle(c.translate(-12 * s, 2 * s), 2.5 * s, line);
     }
   }
 
   @override
   bool shouldRepaint(_SoftTilePainter oldDelegate) => oldDelegate.motif != motif;
+}
+
+/// An in-body state (EMPTY, ERROR, OFFLINE; state spec §1, §2): the illustration, a
+/// heading, one line and at most one action. Used inside a screen's scroll view.
+class StStateBlock extends StatelessWidget {
+  const StStateBlock({required this.motif, required this.title, required this.message, this.action, super.key});
+
+  final SpotMotif motif;
+  final String title;
+  final String message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.s8),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StSpotIllustration(motif: motif),
+              const SizedBox(height: Space.s4),
+              Semantics(
+                container: true,
+                header: true,
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: AppType.titleL.copyWith(color: colors.textPrimary),
+                ),
+              ),
+              const SizedBox(height: Space.s2),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: AppType.bodyM.copyWith(color: colors.textSecondary),
+              ),
+              if (action != null) ...[const SizedBox(height: Space.s5), action!],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// ERROR (state spec §1): a calm heading, the safe server message if any, and Retry.
+/// The request ID is never shown.
+class StErrorState extends StatelessWidget {
+  const StErrorState({required this.onRetry, this.message, this.retrying = false, super.key});
+
+  final VoidCallback onRetry;
+  final String? message;
+  final bool retrying;
+
+  @override
+  Widget build(BuildContext context) => StStateBlock(
+    motif: SpotMotif.error,
+    title: 'Something went wrong',
+    message: message ?? "We couldn't load this. Try again.",
+    action: StButton.secondary(label: 'Retry', loading: retrying, onPressed: onRetry),
+  );
+}
+
+/// OFFLINE (state spec §2): the body of HOME and BUY while the device is offline.
+class StOfflineState extends StatelessWidget {
+  const StOfflineState({required this.onRetry, this.retrying = false, super.key});
+
+  final VoidCallback onRetry;
+  final bool retrying;
+
+  @override
+  Widget build(BuildContext context) => StStateBlock(
+    motif: SpotMotif.offline,
+    title: "You're offline",
+    message: 'Connect to the internet to see this.',
+    action: StButton(label: 'Try again', loading: retrying, onPressed: onRetry),
+  );
 }
 
 /// A whole-screen state (restricted, offline, integrity failure, session states):

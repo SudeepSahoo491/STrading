@@ -126,6 +126,7 @@ class _NavItem extends StatelessWidget {
     final iconColor = selected ? colors.onPrimary : colors.textSecondary;
     final icon = Icon(destination.icon, size: 22, color: iconColor, fill: selected ? 1 : 0);
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       label: '${destination.label}, tab ${index + 1} of $count',
@@ -214,6 +215,7 @@ class StSubPageTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.leadingIcon,
     required this.leadingLabel,
     required this.onLeading,
+    this.trailing,
     super.key,
   });
 
@@ -221,6 +223,9 @@ class StSubPageTopBar extends StatelessWidget implements PreferredSizeWidget {
   final IconData leadingIcon;
   final String leadingLabel;
   final VoidCallback onLeading;
+
+  /// An optional action on the right (for example the product detail's overflow).
+  final Widget? trailing;
 
   @override
   Size get preferredSize => const Size.fromHeight(Sizes.topBar);
@@ -243,7 +248,111 @@ class StSubPageTopBar extends StatelessWidget implements PreferredSizeWidget {
                 child: Text(title, style: AppType.titleM.copyWith(color: colors.textPrimary)),
               ),
             ),
+            if (trailing != null) ...[trailing!, const SizedBox(width: Space.s1)],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// HOME's tab-root top bar (screen spec §3 item 1): the identity block (username in
+/// `title-m`, the UID in `mono-id` with copy on long-press, and `•••1234`) and the
+/// Message Box button. Its height grows with the system text size so the block never
+/// clips at 200 %.
+class StIdentityTopBar extends StatelessWidget implements PreferredSizeWidget {
+  const StIdentityTopBar({
+    required this.username,
+    required this.uid,
+    required this.phoneLast4,
+    required this.messageBox,
+    required this.height,
+    this.onCopyUid,
+    super.key,
+  });
+
+  final String username;
+  final String uid;
+
+  /// The last four digits only (UI_SPEC global rules).
+  final String phoneLast4;
+  final Widget messageBox;
+  final double height;
+
+  /// Called on long-press of the UID (the caller copies it and confirms).
+  final VoidCallback? onCopyUid;
+
+  /// The bar height for the current text size: at least the 64 dp tab-root bar.
+  static double heightFor(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final content = scaler.scale(24) + scaler.scale(20) + Space.s5;
+    return content > Sizes.topBarRoot ? content : Sizes.topBarRoot;
+  }
+
+  @override
+  Size get preferredSize => Size.fromHeight(height);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final spokenUid = uid.split('').join(' ');
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: height,
+        child: Padding(
+          padding: const EdgeInsets.only(left: Space.s4, right: Space.s2),
+          child: Row(
+            children: [
+              Expanded(
+                // One focus target for the whole block (at least 48 dp tall): the
+                // username as the heading, the UID read character by character and the
+                // last four phone digits; long-press copies the UID.
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  label: '$username, UID $spokenUid, Phone ending $phoneLast4',
+                  hint: onCopyUid == null ? null : 'Double tap and hold to copy the UID',
+                  onLongPress: onCopyUid,
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onLongPress: onCopyUid,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: Sizes.touch),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            username,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.titleM.copyWith(color: colors.textPrimary),
+                          ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  uid,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppType.monoId.copyWith(color: colors.textSecondary),
+                                ),
+                              ),
+                              const SizedBox(width: Space.s3),
+                              Text('•••$phoneLast4', style: AppType.monoId.copyWith(color: colors.textSecondary)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              messageBox,
+            ],
+          ),
         ),
       ),
     );
