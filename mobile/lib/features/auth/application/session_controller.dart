@@ -104,6 +104,23 @@ class SessionController extends Notifier<SessionState> {
     state = SignedInSession(result.account);
   }
 
+  /// A newer `GET /v1/me` answer (HOME refresh). A changed status or new required
+  /// documents route to the interstitial or the terms gate as usual.
+  void accountRefreshed(Account account) {
+    final current = state;
+    if (current is SignedInSession && current.account.publicId == account.publicId) {
+      state = current.copyWith(account: account);
+    }
+  }
+
+  /// From a "review the terms" link: the terms gate opens again (it was deferred).
+  void reviewTerms() {
+    final current = state;
+    if (current is SignedInSession && current.account.termsRequired.isNotEmpty) {
+      state = current.copyWith(termsDeferred: false);
+    }
+  }
+
   void acknowledgeRestriction() {
     final current = state;
     if (current is SignedInSession) state = current.copyWith(restrictionSeen: true);

@@ -13,6 +13,18 @@ abstract final class Routes {
 
   static const List<String> tabs = [home, buy, sell, team, my];
 
+  // BUY sub-pages (screen spec §4.2, §4.3), inside the Buy tab's back stack.
+  static const String listingSegment = 'listing/:listingId';
+  static const String reviewsSegment = 'product/:productId/reviews';
+
+  /// The product detail; [confirm] opens the Buy confirmation sheet once it loads.
+  static String listing(String listingId, {bool confirm = false}) =>
+      '$buy/listing/${Uri.encodeComponent(listingId)}${confirm ? '?confirm=1' : ''}';
+
+  static String reviews(String productId) => '$buy/product/${Uri.encodeComponent(productId)}/reviews';
+
+  static final List<RegExp> _featurePaths = [RegExp(r'^/buy/listing/[^/]+$'), RegExp(r'^/buy/product/[^/]+/reviews$')];
+
   // Authentication (UI_SPEC §2; screen spec §1). The session state decides which of
   // these is shown; the user never navigates to them directly.
   static const String splash = '/splash';
@@ -23,4 +35,8 @@ abstract final class Routes {
   static const String integrity = '/integrity';
 
   static const List<String> auth = [splash, signIn, terms, restricted, sessionUnavailable, integrity];
+
+  /// A location the router serves; anything else falls back to Home.
+  static bool isKnown(String path) =>
+      tabs.contains(path) || path == messageBox || auth.contains(path) || _featurePaths.any((p) => p.hasMatch(path));
 }

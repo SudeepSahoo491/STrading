@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 
@@ -75,6 +76,9 @@ class FakeBackend {
   final List<http.Request> requests = [];
   bool offline = false;
 
+  /// Requests to these paths wait until the completer completes (loading states).
+  final Map<String, Completer<void>> holds = {};
+
   void on(String path, Handler handler) => routes.putIfAbsent(path, () => []).add(handler);
 
   void reset(String path, Handler handler) => routes[path] = [handler];
@@ -84,6 +88,8 @@ class FakeBackend {
   MockClient get client => MockClient((request) async {
     requests.add(request);
     if (offline) throw const SocketException('offline');
+    final hold = holds[request.url.path];
+    if (hold != null) await hold.future;
     final queue = routes[request.url.path];
     if (queue == null || queue.isEmpty) return err(404, 'NOT_FOUND');
     final handler = queue.length > 1 ? queue.removeAt(0) : queue.first;

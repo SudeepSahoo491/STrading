@@ -19,6 +19,68 @@ void main() {
     }
   });
 
+  test('every response field HOME and BUY read exists in the committed contract schemas', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final schemas = (contract['components']! as Map<String, Object?>)['schemas']! as Map<String, Object?>;
+    Set<String> fields(String name) =>
+        ((schemas[name]! as Map<String, Object?>)['properties']! as Map<String, Object?>).keys.toSet();
+    const read = {
+      'MoneyOut': ['amount_paise', 'display'],
+      'RewardOut': ['display', 'label'],
+      'strading__listings__views__LicenceOut': ['code', 'name', 'resale_allowed', 'transferable'],
+      'PriceBandOut': ['band_id', 'min', 'max'],
+      'DiscoveryOut': ['items', 'next_cursor', 'price_bands'],
+      'ListingCardOut': [
+        'listing_id',
+        'product_id',
+        'product_type',
+        'title',
+        'price',
+        'purchase_reward',
+        'licence',
+        'preview_url',
+      ],
+      'PublicListingOut': [
+        'listing_id',
+        'product_id',
+        'product_type',
+        'title',
+        'description',
+        'price',
+        'purchase_reward',
+        'reward_disclaimer',
+        'licence',
+        'preview_url',
+        'file_info',
+        'version_no',
+      ],
+      'FileInfoOut': ['content_type', 'size_bytes'],
+      'ListingOut': ['listing_id', 'product_id', 'title', 'description', 'price', 'licence', 'status'],
+      'ReviewListOut': ['items', 'next_cursor', 'summary'],
+      'ReviewOut': ['review_id', 'rating', 'reviewer', 'text', 'created_at'],
+      'ReviewSummaryOut': ['average_rating', 'count'],
+      'ReportIn': ['category', 'reason', 'listing_id'],
+      'ReportOut': ['report_id', 'message'],
+      'RewardSummaryOut': ['total'],
+      'RewardTotalsOut': ['purchase_rewards'],
+      'OrderListOut': ['items', 'next_cursor'],
+      'OrderSummaryOut': ['order_id', 'title', 'amount', 'created_at', 'status'],
+      'ListingListOut': ['items', 'next_cursor'],
+      'ListingSummaryOut': ['listing_id', 'title', 'price', 'created_at', 'status'],
+    };
+    for (final entry in read.entries) {
+      expect(fields(entry.key), containsAll(entry.value), reason: entry.key);
+    }
+  });
+
+  test('checkout is not built yet: the app never creates an order (D-5, later gate)', () {
+    for (final file in sources('lib', {'.dart'})) {
+      final text = file.readAsStringSync();
+      expect(RegExp(r"send\(\s*'POST',\s*ApiPaths\.orders").hasMatch(text), isFalse, reason: file.path);
+      expect(text.contains('payment_route'), isFalse, reason: '${file.path} chooses a payment route');
+    }
+  });
+
   test('the consumer app contains no admin API code, hosts or routes', () {
     final files = [
       ...sources('lib', {'.dart'}),

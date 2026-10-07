@@ -13,6 +13,10 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/presentation/session_pages.dart';
 import '../features/auth/presentation/sign_in_page.dart';
+import '../features/buy/presentation/buy_page.dart';
+import '../features/buy/presentation/product_detail_page.dart';
+import '../features/buy/presentation/reviews_page.dart';
+import '../features/home/presentation/home_page.dart';
 import 'placeholder_page.dart';
 import 'routes.dart';
 import 'shell.dart';
@@ -25,13 +29,12 @@ abstract interface class RouteGuard {
 }
 
 GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
-  StatefulShellBranch branch(String path, String title, {Widget? content}) => StatefulShellBranch(
+  StatefulShellBranch branch(String path, Widget page, {List<RouteBase> routes = const []}) => StatefulShellBranch(
     routes: [
       GoRoute(
         path: path,
-        pageBuilder: (context, state) => NoTransitionPage(
-          child: TabPlaceholderPage(title: title, content: content),
-        ),
+        pageBuilder: (context, state) => NoTransitionPage(child: page),
+        routes: routes,
       ),
     ],
   );
@@ -41,7 +44,7 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
     refreshListenable: guard?.refresh,
     redirect: (context, state) {
       final location = state.uri.path;
-      final known = Routes.tabs.contains(location) || location == Routes.messageBox || Routes.auth.contains(location);
+      final known = Routes.isKnown(location);
       if (guard != null) {
         final target = guard.redirect(known ? location : Routes.home);
         if (target != null && target != location) return target;
@@ -52,11 +55,27 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
         branches: [
-          branch(Routes.home, 'Home'),
-          branch(Routes.buy, 'Buy'),
-          branch(Routes.sell, 'Sell'),
-          branch(Routes.team, 'Team'),
-          branch(Routes.my, 'My', content: guard == null ? null : const SignOutButton()),
+          branch(Routes.home, const HomePage()),
+          branch(
+            Routes.buy,
+            const BuyPage(),
+            routes: [
+              GoRoute(
+                path: Routes.listingSegment,
+                builder: (context, state) => ProductDetailPage(
+                  listingId: state.pathParameters['listingId']!,
+                  openConfirmation: state.uri.queryParameters['confirm'] == '1',
+                ),
+              ),
+              GoRoute(
+                path: Routes.reviewsSegment,
+                builder: (context, state) => ReviewsPage(productId: state.pathParameters['productId']!),
+              ),
+            ],
+          ),
+          branch(Routes.sell, const TabPlaceholderPage(title: 'Sell')),
+          branch(Routes.team, const TabPlaceholderPage(title: 'Team')),
+          branch(Routes.my, TabPlaceholderPage(title: 'My', content: guard == null ? null : const SignOutButton())),
         ],
       ),
       GoRoute(path: Routes.messageBox, builder: (context, state) => const MessageBoxPlaceholderPage()),

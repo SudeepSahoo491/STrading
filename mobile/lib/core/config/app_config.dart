@@ -142,4 +142,13 @@ class AppConfig {
   /// The local Firebase Auth emulator, or null (no phone verification provider; the
   /// real Firebase project is P12).
   final FirebaseEmulatorAddress? firebaseAuthEmulator;
+
+  /// Whether the app may fetch a server-issued media URL (a short-lived signed preview
+  /// URL): HTTPS always; cleartext only to a local host in local/test, exactly like
+  /// the API. Anything else is refused and the product-type tile is shown instead.
+  bool allowsMediaUri(Uri uri) {
+    if (uri.host.isEmpty || uri.userInfo.isNotEmpty || _adminHost(uri.host)) return false;
+    if (uri.scheme == 'https') return true;
+    return uri.scheme == 'http' && environment.allowsLocalCleartext && _localHosts.contains(uri.host);
+  }
 }
