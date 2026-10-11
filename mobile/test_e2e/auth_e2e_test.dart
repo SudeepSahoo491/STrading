@@ -5,7 +5,8 @@
 /// an Android device, and this phase builds no APK). Nothing here talks to a real
 /// Firebase project.
 ///
-/// Run: `flutter test test_e2e` with the stack up. Without it the tests skip, unless
+/// Run: `flutter test test_e2e --concurrency=1` with the stack up (the B6 test exhausts
+/// the per-IP refresh limit, so no other end-to-end file may run beside it). Without it the tests skip, unless
 /// STRADING_REQUIRE_E2E=1 turns that into a failure.
 library;
 

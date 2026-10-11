@@ -311,6 +311,6 @@ class ReportReceipt {
 
   final String reportId;
 
-  /// "Thank you. The report was sent for review. It does not mean the product is illegal."
+  /// The server's note. The app does not show it after a report (owner, D-095).
   final String message;
 }

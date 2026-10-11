@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strading/design/design.dart';
@@ -9,6 +10,7 @@ import 'package:strading/features/buy/application/checkout_gate.dart';
 import 'package:strading/features/buy/presentation/buy_confirmation_sheet.dart';
 import 'package:strading/features/buy/presentation/product_detail_page.dart';
 import 'package:strading/features/buy/presentation/reviews_page.dart';
+import 'package:strading/features/home/presentation/home_page.dart';
 
 import '../auth/auth_fakes.dart';
 import '../marketplace/market_fakes.dart';
@@ -241,6 +243,31 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('Rated 3 out of 5')), findsOneWidget);
     });
 
+    testWidgets('the overflow is a labelled "More options" button that opens the report (device)', (tester) async {
+      marketplace(h.backend);
+      await pumpSignedIn(tester, h);
+      await openDetail(tester);
+      await tapLabel(tester, 'More options');
+      await tester.tap(find.text('Report this product').last);
+      await settle(tester);
+      expect(find.text('What is wrong with this product?'), findsOneWidget);
+    });
+
+    testWidgets('a sheet opened from the Buy tab covers the tab bar (device)', (tester) async {
+      marketplace(h.backend);
+      await pumpSignedIn(tester, h);
+      await openBuy(tester);
+      await tapLabel(tester, 'Sort: Newest');
+      expect(find.text('Price low to high'), findsOneWidget);
+      // The sheet is drawn over the tab bar, so a tap where the Home tab is never
+      // reaches the tab bar.
+      final navBar = tester.getRect(find.byType(StNavBar));
+      expect(tester.getRect(find.byType(BottomSheet)).bottom, greaterThanOrEqualTo(navBar.bottom));
+      await tester.tapAt(tester.getCenter(find.bySemanticsLabel('Home, tab 1 of 5')), kind: PointerDeviceKind.touch);
+      await settle(tester);
+      expect(find.byType(HomePage), findsNothing, reason: 'the tab did not change under the sheet');
+    });
+
     testWidgets('no reviews yet', (tester) async {
       marketplace(h.backend);
       h.backend.reset('/v1/products/$productA/reviews', (_) => ok(reviewPage([])));
@@ -350,7 +377,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('a category and a reason are needed; success shows the server note', (tester) async {
+    testWidgets('a category and a reason are needed; success shows only "Report received"', (tester) async {
       marketplace(h.backend);
       h.backend.on(
         '/v1/products/$productA/report',
@@ -373,7 +400,9 @@ void main() {
         'listing_id': listingA,
       });
       expect(find.text("Report received — we'll review it."), findsOneWidget);
-      expect(find.textContaining('does not mean the product is illegal'), findsOneWidget);
+      // Owner, 2026-10-11 (D-095): the server's note is not shown after a report.
+      expect(find.textContaining('illegal'), findsNothing);
+      expect(find.textContaining('Thank you. The report was sent'), findsNothing);
     });
 
     testWidgets('an open report or a conflict shows the server message', (tester) async {

@@ -106,14 +106,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
           leadingIcon: Symbols.arrow_back_rounded,
           leadingLabel: 'Back',
           onLeading: _back,
-          trailing: listing == null
-              ? null
-              : PopupMenuButton<String>(
-                  tooltip: 'More options',
-                  icon: const Icon(Symbols.more_vert_rounded),
-                  onSelected: (_) => _report(listing),
-                  itemBuilder: (context) => const [PopupMenuItem(value: 'report', child: Text('Report this product'))],
-                ),
+          trailing: listing == null ? null : _MoreOptionsButton(onReport: () => _report(listing)),
         ),
         body: RefreshIndicator(
           onRefresh: () async {
@@ -139,6 +132,36 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
     title: FailureText.notAvailable,
     message: 'It may have been sold or removed.',
     action: StButton.secondary(label: 'Back to Buy', onPressed: () => context.go(Routes.buy)),
+  );
+}
+
+/// The overflow action: a labelled floating icon button (found on the device: the
+/// platform popup button exposed no label to TalkBack) opening a one-item menu.
+class _MoreOptionsButton extends StatelessWidget {
+  const _MoreOptionsButton({required this.onReport});
+
+  final VoidCallback onReport;
+
+  Future<void> _open(BuildContext context) async {
+    final button = context.findRenderObject()! as RenderBox;
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final position = RelativeRect.fromRect(
+      button.localToGlobal(Offset.zero, ancestor: overlay) & button.size,
+      Offset.zero & overlay.size,
+    );
+    final choice = await showMenu<String>(
+      context: context,
+      position: position,
+      items: const [PopupMenuItem(value: 'report', child: Text('Report this product'))],
+    );
+    if (choice == 'report') onReport();
+  }
+
+  @override
+  Widget build(BuildContext context) => StFloatingIconButton(
+    icon: Symbols.more_vert_rounded,
+    semanticLabel: 'More options',
+    onPressed: () => _open(context),
   );
 }
 
@@ -411,22 +434,46 @@ class _BuyBar extends ConsumerWidget {
             ],
           ),
           if (reason != null)
-            Row(
-              children: [
-                Icon(Symbols.lock_rounded, size: Sizes.iconXs, color: colors.textSecondary),
-                const SizedBox(width: Space.s1),
-                Expanded(
-                  child: Text(reason, style: AppType.bodyS.copyWith(color: colors.textSecondary)),
-                ),
-                if (block == BuyBlock.termsRequired && public != null)
-                  StButton.text(
-                    label: 'Review terms',
-                    onPressed: ref.read(sessionControllerProvider.notifier).reviewTerms,
-                  ),
-              ],
-            ),
+            _ReasonRow(reason: reason, showReviewTerms: block == BuyBlock.termsRequired && public != null),
         ],
       ),
+    );
+  }
+}
+
+/// Why "Buy now" is disabled, with "Review terms" when the terms are missing. Under
+/// large text the action moves below the reason (found on the device at 200 %).
+class _ReasonRow extends ConsumerWidget {
+  const _ReasonRow({required this.reason, required this.showReviewTerms});
+
+  final String reason;
+  final bool showReviewTerms;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = AppColors.of(context);
+    final text = Row(
+      children: [
+        Icon(Symbols.lock_rounded, size: Sizes.iconXs, color: colors.textSecondary),
+        const SizedBox(width: Space.s1),
+        Expanded(
+          child: Text(reason, style: AppType.bodyS.copyWith(color: colors.textSecondary)),
+        ),
+      ],
+    );
+    if (!showReviewTerms) return text;
+    final action = StButton.text(
+      label: 'Review terms',
+      onPressed: ref.read(sessionControllerProvider.notifier).reviewTerms,
+    );
+    if (stacksAtTextScale(context)) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [text, action]);
+    }
+    return Row(
+      children: [
+        Expanded(child: text),
+        action,
+      ],
     );
   }
 }

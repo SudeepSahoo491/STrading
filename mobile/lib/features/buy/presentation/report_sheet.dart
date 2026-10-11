@@ -1,6 +1,6 @@
 /// The report sheet (UI_SPEC §5; screen spec §4.4): a category, a reason, "Send
-/// report", then "Report received — we'll review it." with the server's note that a
-/// report does not mean the product is illegal. The server decides everything: a
+/// report", then "Report received — we'll review it." only (owner, 2026-10-11: the
+/// server's note is not shown after a report, D-095). The server decides everything: a
 /// repeated report returns the same open report, a concurrent duplicate or one's own
 /// product answers 409 with a safe message, and the hourly limit answers 429.
 ///
@@ -67,7 +67,7 @@ class _ReportContentState extends ConsumerState<ReportContent> {
       _error = null;
     });
     try {
-      final receipt = await ref
+      await ref
           .read(buyRepositoryProvider)
           .report(
             productId: widget.listing.productId,
@@ -78,7 +78,6 @@ class _ReportContentState extends ConsumerState<ReportContent> {
       if (!mounted) return;
       setState(() {
         _stage = _Stage.received;
-        _serverMessage = receipt.message;
       });
     } on ApiFailure catch (failure) {
       if (!mounted) return;
@@ -127,10 +126,6 @@ class _ReportContentState extends ConsumerState<ReportContent> {
                 ],
               ),
             ),
-            if (received && _serverMessage != null) ...[
-              const SizedBox(height: Space.s2),
-              Text(_serverMessage!, style: AppType.bodyM.copyWith(color: colors.textSecondary)),
-            ],
             const SizedBox(height: Space.s5),
             StButton(label: 'Done', expand: true, onPressed: () => Navigator.of(context).pop()),
           ],

@@ -10,6 +10,7 @@ import '../tokens/depth.dart';
 import '../tokens/motion.dart';
 import '../tokens/spacing.dart';
 import '../tokens/typography.dart';
+import 'data_display.dart' show stacksAtTextScale;
 import 'glyphs.dart';
 
 /// A subtle-clay card. Navigating cards are tappable and keep a 48 dp target.
@@ -176,6 +177,10 @@ class StBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = AppColors.of(context).status(family);
+    // Under large text the action moves below the message, so the message keeps the
+    // full width (found on the device at 200 %: it wrapped one word per line).
+    final stack = action != null && stacksAtTextScale(context);
+    final text = Text(message, style: AppType.bodyS.copyWith(color: status.onContainer));
     return Semantics(
       liveRegion: true,
       container: true,
@@ -191,9 +196,18 @@ class StBanner extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(message, style: AppType.bodyS.copyWith(color: status.onContainer)),
+              child: stack
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        text,
+                        const SizedBox(height: Space.s1),
+                        action!,
+                      ],
+                    )
+                  : text,
             ),
-            if (action != null) ...[const SizedBox(width: Space.s2), action!],
+            if (action != null && !stack) ...[const SizedBox(width: Space.s2), action!],
           ],
         ),
       ),

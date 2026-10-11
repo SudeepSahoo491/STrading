@@ -42,8 +42,11 @@ Future<bool> showStConfirmDialog(
 
 /// Shows a modal bottom sheet with the Cyprus Clay sheet style.
 Future<T?> showStBottomSheet<T>(BuildContext context, {required String title, required WidgetBuilder builder}) {
+  // On the root navigator: the sheet and its scrim cover the whole app, including the
+  // tab bar (found on the device: a sheet opened from a tab slid under the tab bar).
   return showModalBottomSheet<T>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (context) {

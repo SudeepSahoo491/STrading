@@ -46,6 +46,65 @@ void main() {
       expect(heading.hasFlag(SemanticsFlag.isButton), isFalse);
     });
 
+    testWidgets('TalkBack reads an empty state heading first: the line is its own node (device)', (tester) async {
+      await tester.pumpWidget(
+        themed(const StStateBlock(motif: SpotMotif.tag, title: 'No listings yet', message: 'Listings appear here.')),
+      );
+      final heading = tester.getSemantics(find.bySemanticsLabel('No listings yet'));
+      final line = tester.getSemantics(find.bySemanticsLabel('Listings appear here.'));
+      expect(heading.childrenCount, 0);
+      expect(line.childrenCount, 0, reason: 'the line must not be a parent that holds the heading');
+      expect(
+        tester.getTopLeft(find.text('No listings yet')).dy,
+        lessThan(tester.getTopLeft(find.text('Listings appear here.')).dy),
+      );
+    });
+
+    testWidgets('a bottom sheet covers the whole screen, scrim included (device)', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StradingTheme.light(),
+          home: Navigator(
+            // A nested navigator, like a tab's own back stack.
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: StButton(
+                    label: 'Open',
+                    onPressed: () => showStBottomSheet<void>(context, title: 'Sheet', builder: (_) => const Text('x')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final sheetNavigator = Navigator.of(tester.element(find.text('x')));
+      final rootNavigator = Navigator.of(tester.element(find.text('x')), rootNavigator: true);
+      expect(sheetNavigator, same(rootNavigator), reason: 'opened on the root navigator, above any tab bar');
+    });
+
+    testWidgets('a banner action moves under its message at large text (device, 200 %)', (tester) async {
+      Widget banner() => StBanner(
+        family: StatusFamily.info,
+        icon: Symbols.info_rounded,
+        message: 'Accept the buyer terms to buy.',
+        action: StButton.text(label: 'Review terms', onPressed: () {}),
+      );
+      await tester.pumpWidget(themed(banner()));
+      final message = tester.getRect(find.text('Accept the buyer terms to buy.'));
+      final action = tester.getRect(find.text('Review terms'));
+      expect(action.top, lessThan(message.bottom), reason: 'side by side at normal size');
+
+      await tester.pumpWidget(themed(banner(), textScale: 2));
+      final bigMessage = tester.getRect(find.text('Accept the buyer terms to buy.'));
+      final bigAction = tester.getRect(find.text('Review terms'));
+      expect(bigAction.top, greaterThanOrEqualTo(bigMessage.bottom), reason: 'the action sits under the message');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('each segmented tab is a full 48 dp target', (tester) async {
       await tester.pumpWidget(
         themed(StSegmentedTabs(labels: const ['Bought', 'Sold', 'Listed'], selectedIndex: 0, onChanged: (_) {})),

@@ -13,7 +13,7 @@ flutter pub get
 flutter run --dart-define-from-file=config/local.json   # Android emulator → API 10.0.2.2:8000, Auth emulator 10.0.2.2:9099
 flutter analyze
 flutter test                          # unit, widget and contract tests
-flutter test test_e2e                 # sign-in end to end against the local stack (skips if it is down)
+flutter test test_e2e --concurrency=1 # sign-in, HOME and BUY end to end on the local stack (skips if down)
 ```
 `config/local.json` holds non-secret local values only. Builds without a valid
 configuration (unknown environment, non-HTTPS API, staging/production without pins, a

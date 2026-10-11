@@ -4,7 +4,9 @@
 /// read the real endpoints over HTTP and parse the real responses.
 ///
 /// The BUY detail, reviews and report checks need at least one published listing in the
-/// local database. Run: `flutter test test_e2e` with the stack up; without it the tests
+/// local database. Run: `flutter test test_e2e --concurrency=1` with the stack up (one
+/// file at a time: the sign-in suite's B6 test deliberately exhausts the per-IP refresh
+/// limit of the shared local API); without it the tests
 /// skip, unless STRADING_REQUIRE_E2E=1 turns that into a failure. With
 /// STRADING_E2E_REQUIRE_LISTINGS=1 an empty marketplace is a failure too.
 library;

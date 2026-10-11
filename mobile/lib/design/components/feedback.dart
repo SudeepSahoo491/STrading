@@ -201,10 +201,15 @@ class StStateBlock extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: Space.s2),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: AppType.bodyM.copyWith(color: colors.textSecondary),
+              // Its own node, so TalkBack reads the heading first, then this line
+              // (found on the device: the line sat on the parent node and was read first).
+              Semantics(
+                container: true,
+                child: Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: AppType.bodyM.copyWith(color: colors.textSecondary),
+                ),
               ),
               if (action != null) ...[const SizedBox(height: Space.s5), action!],
             ],
