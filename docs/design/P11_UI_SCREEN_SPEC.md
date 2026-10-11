@@ -178,7 +178,8 @@ Sub-page: average and count header, ReviewItems (stars, masked name, date, text)
 ### 4.4 Report sheet
 Bottom sheet: category radio list (the UI_SPEC §5 categories), reason text field, optional
 attachments (up to 5, upload cards), primary "Send report". Confirmation: "Report received — we'll
-review it." (UI_SPEC §5) and, from UI_SPEC §9, that a report does not mean the product is illegal.
+review it." (UI_SPEC §5) only; *owner change 2026-10-11 (D-095): the line that a report does not mean
+the product is illegal is no longer shown.*
 **Data:** `POST /v1/products/{id}/report`.
 
 ### 4.5 Buy confirmation sheet ⚠ D-5
