@@ -169,6 +169,21 @@ class _ClaySurfaceState extends State<ClaySurface> {
     }
   }
 
+  // A surface leaves the budget when it leaves the tree, not when it is disposed at the
+  // end of the frame: switching a selected chip or segment never counts both at once.
+  @override
+  void deactivate() {
+    if (_registered) _scope?.unregister();
+    _registered = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _syncRegistration();
+  }
+
   @override
   void dispose() {
     if (_registered) _scope?.unregister();

@@ -229,6 +229,7 @@ class StStatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Semantics(
+      container: true,
       label: credit ? '$label, $value, platform credit' : '$label, $value',
       excludeSemantics: true,
       child: ClaySurface(

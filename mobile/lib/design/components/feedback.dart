@@ -15,8 +15,9 @@ import 'buttons.dart';
 
 /// The spot motifs (design system §9): states, and the empty states "no products"
 /// (three tiles on a shelf, the third dashed), "no purchases" (a licence seal) and
-/// "no sales / listings" (a tag).
-enum SpotMotif { offline, restricted, error, protected, shelf, seal, tag }
+/// "no sales / listings" (a tag), "no referrals" (two linked tiles) and "no records" (ruled
+/// lines).
+enum SpotMotif { offline, restricted, error, protected, shelf, seal, tag, team, ledger }
 
 class StSpotIllustration extends StatelessWidget {
   const StSpotIllustration({required this.motif, super.key});
@@ -161,6 +162,18 @@ class _SoftTilePainter extends CustomPainter {
           ..close();
         canvas.drawPath(tag, line);
         canvas.drawCircle(c.translate(-12 * s, 2 * s), 2.5 * s, line);
+      case SpotMotif.team:
+        for (final dx in [-24.0, 6.0]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(c.dx + dx * s, c.dy - 9 * s, 18 * s, 18 * s), Radius.circular(5 * s)),
+            line,
+          );
+        }
+        canvas.drawLine(c.translate(-6 * s, 0), c.translate(6 * s, 0), line);
+      case SpotMotif.ledger:
+        for (final dy in [-12.0, -2.0, 8.0, 18.0]) {
+          canvas.drawLine(c.translate(-22 * s, dy * s), c.translate(dy == 18 ? 6 * s : 22 * s, dy * s), line);
+        }
     }
   }
 
