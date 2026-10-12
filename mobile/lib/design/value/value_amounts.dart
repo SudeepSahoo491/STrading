@@ -170,6 +170,7 @@ class CapacityIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Semantics(
+      container: true,
       label: note == null ? text : '$text. $note',
       excludeSemantics: true,
       child: CustomPaint(

@@ -491,3 +491,32 @@ class _Node extends StatelessWidget {
     child: child,
   );
 }
+
+/// The wizard stepper (design system §10.6): "Step 3 of 11 · Upload" above an inset
+/// 6 dp track with a Cyprus fill and a Tiffany tip. Read once as "Step 3 of 11, Upload".
+class StWizardStepper extends StatelessWidget {
+  const StWizardStepper({required this.step, required this.total, required this.label, super.key});
+
+  final int step;
+  final int total;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      container: true,
+      label: 'Step $step of $total, $label',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Step $step of $total · $label', style: AppType.labelM.copyWith(color: colors.textSecondary)),
+          const SizedBox(height: Space.s2),
+          StLinearProgress(value: total == 0 ? 0 : step / total),
+        ],
+      ),
+    );
+  }
+}

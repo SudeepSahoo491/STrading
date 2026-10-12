@@ -31,6 +31,8 @@ class StTextField extends StatelessWidget {
     this.textInputAction,
     this.minLines,
     this.maxLines = 1,
+    this.sensitive = false,
+    this.textCapitalization = TextCapitalization.none,
     super.key,
   });
 
@@ -58,6 +60,11 @@ class StTextField extends StatelessWidget {
   final int? minLines;
   final int? maxLines;
 
+  /// Payment details (account numbers, UPI IDs): no suggestions, autocorrect or
+  /// keyboard learning, so the keyboard keeps no copy (design system §10.4).
+  final bool sensitive;
+  final TextCapitalization textCapitalization;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -66,79 +73,88 @@ class StTextField extends StatelessWidget {
       borderSide: BorderSide(color: color, width: width),
     );
     final hasError = errorText != null && errorText!.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // The visible label names the field; TalkBack reads it once, on the field.
-        ExcludeSemantics(
-          child: Text(label, style: AppType.labelM.copyWith(color: colors.textSecondary)),
-        ),
-        const SizedBox(height: 6),
-        Semantics(
-          label: label,
-          child: TextField(
-            controller: controller,
-            focusNode: focusNode,
-            enabled: enabled,
-            keyboardType: keyboardType,
-            inputFormatters: inputFormatters,
-            autofillHints: autofillHints,
-            onChanged: onChanged,
-            autofocus: autofocus,
-            onSubmitted: onSubmitted,
-            textInputAction: textInputAction,
-            minLines: minLines,
-            maxLines: maxLines,
-            style: (monospace ? AppType.monoId.copyWith(fontSize: 16) : AppType.bodyL).copyWith(
-              color: enabled ? colors.textPrimary : colors.textDisabled,
-            ),
-            decoration: InputDecoration(
-              // The visible label above is the field's accessible name.
-              labelText: null,
-              semanticCounterText: '',
-              filled: true,
-              fillColor: colors.surfaceInset,
-              isDense: false,
-              constraints: const BoxConstraints(minHeight: Sizes.field),
-              contentPadding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s4),
-              // A fixed prefix ("+91", "₹") stays visible whether or not the field is
-              // focused or empty (design system §10.4).
-              prefixIcon: prefixText == null
-                  ? null
-                  : Padding(
-                      padding: const EdgeInsets.only(left: Space.s4, right: Space.s1),
-                      child: Text(
-                        prefixText!,
-                        style: AppType.bodyL.copyWith(color: colors.textSecondary, fontWeight: FontWeight.w500),
+    // One node for the field with its helper or error, so neighbouring text never merges
+    // into it (found on the device in SELL, D-096).
+    return Semantics(
+      container: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // The visible label names the field; TalkBack reads it once, on the field.
+          ExcludeSemantics(
+            child: Text(label, style: AppType.labelM.copyWith(color: colors.textSecondary)),
+          ),
+          const SizedBox(height: 6),
+          Semantics(
+            label: label,
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              enabled: enabled,
+              keyboardType: keyboardType,
+              inputFormatters: inputFormatters,
+              autofillHints: autofillHints,
+              onChanged: onChanged,
+              autofocus: autofocus,
+              onSubmitted: onSubmitted,
+              textInputAction: textInputAction,
+              minLines: minLines,
+              maxLines: maxLines,
+              autocorrect: !sensitive,
+              enableSuggestions: !sensitive,
+              enableIMEPersonalizedLearning: !sensitive,
+              textCapitalization: textCapitalization,
+              style: (monospace ? AppType.monoId.copyWith(fontSize: 16) : AppType.bodyL).copyWith(
+                color: enabled ? colors.textPrimary : colors.textDisabled,
+              ),
+              decoration: InputDecoration(
+                // The visible label above is the field's accessible name.
+                labelText: null,
+                semanticCounterText: '',
+                filled: true,
+                fillColor: colors.surfaceInset,
+                isDense: false,
+                constraints: const BoxConstraints(minHeight: Sizes.field),
+                contentPadding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s4),
+                // A fixed prefix ("+91", "₹") stays visible whether or not the field is
+                // focused or empty (design system §10.4).
+                prefixIcon: prefixText == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(left: Space.s4, right: Space.s1),
+                        child: Text(
+                          prefixText!,
+                          style: AppType.bodyL.copyWith(color: colors.textSecondary, fontWeight: FontWeight.w500),
+                        ),
                       ),
-                    ),
-              prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-              // Error: a 2 dp True Pink outline whether or not the field has focus.
-              enabledBorder: hasError ? border(colors.errorOutline, 2) : border(colors.borderStrong, 1),
-              disabledBorder: border(colors.surfaceInset, 1),
-              focusedBorder: hasError ? border(colors.errorOutline, 2) : border(colors.focusRing, 2),
-              errorText: null,
+                prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                // Error: a 2 dp True Pink outline whether or not the field has focus.
+                enabledBorder: hasError ? border(colors.errorOutline, 2) : border(colors.borderStrong, 1),
+                disabledBorder: border(colors.surfaceInset, 1),
+                focusedBorder: hasError ? border(colors.errorOutline, 2) : border(colors.focusRing, 2),
+                errorText: null,
+              ),
             ),
           ),
-        ),
-        if (hasError || helper != null) const SizedBox(height: 6),
-        if (hasError)
-          Semantics(
-            liveRegion: true,
-            child: Row(
-              children: [
-                Icon(Symbols.error_rounded, size: 14, color: colors.errorText),
-                const SizedBox(width: Space.s1),
-                Expanded(
-                  child: Text(errorText!, style: AppType.caption.copyWith(color: colors.errorText)),
-                ),
-              ],
-            ),
-          )
-        else if (helper != null)
-          Text(helper!, style: AppType.caption.copyWith(color: colors.textTertiary)),
-      ],
+          if (hasError || helper != null) const SizedBox(height: 6),
+          if (hasError)
+            Semantics(
+              liveRegion: true,
+              child: Row(
+                children: [
+                  Icon(Symbols.error_rounded, size: 14, color: colors.errorText),
+                  const SizedBox(width: Space.s1),
+                  Expanded(
+                    child: Text(errorText!, style: AppType.caption.copyWith(color: colors.errorText)),
+                  ),
+                ],
+              ),
+            )
+          else if (helper != null)
+            Text(helper!, style: AppType.caption.copyWith(color: colors.textTertiary)),
+        ],
+      ),
     );
   }
 }

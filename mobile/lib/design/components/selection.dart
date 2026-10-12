@@ -160,3 +160,118 @@ class _SegmentLabel extends StatelessWidget {
     );
   }
 }
+
+/// A selectable card (design system §10.4 "radio cards"): an optional icon tile, a
+/// title and a description, with a radio circle or, for [multiple], a check box. The
+/// whole card is one 48 dp target and one focus node. A selected single-choice card
+/// rises to elevated clay; every selected card also gets a 2 dp Cyprus outline and a
+/// filled indicator, so the state never depends on depth alone. Multiple-choice cards
+/// stay subtle when selected, so several selections never exceed the elevated budget.
+class StSelectCard extends StatelessWidget {
+  const StSelectCard({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    this.description,
+    this.icon,
+    this.trailing,
+    this.multiple = false,
+    super.key,
+  });
+
+  final String title;
+  final String? description;
+  final IconData? icon;
+
+  /// Extra content under the description (for example a status pill).
+  final Widget? trailing;
+  final bool selected;
+
+  /// Null disables the card.
+  final VoidCallback? onTap;
+  final bool multiple;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final enabled = onTap != null;
+    final rises = selected && !multiple;
+    final indicator = Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: multiple ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: multiple ? BorderRadius.circular(6) : null,
+        color: selected ? colors.primary : Colors.transparent,
+        border: Border.all(color: selected ? colors.primary : colors.borderStrong, width: 1.5),
+      ),
+      child: selected ? Icon(Symbols.check_rounded, size: 14, color: colors.onPrimary) : null,
+    );
+    return Semantics(
+      container: true,
+      checked: selected,
+      inMutuallyExclusiveGroup: !multiple,
+      enabled: enabled,
+      label: description == null ? title : '$title. $description',
+      onTap: onTap,
+      excludeSemantics: trailing == null,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: Radii.card,
+          splashFactory: NoSplash.splashFactory,
+          child: ClaySurface(
+            level: rises ? ClayLevel.elevated : ClayLevel.subtle,
+            selectedControl: rises,
+            borderRadius: Radii.card,
+            border: Border.all(color: selected ? colors.primary : colors.hairline, width: selected ? 2 : 1),
+            padding: const EdgeInsets.all(Space.s4),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Sizes.touch - Space.s4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: Sizes.icon, color: enabled ? colors.primary : colors.textDisabled),
+                    const SizedBox(width: Space.s3),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ExcludeSemantics(
+                          excluding: trailing != null,
+                          child: Text(
+                            title,
+                            style: AppType.titleS.copyWith(color: enabled ? colors.textPrimary : colors.textDisabled),
+                          ),
+                        ),
+                        if (description != null) ...[
+                          const SizedBox(height: 2),
+                          ExcludeSemantics(
+                            excluding: trailing != null,
+                            child: Text(
+                              description!,
+                              style: AppType.bodyM.copyWith(
+                                color: enabled ? colors.textSecondary : colors.textDisabled,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (trailing != null) ...[const SizedBox(height: Space.s2), trailing!],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: Space.s3),
+                  indicator,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
