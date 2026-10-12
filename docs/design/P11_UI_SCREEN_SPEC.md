@@ -332,6 +332,11 @@ StepUpSheet (state spec §2): "Confirm it's you", phone OTP, then the action ret
 - **Data:** `GET /v1/team`, `/v1/referral/code`, `/dashboard`, `/level-a`, `/level-b`,
   `/commission-history`, `/milestones`.
 - **States:** no referrals (two linked tiles illustration), code blocked.
+- **As built (D-098):** the layout above, from `GET /v1/team` plus the paged Level A, Level B and
+  commission lists and the milestones. With a `share_link` the action copies the link ("Copy invite
+  link"); the app has no share-sheet mechanism yet and adds no package for it. A `BLOCKED` code is
+  shown "Paused" and cannot be copied or shared. "Commission pending" appears only when the server
+  reports a non-zero pending amount.
 
 ## 8. MY (UI_SPEC §9)
 
@@ -447,6 +452,14 @@ On a completed, unrefunded purchase: a "Rate this product" card → bottom sheet
 
 ### 8.17 Log out
 ConfirmDialog "Log out?" → `POST /v1/auth/logout`, local tokens and caches cleared, phone entry.
+
+**As built for MY core (D-098):** §8.1–§8.3 and §8.8–§8.13, §8.16 and §8.17. Not yet built (own
+gates): the Library group and §8.4–§8.7 (Owned Things, viewers, certificate), §8.14 Customer Care
+with its floating button, and §8.15 refunds; MY offline therefore shows the offline state. Purchases
+and Sales rows do not open the order screens (Orders gate). The review composer opens from a
+completed purchase; the order list has no review-eligibility field, so the server's answer decides
+(refunded, already reviewed). Terms and Privacy Policy say the text can't be opened yet (D-1).
+Sessions: "Sign out" for other sessions; this device logs out through the normal log-out.
 
 ---
 
