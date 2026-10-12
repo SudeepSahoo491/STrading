@@ -1,6 +1,6 @@
 # STrading — Staged Implementation Plan
 
-**Current status: Phases 0 to 10 are complete and merged into `develop` (with the private-override work, PR #4, the Q-061 read limit, PR #5, and P10, PR #6; `develop` at `62d193a`). The P11 UI design is approved and frozen (D-088, [`docs/design/`](design/)); the consumer app is distributed as an APK only (D-089). P11 implementation has not started and needs the owner's explicit go-ahead; P12 needs its own go-ahead.**
+**Current status: Phases 0 to 10 are complete and merged into `develop` (with the private-override work, PR #4, the Q-061 read limit, PR #5, and P10, PR #6; `develop` at `62d193a`). The P11 UI design is approved and frozen (D-088, [`docs/design/`](design/)); the consumer app is distributed as an APK only (D-089). P11 implementation is underway, one owner-authorized feature gate at a time, on separate feature branches that are not merged into `develop`: Foundation (D-090), Authentication (D-091 to D-093), Home + Buy (D-094, D-095), SELL Core (D-096) and TEAM + MY Core (D-098) are reported complete. **P11 as a whole is not complete**: the remaining gates and the release-stage verification are listed under Phase 11. Phase 11A, P12, P13 and P14 have not started; each needs its listed prerequisites and the owner's own go-ahead.**
 Implementation starts only when the owner gives the explicit command **`START IMPLEMENTATION`**. After that, work goes one phase at a time. Each phase ends with its verification checklist, a short report and a stop for owner review before the next phase begins.
 
 **Rules for every phase**
@@ -118,7 +118,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 3 — Identity, sessions and authorization
+## Phase 3 — Identity, sessions and authorization ✅
 **Goal:** phone-verified, one-account-per-phone identity, and backend-authoritative sessions and RBAC.
 **Prerequisites:** P2 (see the P2 → P3 boundary above; P3 reuses the P2 components listed there).
 - ✅ Approved by the owner on 2026-09-26:
@@ -166,7 +166,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 4 — Products, uploads, media pipeline and rights provenance
+## Phase 4 — Products, uploads, media pipeline and rights provenance ✅
 **Goal:** secure upload, scanning, fingerprinting and the provenance model.
 **Prerequisites:** P3 ✅.
 - ✅ Decided by the owner on 2026-09-26 (D-048):
@@ -252,7 +252,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 5 — Listings, pricing, discovery and resale capacity
+## Phase 5 — Listings, pricing, discovery and resale capacity ✅
 **Goal:** the rights gate, price rules, both capacity models, the one-copy listing lifecycle and discovery.
 **Prerequisites:** P4 ✅ (merged).
 - ✅ Decided by the owner on 2026-09-27 (**D-049**):
@@ -326,7 +326,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 6 — Orders, manual payment, evidence, verification and purchase finalization
+## Phase 6 — Orders, manual payment, evidence, verification and purchase finalization ✅
 **Goal:** the core money path, done exactly as the PDF requires.
 **Prerequisites:** P5. ✅ C-009 resolved by D-055 (order state machine) and Q-005 by D-056 (timers; 29-minute order lock), Q-017 by D-057 (no platform fee in V1), Q-029 by D-058 (V1 verification is manual staff review only), Q-036 by D-059 (never complete without seller evidence), owner 2026-09-27. Then, with the P6 go-ahead (owner, 2026-09-27): D-060 (automatic evidence matching, an owner exception to PDF §1/§15/§91, superseding D-058 items a–c), D-061 (C-015: the provisional settlement record), D-062 (Q-003 (seller ₹5(as balance) trigger as per the master pdf): a `SELLER_EVIDENCE_REWARD` of 5 points at `COMPLETED`; Q-012: no destination approval system; Q-013: 3 distinct buyers within 1 hour pause a destination; Q-038: FINANCE/ADMIN/SUPER_ADMIN; Q-006 a: floor 4). C-004/D-030 is deferred to P10 (P6 only reads reward overrides). 🟢 Q-001 is noted but does not block the backend.
 **Scope**
@@ -400,7 +400,7 @@ Implementation starts only when the owner gives the explicit command **`START IM
 
 ---
 
-## Phase 7 — Post-purchase: Owned Things delivery, licences, referrals and commissions
+## Phase 7 — Post-purchase: Owned Things delivery, licences, referrals and commissions ✅
 **Goal:** protected content access and one-level referral economics.
 **Prerequisites:** P6. ✅ **Q-008** resolved (D-065 item 1): a `CONFIRMED` commission calls `capacity.credit_capacity(source="REFERRAL_COMMISSION")` and a reversal after confirmation calls `reverse_capacity_credit`, both already built and tested in P6; a cancelled commission is never credited. ✅ **Q-019** resolved (D-069): no manual code field; attribution only from a referrer's deep link, explicitly confirmed by the user, recorded at account creation; Level B masked, no amounts. ✅ **D-019** approved (D-071): online authorization only, no offline viewing, no device binding. ✅ **D-024** approved (D-069 item 6). ✅ **C-014** confirmed (D-072). ✅ The licence certificate content is set (D-072). ✅ **Q-052** resolved (D-073): the first-1000 bonus slot is taken when a new account completes registration (OTP, mandatory terms, registration transaction); freezes lock it, a permanent ban revokes it. ✅ The commission confirmation delay is 7 days after `COMPLETED` (owner, D-064 item 6, versioned policy, stored on each commission) *(superseded by D-080 item 5: credited immediately)*. ✅ No reward-credit payment exists (D-065 item 1), so the commission base is the completed purchase value minus the other §20 exclusions. ✅ Q-023 resolved (D-071): V1 has no offline viewing.
 **Scope**
@@ -459,7 +459,7 @@ Built to D-069 to D-073 and D-075, with the engineering specifics in D-074.
 
 ---
 
-## Phase 8 — Behaviour system, timers, referral accountability and fraud engine
+## Phase 8 — Behaviour system, timers, referral accountability and fraud engine ✅
 **Goal:** the parallel control systems.
 **Prerequisites:** P7. C-007, Q-006, Q-007 and Q-011 were resolved by the owner at the P8 go-ahead (D-076); Q-013 by D-062.
 **Carried-in follow-ups (D-045, D-046):**
@@ -498,7 +498,7 @@ Built to the owner's D-076, with the engineering specifics in D-077.
 
 ---
 
-## Phase 9 — Support, reports, reviews, notifications, refunds and disputes
+## Phase 9 — Support, reports, reviews, notifications, refunds and disputes ✅
 **Prerequisites:** P8. Q-014 (refund semantics), C-005/D-010 (message revisions) and C-010/D-026 (channels) were resolved by the owner at the P9 go-ahead (D-078).
 **Scope**
 - `support_tickets`, `support_messages` (+ revisions), `content_reports` follow-up (the table and `POST /v1/products/{id}/report` are built in P8, D-048; P9 adds the report status in the message box), `reviews` (eligibility and anti-manipulation), `notifications` inbox, FCM notifier (emulated or logged locally), `refunds`, `pricing_disputes`, `adjustments` (+ approvals).
@@ -526,7 +526,7 @@ Built to the owner's D-078 and D-080, with the engineering specifics in D-079 an
 
 ---
 
-## Phase 10 — Admin API and Admin Web
+## Phase 10 — Admin API and Admin Web ✅
 **Prerequisites:** P9 ✅ (merged, CI green). ✅ Q-020 resolved by D-082 (Super Admin identity: password, Firebase phone OTP, Google OIDC with the primary of two trusted Gmail accounts, authenticator app; recovery with phone and both Gmail accounts, 24-hour wait). ✅ Q-021 and Q-059 resolved by D-083; ✅ C-004 resolved by D-085 (an override never exceeds the global maximum; SUPER_ADMIN may change the global reward rate as a versioned policy). ✅ Owner values: web session 15 minutes idle and 8 hours absolute, Android admin app up to 12 hours (D-064 item 6, D-083 item 3); SUPER_ADMIN is the only active staff role and there is no second approval (D-080 items 1 and 2).
 **Owner decisions to build here:** the SUPER_ADMIN payment-review queue (SUPER_ADMIN decides every case, D-080 item 1; assignment returns only if the owner delegates review to ADMIN); the reward-rate override for one product or listing, never above the global maximum (D-064 item 3, D-065 item 2, D-085), and the SUPER_ADMIN global reward-rate change as a new versioned policy with an effective time (D-085), with the delegation record but no delegation granted; ADMIN invitation, approval and suspension with zero permissions (D-083 item 1); the Super Admin panel's **Normal Balance/Capacity Adjustments** and separate **Private Balance Overrides** sections on the D-084 service layer (signed delta, hide/unhide, revoke/reinstate; D-083 item 2); the Super Admin authentication and recovery of D-082; admin sessions ready for the separate Android Super Admin app (D-083 items 3 and 4); configuration per D-083 item 6; the `uploads.rules` publish flow, if the evidence values were not seeded earlier (D-064 item 7).
 **Scope**
@@ -553,12 +553,12 @@ Built to the owner's P10 instruction and decisions D-080, D-082 to D-086, with t
 
 ---
 
-## Phase 11 — Flutter Android app
+## Phase 11 — Flutter Android app 🚧 (in progress; not complete)
 It can start in parallel after P3 using a mocked API from the OpenAPI schema, but it is integrated feature by feature as the backend phases complete.
-**Prerequisites:** ✅ Q-015 (resolved by D-088). ✅ C-006 (D-049). 🟡 C-002 (the other §25 filters wait for the owner). ✅ C-014 (D-072). The owner's explicit P11 implementation go-ahead.
+**Prerequisites:** ✅ Q-015 (resolved by D-088). ✅ C-006 (D-049). 🟡 C-002 (the other §25 filters wait for the owner). ✅ C-014 (D-072). ✅ The owner's explicit P11 implementation go-ahead (the foundation, 2026-10-05, D-090); every later feature gate needs, and so far has had, its own go-ahead.
 **Visual design (frozen, D-088):** [`docs/design/`](design/) (P11_UI_DECISIONS, P11_UI_DESIGN_SYSTEM, P11_UI_SCREEN_SPEC, P11_UI_STATE_SPEC). UI_SPEC defines behaviour, wording and data.
 **Open dependencies (none resolved; details in `docs/design/P11_UI_DECISIONS.md` §3 D). Contract additions need the owner's approval before they are built.**
-- *A. Before any Flutter implementation:* the owner's explicit P11 implementation go-ahead (the design is frozen and the documentation is consistent).
+- *A. Before any Flutter implementation:* ✅ the owner's explicit P11 implementation go-ahead (given for the foundation on 2026-10-05, D-090; each feature gate since has had its own go-ahead).
 - *B. Before particular P11 features:*
   - ✅ B6, the per-IP rate limit on `/v1/auth/refresh` (approved, D-046): built on `feature/p11-auth` (owner go-ahead 2026-10-06; D-091) before auth integration.
   - D-1, consent-document text delivery: before the terms gate end to end.
@@ -575,10 +575,19 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 **P11 foundation status (2026-10-05):** implemented on `feature/p11-foundation` (not merged; D-090): the Flutter project (`mobile/`, `com.strading.app`, API 24, no release signing), the Cyprus Clay tokens, clay rules and reusable components, the value-amount components, the shell and routing (5 tabs, Message Box), the API client (envelope, typed failures, idempotent actions, read retries, offline detection, redacted logging), Keystore-backed token storage and session cleanup, the integrity abstraction (local/test/dev stub only), the pinning policy (no pins shipped) and FLAG_SECURE support. `flutter analyze` clean; unit and widget tests pass. Feature work waits for the next explicit gate.
 **P11 authentication status (2026-10-06):** implemented on `feature/p11-auth` (from `feature/p11-foundation` at `c5e14d4`; not merged): B6 (D-091) and the consumer sign-in (D-092): splash and session restore, phone, code and username steps through the local Firebase Auth emulator, refresh and sign out, the session-ended, session-unavailable, integrity, terms-gate (D-1 open: nothing can be accepted) and restricted-account states. Session replaced waits for Q-067. Every other feature waits for its own gate.
 **P11 authentication device verification (2026-10-07, D-093):** debug APK on an Android 16 phone over USB (`adb reverse`); every sign-in state verified on the device; nine Android/accessibility defects found and fixed with regression tests; no release build, AAB, keystore or production Firebase.
-**P11 HOME and BUY on `feature/p11-home-buy` (2026-10-07, D-094; not merged):** HOME (identity, Total Purchase Rewards, Bought/Sold/Listed), BUY discovery (server bands and sort), product detail, reviews, product report and the Buy confirmation entry, which stops before checkout (no order, no route choice: D-5). Waiting on contract fields (D-4): the Bought licence pill and resale badge, the Sold settlement status and the live active-order strip. Report attachments wait for the upload gate; review posting waits for MY.
+**P11 HOME and BUY on `feature/p11-home-buy` (2026-10-07, D-094; not merged):** HOME (identity, Total Purchase Rewards, Bought/Sold/Listed), BUY discovery (server bands and sort), product detail, reviews, product report and the Buy confirmation entry, which stops before checkout (no order, no route choice: D-5). Waiting on contract fields (D-4): the Bought licence pill and resale badge, the Sold settlement status and the live active-order strip. Report attachments wait for the upload gate; review posting waits for MY (since built as the review composer in TEAM + MY CORE, D-098, which waits on a review-eligibility field).
+**P11 HOME and BUY device verification (2026-10-11, D-095):** debug APK on the Android 16 phone; every HOME and BUY state verified on the device; four device defects (F1 reading order, F3 unlabelled overflow, F4 sheets under the tab bar, F5 large-text actions) fixed with regression tests; owner instructions: the report confirmation no longer adds the "not illegal" line, and one's own listing stays visible but can never be bought (already enforced).
 **P11 SELL CORE (2026-10-12, D-096, branch `feature/p11-sell`):** Sell hub, the 11-step listing wizard (product, signed upload with server checks, rights declaration and evidence, moderation; then licence and price with the server limit, payment destinations, preview, publish), My products, My listings with edit, publish and cancel, payment destinations (bank, UPI, QR; remove, reactivate) and step-up with the same idempotency key. Seller active orders, resale listings (`resale_eligible`, D-4) and checkout stay in later gates. Owner decision D-097 (automatic approval of new products when the checks pass) is a separate backend step after SELL CORE.
 **P11 TEAM + MY CORE (2026-10-12, D-098, branch `feature/p11-team-my-core`):** TEAM (referral code, dashboard, Level A and Level B, commission history, milestones link), MY core (rewards panel, behaviour points with history, rules and help request, promotional bonus line, milestone boxes with claim, Balance Record, purchases, sales, reward and commission histories, sessions, privacy, account settings, Terms and Privacy Policy access (text pending D-1), log out) and the review composer (waiting on a review-eligibility field). Owned Things, Customer Care, refunds, Message Box, Orders and the D-097 backend step stay in later gates.
-**P11 HOME and BUY device verification (2026-10-11, D-095):** debug APK on the Android 16 phone; every HOME and BUY state verified on the device; four device defects (F1 reading order, F3 unlabelled overflow, F4 sheets under the tab bar, F5 large-text actions) fixed with regression tests; owner instructions: the report confirmation no longer adds the "not illegal" line, and one's own listing stays visible but can never be bought (already enforced).
+**P11 overall status (2026-10-12):** not complete. Foundation, Authentication, Home + Buy, SELL Core and TEAM + MY Core are reported complete on their own feature branches (none merged into `develop`). Still to come, each behind its own owner go-ahead:
+- Owned Things library, the secure viewers (photo, PDF/eBook, video, audio) and the licence certificate (D-019, D-071, D-072), including MY's offline Owned Things exception and the "Sell this item" entry (needs `resale_eligible`, D-4).
+- Message Box (needs the C-8 section filter on the server for section filtering).
+- Customer Care (tickets, messages, attachments) and refunds (buyer case status, seller refund instruction and evidence).
+- Orders, checkout, buyer payment instruction and evidence (D-5), order status, the seller active-order workflow and seller evidence (D-3, D-4), and "payment not received".
+- D-097 automatic approval of new products: a backend step that needs its own explicit authorization.
+- Release-stage and integration items: maintenance and banners (Q-063), App Links and referral attribution (D-6, Q-064, Q-065), session replaced (Q-067), push registration (D-10), the Play Integrity scope (Q-066), and the release build with R8 and signing (Q-064, D-089). The Phase 11 verification items that need these (release APK inspection, pinning MITM test, deep-link tests) are outstanding.
+- Missing backend fields recorded by the gates: D-4 display fields (settlement status on Sold rows, licence pill and resale badge, `resale_eligible`, Owned Things last sync time, allowed product types, enum-typed statuses), `next_action` on order summaries, the D-3 seller-evidence deadline, a listing's current payment destinations, a "destination in use" flag, a licence-type catalogue, a review-eligibility field on orders, the D-1 consent-text endpoint and the C-8 section filter.
+- Open decisions, unresolved: D-1, D-3, D-4, C-8, D-5, D-6, Q-001, Q-063, Q-064, Q-065, Q-066, Q-067 (and Q-060 for Phase 11A).
 **Scope:** everything in [UI_SPEC.md](UI_SPEC.md):
 - auth, the 5 tabs, product detail, the checkout/evidence flow and states, the sell wizard, team, my, Owned Things
 - the secure viewer (D-019), message box, support, behaviour history, the Balance Record (D-084: Income/Expense tabs, chips, remaining selling capacity, empty states)
@@ -597,14 +606,14 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 
 ---
 
-## Phase 11A — Android Super Admin app (owner, D-083 item 4)
+## Phase 11A — Android Super Admin app (owner, D-083 item 4) — not started
 **Prerequisites:** P10 (the admin-api and its sessions); 🟡 Q-060 (distribution and device security).
 **Scope:** a separate Android app for the Super Admin only, never part of the consumer APK (§61), on the admin-api: the D-082 login and recovery, the 12-hour rotating-refresh session (D-083 item 3), step-up for sensitive actions, and the Super Admin panel's queues and actions.
 **Verification:** the consumer APK contains no admin code (automated scan); logout revokes the session; re-login is required after 12 hours; a password or factor change revokes the app's session.
 
 ---
 
-## Phase 12 — Infrastructure and delivery (cloud)
+## Phase 12 — Infrastructure and delivery (cloud) — not started
 **Prerequisites:** the owner explicitly authorizes cloud work and supplies project, billing and domains **through the console or their own tooling, never by pasting secrets into chat**. 🟡 Q-042 (phone-key custody).
 **Carried-in follow-ups (D-045, D-046):**
 - the Play Integrity API verifier, **dependent on Q-064**: the consumer app is distributed as an APK only (D-089), and how integrity is attested for an APK not installed from Google Play is unresolved;
@@ -626,7 +635,7 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 
 ---
 
-## Phase 13 — Security assurance and legal gates
+## Phase 13 — Security assurance and legal gates — not started
 **Scope:** DAST, API fuzzing, dependency and container scanning, load and concurrency testing on staging, a threat-model review (all 28 threats, SECURITY_MODEL.md), a **professional penetration test** (§81), privacy review (§66) and account-deletion flow (Q-022).
 **Gates:**
 - Q-001 (store/billing compliance).
@@ -635,7 +644,7 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 
 ---
 
-## Phase 14 — Production readiness
+## Phase 14 — Production readiness — not started
 Prod environment, production secrets set by the owner, monitoring and on-call alerts, DR plan tested, the admin team onboarded through invitations, and staffing for the payment review queue (D-060, D-064 item 4). Launch requires the owner's explicit go-ahead.
 
 ### Runtime-dependency and evidence-policy checklist (owner, D-064 item 8) — every item must pass before production

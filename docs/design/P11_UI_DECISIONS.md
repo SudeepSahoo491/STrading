@@ -469,7 +469,7 @@ conflict (D-5) stays open.
 2. The brand design stage (C-5 approved as a separate stage); P11 may use a typographic placeholder until it delivers.
 3. D-1 (consent document delivery) for the terms screens.
 4. ~~Recording the approval in the authoritative documents~~ **Done (2026-10-05):** D-088 and D-089 in DECISIONS; UI_SPEC and ASSUMPTIONS updated; the stale UI_SPEC lines corrected in the documentation clean-up. D-5 stays open.
-5. The owner's explicit P11 implementation go-ahead.
+5. ~~The owner's explicit P11 implementation go-ahead~~ **Done (2026-10-05):** the foundation go-ahead (D-090); each feature gate gets its own go-ahead.
 
 The other D items do not block starting P11: each affected element is designed to appear only when
 the API supplies it.
