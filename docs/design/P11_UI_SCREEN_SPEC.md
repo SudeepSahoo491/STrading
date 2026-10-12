@@ -262,6 +262,10 @@ link to the rules.
 ### 6.2 Listing wizard (full-screen flow; WizardStepper "Step n of 11")
 Bottom bar on every step: secondary "Back", primary "Continue" (validation errors from the server
 appear inline on the step).
+**As built (D-096):** the API creates a product with its name, description and tags and has no
+product update, so "Description and tags" is step 3 and "Upload" step 4; a listing can only be
+created for an approved product, so steps 8–11 continue from My products after moderation (step 8 is
+"Licence and price": the two V1 licence types, then the price).
 
 | Step | Layout | Data |
 |---|---|---|
