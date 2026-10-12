@@ -1,0 +1,47 @@
+# Flutter CI for the consumer app (P11, `mobile/`): dependencies from the committed lockfile,
+# the format check, static analysis and the unit and widget tests (`test/`). The end-to-end
+# tests in `test_e2e/` need the local compose stack and are not run here. No release build,
+# signing or deployment (APK-only distribution and signing are open decisions, D-089, Q-064).
+# Actions are pinned to exact release tags, as in backend-ci.
+name: flutter-ci
+
+on:
+  push:
+    branches: ["feature/**"]
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The toolchain recorded for P11 (D-090).
+  FLUTTER_VERSION: "3.32.5"
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  analyze-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2.21.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Dependencies (committed lockfile)
+        run: flutter pub get --enforce-lockfile
+      - name: Format
+        run: dart format --set-exit-if-changed .
+      - name: Analyze
+        run: flutter analyze
+      - name: Unit and widget tests
+        run: flutter test
