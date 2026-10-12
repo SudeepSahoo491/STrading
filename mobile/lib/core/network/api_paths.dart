@@ -27,6 +27,27 @@ abstract final class ApiPaths {
   static const String productReviews = '/v1/products/{product_id}/reviews';
   static const String productReport = '/v1/products/{product_id}/report';
 
+  // SELL (UI_SPEC §7; screen spec §6).
+  static const String authStepUp = '/v1/auth/step-up';
+  static const String products = '/v1/products';
+  static const String myProducts = '/v1/me/products';
+  static const String productDetail = '/v1/products/{product_id}';
+  static const String productVersions = '/v1/products/{product_id}/versions';
+  static const String productRights = '/v1/products/{product_id}/rights';
+  static const String rightsDeclaration = '/v1/products/{product_id}/rights-declaration';
+  static const String rightsEvidence = '/v1/products/{product_id}/rights-evidence';
+  static const String productSubmit = '/v1/products/{product_id}/submit';
+  static const String uploads = '/v1/uploads';
+  static const String declarationPolicy = '/v1/rights-declarations/current';
+  static const String listingLimit = '/v1/listings/resale-preview';
+  static const String listingPublish = '/v1/listings/{listing_id}/publish';
+  static const String listingCancel = '/v1/listings/{listing_id}/cancel';
+  static const String listingDestinations = '/v1/listings/{listing_id}/payment-destinations';
+  static const String paymentDestinations = '/v1/payment-destinations';
+  static const String destinationQrUploads = '/v1/payment-destinations/qr-uploads';
+  static const String paymentDestination = '/v1/payment-destinations/{destination_id}';
+  static const String destinationReactivate = '/v1/payment-destinations/{destination_id}/reactivate';
+
   static const List<String> all = [
     authStart,
     authVerify,
@@ -41,6 +62,25 @@ abstract final class ApiPaths {
     listingDetail,
     productReviews,
     productReport,
+    authStepUp,
+    products,
+    myProducts,
+    productDetail,
+    productVersions,
+    productRights,
+    rightsDeclaration,
+    rightsEvidence,
+    productSubmit,
+    uploads,
+    declarationPolicy,
+    listingLimit,
+    listingPublish,
+    listingCancel,
+    listingDestinations,
+    paymentDestinations,
+    destinationQrUploads,
+    paymentDestination,
+    destinationReactivate,
   ];
 
   /// The backend's public ID format (`LST-…`, `PRD-…`), as in `OrderCreateIn`.
@@ -51,6 +91,28 @@ abstract final class ApiPaths {
   static String reviews(String productId) => _fill(productReviews, 'product_id', productId);
 
   static String report(String productId) => _fill(productReport, 'product_id', productId);
+
+  static String product(String productId) => _fill(productDetail, 'product_id', productId);
+
+  static String versions(String productId) => _fill(productVersions, 'product_id', productId);
+
+  static String rights(String productId) => _fill(productRights, 'product_id', productId);
+
+  static String declaration(String productId) => _fill(rightsDeclaration, 'product_id', productId);
+
+  static String evidence(String productId) => _fill(rightsEvidence, 'product_id', productId);
+
+  static String submit(String productId) => _fill(productSubmit, 'product_id', productId);
+
+  static String publish(String listingId) => _fill(listingPublish, 'listing_id', listingId);
+
+  static String cancel(String listingId) => _fill(listingCancel, 'listing_id', listingId);
+
+  static String destinationsOf(String listingId) => _fill(listingDestinations, 'listing_id', listingId);
+
+  static String destination(String destinationId) => _fill(paymentDestination, 'destination_id', destinationId);
+
+  static String reactivate(String destinationId) => _fill(destinationReactivate, 'destination_id', destinationId);
 
   static String _fill(String template, String name, String id) {
     if (!publicId.hasMatch(id)) throw ArgumentError.value(id, name, 'is not a public ID');

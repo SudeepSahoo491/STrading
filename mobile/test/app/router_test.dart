@@ -64,6 +64,19 @@ void main() {
     expect(Routes.isKnown(Routes.listing(listingA)), isTrue);
     expect(Routes.isKnown(Routes.reviews(productA)), isTrue);
     expect(Routes.isKnown('/buy/listing/a/b'), isFalse);
+    for (final location in [
+      Routes.sellNew,
+      Routes.sellListings,
+      Routes.sellProducts,
+      Routes.sellDestinations,
+      Routes.sellAddDestination,
+      Routes.sellListing(listingA),
+      Routes.sellProduct(productA),
+      Routes.sellCreateListing(productA),
+    ]) {
+      expect(Routes.isKnown(location), isTrue, reason: location);
+    }
+    expect(Routes.isKnown('/sell/listings/a/b'), isFalse);
   });
 
   testWidgets('wide screens use the navigation rail', (tester) async {

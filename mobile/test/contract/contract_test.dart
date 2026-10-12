@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strading/core/network/api_paths.dart';
+import 'package:strading/features/sell/data/sell_models.dart';
+import 'package:strading/features/sell/data/sell_repository.dart';
 
 /// Guards that keep the consumer app inside its contract and free of admin code.
 void main() {
@@ -70,6 +72,123 @@ void main() {
     };
     for (final entry in read.entries) {
       expect(fields(entry.key), containsAll(entry.value), reason: entry.key);
+    }
+  });
+
+  test('every field SELL sends or reads exists in the committed contract schemas', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final schemas = (contract['components']! as Map<String, Object?>)['schemas']! as Map<String, Object?>;
+    Map<String, Object?> properties(String name) =>
+        (schemas[name]! as Map<String, Object?>)['properties']! as Map<String, Object?>;
+    const used = {
+      // Responses read by the SELL models.
+      'ProductOut': [
+        'product_id',
+        'product_type',
+        'title',
+        'description',
+        'tags',
+        'status',
+        'moderation_status',
+        'current_version',
+      ],
+      'VersionOut': ['version_id', 'version_no', 'status', 'rejection_reason', 'preview_url'],
+      'ProductListOut': ['items', 'next_cursor'],
+      'ProductSummaryOut': [
+        'product_id',
+        'product_type',
+        'title',
+        'status',
+        'moderation_status',
+        'current_version_status',
+        'created_at',
+      ],
+      'DeclarationPolicyOut': ['version', 'texts'],
+      'DeclarationTextsOut': ['ORIGINAL_CREATION', 'LICENSED_RESALE'],
+      'RightsOut': ['origin_type', 'verification_status', 'evidence_status', 'evidence'],
+      'EvidenceOut': ['evidence_id', 'evidence_type', 'status', 'review_status', 'rejection_reason'],
+      'UploadOut': ['upload_id', 'method', 'signed_put_url', 'required_headers', 'expires_at'],
+      'ListingLimitOut': ['max_allowed', 'min_allowed', 'within_limit', 'explanation'],
+      'ListingOut': [
+        'listing_id',
+        'product_id',
+        'listing_type',
+        'source_license_id',
+        'title',
+        'description',
+        'display_title',
+        'display_description',
+        'price',
+        'licence',
+        'status',
+        'available_to_buyers',
+        'created_at',
+        'published_at',
+        'sold_at',
+        'cancelled_at',
+      ],
+      'ListingSummaryOut': ['listing_id', 'listing_type', 'title', 'price', 'status', 'created_at'],
+      'ListingDestinationsOut': ['destination_ids'],
+      'DestinationOut': [
+        'destination_id',
+        'type',
+        'status',
+        'beneficiary_name',
+        'account_last4',
+        'ifsc',
+        'upi_vpa_masked',
+        'qr_status',
+        'usable',
+      ],
+      'DestinationListOut': ['items', 'max_destinations'],
+      'StepUpOut': ['step_up_valid_until'],
+      // Request bodies the SELL repository sends (each model forbids unknown fields).
+      'ProductCreateIn': ['product_type', 'title', 'description', 'tags'],
+      'UploadIn': ['purpose', 'product_id', 'file_name', 'content_type', 'size_bytes'],
+      'VersionIn': ['upload_id'],
+      'DeclarationIn': ['origin_type', 'declaration_version', 'licensed_resale'],
+      'LicensedResaleIn': [
+        'external_rights_holder',
+        'external_licence_id',
+        'external_licence_name',
+        'claimed_resale_allowed',
+        'claimed_transfer_allowed',
+        'external_licence_expires_at',
+      ],
+      'strading__api__routes__product_schemas__EvidenceIn': ['upload_id', 'evidence_type'],
+      'ListingLimitIn': ['listing_type', 'product_id', 'source_license_id', 'price_paise'],
+      'ListingCreateIn': ['listing_type', 'product_id', 'licence_type_code', 'price_paise'],
+      'ListingUpdateIn': ['display_title', 'display_description', 'price_paise'],
+      'ListingDestinationsIn': ['destination_ids'],
+      'FileIn': ['file_name', 'content_type', 'size_bytes'],
+      'DestinationCreateIn': ['type', 'beneficiary_name', 'account_number', 'ifsc', 'upi_vpa', 'qr_upload_id'],
+      'StepUpIn': ['firebase_id_token'],
+    };
+    for (final entry in used.entries) {
+      expect(properties(entry.key).keys, containsAll(entry.value), reason: entry.key);
+    }
+    List<Object?> enumOf(String schema, String field) =>
+        (properties(schema)[field]! as Map<String, Object?>)['enum']! as List<Object?>;
+    expect(enumOf('ProductCreateIn', 'product_type'), kProductTypes, reason: 'the wizard offers the contract types');
+    expect(
+      enumOf('strading__api__routes__product_schemas__EvidenceIn', 'evidence_type'),
+      EvidenceType.values.map((t) => t.code),
+    );
+    expect(enumOf('UploadIn', 'purpose'), UploadPurpose.values.map((p) => p.code));
+  });
+
+  test('SELL never touches orders, checkout or payment evidence (later gates)', () {
+    for (final file in sources('lib/features/sell', {'.dart'})) {
+      final text = file.readAsStringSync();
+      for (final banned in [
+        'ApiPaths.orders',
+        '/v1/orders',
+        'evidence-uploads',
+        'seller-payment-evidence',
+        'payment-not-received',
+      ]) {
+        expect(text.contains(banned), isFalse, reason: '${file.path} references $banned');
+      }
     }
   });
 

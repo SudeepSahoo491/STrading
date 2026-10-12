@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show SocketException;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:strading/core/config/app_config.dart';
@@ -137,7 +138,8 @@ class FakePhoneVerifier implements PhoneVerifier {
 
 /// A container wired like bootstrap, with fakes at the edges.
 class AuthHarness {
-  AuthHarness({String environment = 'local', DateTime? now}) : _now = now ?? DateTime.utc(2026, 10, 6, 12) {
+  AuthHarness({String environment = 'local', DateTime? now, List<Override> overrides = const []})
+    : _now = now ?? DateTime.utc(2026, 10, 6, 12) {
     container = ProviderContainer(
       overrides: [
         appConfigProvider.overrideWithValue(
@@ -159,6 +161,7 @@ class AuthHarness {
         phoneVerifierProvider.overrideWithValue(verifier),
         sessionGuardProvider.overrideWith((ref) => ref.watch(sessionManagerProvider)),
         clockProvider.overrideWithValue(() => _now),
+        ...overrides,
       ],
     );
   }

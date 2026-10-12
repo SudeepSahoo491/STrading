@@ -23,7 +23,29 @@ abstract final class Routes {
 
   static String reviews(String productId) => '$buy/product/${Uri.encodeComponent(productId)}/reviews';
 
-  static final List<RegExp> _featurePaths = [RegExp(r'^/buy/listing/[^/]+$'), RegExp(r'^/buy/product/[^/]+/reviews$')];
+  // SELL sub-pages (screen spec §6). The wizard and the destination form are full-screen
+  // flows above the shell; the lists and the listing detail stay in the Sell tab.
+  static const String sellNew = '$sell/new';
+  static const String sellListings = '$sell/listings';
+  static const String sellProducts = '$sell/products';
+  static const String sellDestinations = '$sell/destinations';
+  static const String sellAddDestination = '$sell/destinations/new';
+
+  static String sellListing(String listingId) => '$sellListings/${Uri.encodeComponent(listingId)}';
+
+  /// Continue a product (draft, in moderation or approved) from My products.
+  static String sellProduct(String productId) => '$sell/product/${Uri.encodeComponent(productId)}';
+
+  /// The listing part of the wizard for an approved product (steps 8–11).
+  static String sellCreateListing(String productId) => '${sellProduct(productId)}/list';
+
+  static final List<RegExp> _featurePaths = [
+    RegExp(r'^/buy/listing/[^/]+$'),
+    RegExp(r'^/buy/product/[^/]+/reviews$'),
+    RegExp(r'^/sell/(new|listings|products|destinations|destinations/new)$'),
+    RegExp(r'^/sell/listings/[^/]+$'),
+    RegExp(r'^/sell/product/[^/]+(/list)?$'),
+  ];
 
   // Authentication (UI_SPEC §2; screen spec §1). The session state decides which of
   // these is shown; the user never navigates to them directly.

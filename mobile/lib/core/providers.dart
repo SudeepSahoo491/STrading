@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'config/app_config.dart';
+import 'files/document_picker.dart';
+import 'files/file_uploader.dart';
 import 'logging/app_logger.dart';
 import 'network/api_client.dart';
 import 'network/connectivity.dart';
@@ -49,5 +51,17 @@ final apiClientProvider = Provider<ApiClient>(
     reachability: ref.watch(connectivityProvider.notifier),
     logger: ref.watch(loggerProvider),
     sessionGuard: () => ref.read(sessionGuardProvider),
+  ),
+);
+
+/// The system document picker for uploads (SELL); tests override it.
+final documentPickerProvider = Provider<DocumentPicker>((ref) => PlatformDocumentPicker());
+
+/// Signed-URL uploads through the app's own HTTP client.
+final fileUploaderProvider = Provider<FileUploader>(
+  (ref) => FileUploader(
+    httpClient: ref.watch(httpClientProvider),
+    config: ref.watch(appConfigProvider),
+    logger: ref.watch(loggerProvider),
   ),
 );

@@ -17,6 +17,13 @@ import '../features/buy/presentation/buy_page.dart';
 import '../features/buy/presentation/product_detail_page.dart';
 import '../features/buy/presentation/reviews_page.dart';
 import '../features/home/presentation/home_page.dart';
+import '../features/sell/presentation/add_destination_page.dart';
+import '../features/sell/presentation/destinations_page.dart';
+import '../features/sell/presentation/listing_wizard_page.dart';
+import '../features/sell/presentation/my_listings_page.dart';
+import '../features/sell/presentation/my_products_page.dart';
+import '../features/sell/presentation/product_wizard_page.dart';
+import '../features/sell/presentation/sell_hub_page.dart';
 import 'placeholder_page.dart';
 import 'routes.dart';
 import 'shell.dart';
@@ -29,6 +36,8 @@ abstract interface class RouteGuard {
 }
 
 GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
+  // Full-screen flows (the listing wizard, the destination form) cover the shell.
+  final root = GlobalKey<NavigatorState>(debugLabel: 'root');
   StatefulShellBranch branch(String path, Widget page, {List<RouteBase> routes = const []}) => StatefulShellBranch(
     routes: [
       GoRoute(
@@ -40,6 +49,7 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
   );
 
   return GoRouter(
+    navigatorKey: root,
     initialLocation: initialLocation ?? (guard == null ? Routes.home : Routes.splash),
     refreshListenable: guard?.refresh,
     redirect: (context, state) {
@@ -73,7 +83,41 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
               ),
             ],
           ),
-          branch(Routes.sell, const TabPlaceholderPage(title: 'Sell')),
+          branch(
+            Routes.sell,
+            const SellHubPage(),
+            routes: [
+              GoRoute(path: 'new', parentNavigatorKey: root, builder: (context, state) => const ProductWizardPage()),
+              GoRoute(
+                path: 'listings',
+                builder: (context, state) => const MyListingsPage(),
+                routes: [
+                  GoRoute(
+                    path: ':listingId',
+                    builder: (context, state) => SellerListingPage(listingId: state.pathParameters['listingId']!),
+                  ),
+                ],
+              ),
+              GoRoute(path: 'products', builder: (context, state) => const MyProductsPage()),
+              // Siblings, not children: each full-screen flow is pushed on its own.
+              GoRoute(
+                path: 'product/:productId',
+                parentNavigatorKey: root,
+                builder: (context, state) => ProductWizardPage(productId: state.pathParameters['productId']),
+              ),
+              GoRoute(
+                path: 'product/:productId/list',
+                parentNavigatorKey: root,
+                builder: (context, state) => ListingWizardPage(productId: state.pathParameters['productId']!),
+              ),
+              GoRoute(path: 'destinations', builder: (context, state) => const DestinationsPage()),
+              GoRoute(
+                path: 'destinations/new',
+                parentNavigatorKey: root,
+                builder: (context, state) => const AddDestinationPage(),
+              ),
+            ],
+          ),
           branch(Routes.team, const TabPlaceholderPage(title: 'Team')),
           branch(Routes.my, TabPlaceholderPage(title: 'My', content: guard == null ? null : const SignOutButton())),
         ],

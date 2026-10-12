@@ -11,6 +11,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/network/api_paths.dart';
 import '../../../core/network/idempotency.dart';
+import '../../../core/network/json_fields.dart';
 import '../../../core/security/secure_store.dart';
 import '../../../core/security/token_store.dart';
 import 'auth_models.dart';
@@ -114,6 +115,19 @@ class AuthRepository {
   Future<void> logout() => _api.send('POST', ApiPaths.authLogout);
 
   Future<Account> me() async => Account.fromJson((await _api.get(ApiPaths.me)).data);
+
+  /// Step-up (PDF §48; state spec §2 STEP-UP REQUIRED): proves a fresh phone OTP on this
+  /// session before a sensitive action (payment destinations, listings at ₹5,000 or
+  /// more). Returns when the step-up stays valid; the action is then retried.
+  Future<DateTime> stepUp(String firebaseIdToken) async {
+    final response = await _api.send(
+      'POST',
+      ApiPaths.authStepUp,
+      body: {'firebase_id_token': firebaseIdToken},
+      integrity: true,
+    );
+    return response.object.time('step_up_valid_until');
+  }
 
   ApiFailure _protocol() => const ApiFailure(kind: ApiFailureKind.protocol, message: 'Unexpected response.');
 }
