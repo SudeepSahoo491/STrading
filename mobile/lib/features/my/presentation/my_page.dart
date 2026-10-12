@@ -1,0 +1,483 @@
+/// The MY tab root (UI_SPEC §9; screen spec §8.1): the account header, the rewards panel,
+/// behaviour points, the promotional bonus line, the referral milestone boxes and the
+/// list groups (Records, Account, Legal) with Log out.
+///
+/// * Every amount, state and count is the server's. Total Reward and its two components
+///   come from `GET /v1/rewards/summary` (C-014, D-072) and are labelled rewards; the
+///   promotional bonus and milestone credits are capacity credits on a flat dashed
+///   boundary, never part of Total Reward and never cash (D-070, D-080).
+/// * Restricted: a banner; history, rewards and commission stay available (D-076).
+/// * Offline: MY shows the offline state. The Owned Things library (the one section that
+///   stays visible offline, D-071), Customer Care and refund cases arrive with their own
+///   feature gates and are not part of this screen yet.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
+
+import '../../../app/routes.dart';
+import '../../../core/format/display_format.dart';
+import '../../../core/network/connectivity.dart';
+import '../../../design/design.dart';
+import '../../auth/application/session_controller.dart';
+import '../../auth/data/auth_models.dart';
+import '../../home/application/home_providers.dart';
+import '../../shared/account_scope.dart';
+import '../../shared/loading.dart';
+import '../../shared/record_list.dart';
+import '../../shared/screen_parts.dart';
+import '../../team/application/team_providers.dart';
+import '../application/my_providers.dart';
+import '../data/my_models.dart';
+import 'milestones.dart';
+
+abstract final class MyText {
+  static const String restricted = 'Your account is restricted. Your history, rewards and commission stay available.';
+  static const String bonusLocked = 'Locked while your account is restricted';
+  static const String bonusRevoked = 'No longer usable';
+  static const String rewardsNote = 'Rewards are platform credits, not cash.';
+}
+
+class MyPage extends ConsumerWidget {
+  const MyPage({super.key});
+
+  Future<void> _refresh(WidgetRef ref) async {
+    await Future.wait([
+      refreshAccount(ref),
+      ref.read(rewardsOverviewProvider.notifier).refresh(),
+      ref.read(behaviourProvider.notifier).refresh(),
+      ref.read(rewardHistoryProvider.notifier).refresh(),
+      ref.read(milestonesProvider.notifier).refresh(),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offline = ref.watch(connectivityProvider) == ConnectivityStatus.offline;
+    final account = ref.watch(signedInAccountProvider);
+    final behaviour = ref.watch(behaviourProvider).value;
+    final restricted = (account?.isRestricted ?? false) || (behaviour?.restricted ?? false);
+    final side = recordSideMargin(context);
+    return ClayScope(
+      child: Scaffold(
+        appBar: const StTabTopBar(title: 'My', messageBox: MessageBoxButton()),
+        body: ReconnectRefresher(
+          onReconnect: () => _refresh(ref),
+          child: RefreshIndicator(
+            onRefresh: () => _refresh(ref),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(side, Space.s2, side, Space.s8),
+              children: [
+                const OfflineBanner(),
+                if (offline)
+                  StOfflineState(onRetry: () => _refresh(ref))
+                else ...[
+                  if (account != null) AccountHeader(account: account),
+                  const SizedBox(height: Space.s4),
+                  if (restricted) ...[
+                    StBanner(
+                      family: StatusFamily.restricted,
+                      icon: Symbols.lock_rounded,
+                      message: MyText.restricted,
+                      action: StButton.text(label: 'Details', onPressed: () => context.push(Routes.myBehaviour)),
+                    ),
+                    const SizedBox(height: Space.s4),
+                  ],
+                  const RewardsPanel(),
+                  const SizedBox(height: Space.s4),
+                  const _BehaviourCard(),
+                  const _BonusLine(),
+                  const SectionHeading('Referral milestones'),
+                  const MilestoneBoxes(),
+                  const SectionHeading('Records'),
+                  const _LinkGroup(
+                    links: [
+                      _Link(Symbols.receipt_long_rounded, 'Balance Record', Routes.myBalanceRecord),
+                      _Link(Symbols.shopping_bag_rounded, 'Purchases', Routes.myPurchases),
+                      _Link(Symbols.sell_rounded, 'Sales', Routes.mySales),
+                      _Link(null, 'Reward history', Routes.myRewards),
+                      _Link(null, 'Commission history', Routes.myCommissions),
+                    ],
+                  ),
+                  const SectionHeading('Account'),
+                  const _LinkGroup(
+                    links: [
+                      _Link(Symbols.devices_rounded, 'Security & sessions', Routes.mySessions),
+                      _Link(Symbols.shield_person_rounded, 'Privacy', Routes.myPrivacy),
+                      _Link(Symbols.manage_accounts_rounded, 'Account settings', Routes.myAccount),
+                    ],
+                  ),
+                  const SectionHeading('Legal'),
+                  const _LinkGroup(
+                    links: [
+                      _Link(Symbols.gavel_rounded, 'Terms', Routes.myTerms),
+                      _Link(Symbols.policy_rounded, 'Privacy Policy', Routes.myPrivacyPolicy),
+                    ],
+                  ),
+                  const SizedBox(height: Space.s4),
+                  const LogOutRow(),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The account header: avatar tile, username, UID (copy) and the last four phone digits.
+class AccountHeader extends StatelessWidget {
+  const AccountHeader({required this.account, super.key});
+
+  final Account account;
+
+  Future<void> _copyUid(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: account.publicId));
+    if (context.mounted) showStSnackbar(context, 'UID copied');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Row(
+      children: [
+        StAvatarTile(username: account.username),
+        const SizedBox(width: Space.s3),
+        Expanded(
+          child: Semantics(
+            container: true,
+            header: true,
+            label: '${account.username}, UID ${spellOut(account.publicId)}, Phone ending ${account.phoneLast4}',
+            excludeSemantics: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(account.username, style: AppType.titleL.copyWith(color: colors.textPrimary)),
+                Text(account.publicId, style: AppType.monoId.copyWith(color: colors.textSecondary)),
+                Text('•••${account.phoneLast4}', style: AppType.bodyS.copyWith(color: colors.textSecondary)),
+              ],
+            ),
+          ),
+        ),
+        Semantics(
+          container: true,
+          button: true,
+          label: 'Copy UID',
+          onTap: () => _copyUid(context),
+          excludeSemantics: true,
+          child: SizedBox.square(
+            dimension: Sizes.touch,
+            child: IconButton(
+              onPressed: () => _copyUid(context),
+              icon: Icon(Symbols.content_copy_rounded, size: 21, color: colors.primary),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Total Reward Earned Today" and "Total Reward", each with Purchase Rewards and
+/// Confirmed Referral Commission beneath (C-014, D-072). A subtle card, never elevated.
+class RewardsPanel extends ConsumerWidget {
+  const RewardsPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = AppColors.of(context);
+    final state = ref.watch(rewardsOverviewProvider);
+    final value = state.value;
+    if (value == null) {
+      if (state.phase == LoadPhase.failed) {
+        return StCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Text("Couldn't load your rewards", style: AppType.bodyM.copyWith(color: colors.textSecondary)),
+              ),
+              StButton.text(label: 'Retry', onPressed: ref.read(rewardsOverviewProvider.notifier).refresh),
+            ],
+          ),
+        );
+      }
+      return const DelayedSkeleton(child: SkeletonRows(count: 2));
+    }
+    final columns = [
+      _RewardColumn(title: 'Total Reward Earned Today', totals: value.today),
+      _RewardColumn(title: 'Total Reward', totals: value.total),
+    ];
+    return StCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (stacksAtTextScale(context)) ...[
+            columns[0],
+            const Divider(height: Space.s6),
+            columns[1],
+          ] else
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: columns[0]),
+                  const VerticalDivider(width: Space.s6),
+                  Expanded(child: columns[1]),
+                ],
+              ),
+            ),
+          const SizedBox(height: Space.s3),
+          NoteText(value.label ?? MyText.rewardsNote, style: AppType.caption.copyWith(color: colors.textTertiary)),
+        ],
+      ),
+    );
+  }
+}
+
+class _RewardColumn extends StatelessWidget {
+  const _RewardColumn({required this.title, required this.totals});
+
+  final String title;
+  final RewardTotals totals;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    Widget part(String label, String display) => Padding(
+      padding: const EdgeInsets.only(top: Space.s1),
+      child: Wrap(
+        spacing: Space.s1,
+        children: [
+          Text('$label:', style: AppType.bodyS.copyWith(color: colors.textSecondary)),
+          Text(display, style: AppType.amountS.copyWith(color: colors.credit)),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      label:
+          '$title, ${totals.totalReward.display}, platform credit. Purchase Rewards ${totals.purchaseRewards.display}. '
+          'Confirmed Referral Commission ${totals.confirmedCommission.display}.',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: AppType.labelM.copyWith(color: colors.textSecondary)),
+          const SizedBox(height: Space.s1),
+          Row(
+            children: [
+              CreditGlyph(color: colors.credit),
+              const SizedBox(width: Space.s1),
+              Flexible(
+                child: Text(totals.totalReward.display, style: AppType.amountM.copyWith(color: colors.credit)),
+              ),
+            ],
+          ),
+          part('Purchase Rewards', totals.purchaseRewards.display),
+          part('Confirmed Referral Commission', totals.confirmedCommission.display),
+        ],
+      ),
+    );
+  }
+}
+
+class _BehaviourCard extends ConsumerWidget {
+  const _BehaviourCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(behaviourProvider);
+    final value = state.value;
+    final colors = AppColors.of(context);
+    return StCard(
+      onTap: () => context.push(Routes.myBehaviour),
+      semanticLabel: value == null
+          ? 'Behaviour points'
+          : 'Behaviour points, ${value.display}${value.restricted ? ', restricted' : ''}. Opens the history',
+      child: ExcludeSemantics(
+        child: Row(
+          children: [
+            Expanded(
+              child: value != null
+                  ? StBehaviourMeter(display: value.display, points: value.meterPoints, restricted: value.restricted)
+                  : state.phase == LoadPhase.failed
+                  ? Text("Couldn't load behaviour points", style: AppType.bodyM.copyWith(color: colors.textSecondary))
+                  : const DelayedSkeleton(child: StSkeleton(height: 28)),
+            ),
+            const SizedBox(width: Space.s2),
+            const Icon(Symbols.chevron_right_rounded),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The promotional bonus line (D-070, D-073), only when the server reports one: a flat
+/// dashed capacity-credit line with the server's state.
+class _BonusLine extends ConsumerWidget {
+  const _BonusLine();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bonus = ref.watch(rewardHistoryProvider).meta?.bonus;
+    if (bonus == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.s4),
+      child: BonusLine(bonus: bonus),
+    );
+  }
+}
+
+class BonusLine extends StatelessWidget {
+  const BonusLine({required this.bonus, super.key});
+
+  final PromotionalBonus bonus;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final stateText = switch (bonus.state) {
+      BonusState.usable => bonus.description,
+      BonusState.locked => MyText.bonusLocked,
+      BonusState.revoked => MyText.bonusRevoked,
+    };
+    final IconData badge = switch (bonus.state) {
+      BonusState.usable => Symbols.redeem_rounded,
+      BonusState.locked => Symbols.lock_rounded,
+      BonusState.revoked => Symbols.block_rounded,
+    };
+    return Semantics(
+      container: true,
+      label: 'Promotional bonus ${bonus.amount.display}, listing capacity credit. $stateText',
+      excludeSemantics: true,
+      child: CustomPaint(
+        painter: DashedOutlinePainter(color: colors.borderStrong, radius: Radii.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: Space.s3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CeilingGlyph(color: colors.limitInk),
+              const SizedBox(width: 2),
+              Icon(badge, size: 14, color: colors.limitInk),
+              const SizedBox(width: Space.s2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Promotional bonus ${bonus.amount.display}',
+                      style: AppType.titleS.copyWith(
+                        color: bonus.state == BonusState.usable ? colors.limitInk : colors.textSecondary,
+                      ),
+                    ),
+                    Text(stateText, style: AppType.bodyS.copyWith(color: colors.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Link {
+  const _Link(this.icon, this.title, this.route);
+
+  /// Null draws the credit glyph tile (reward and commission records).
+  final IconData? icon;
+  final String title;
+  final String route;
+}
+
+class _LinkGroup extends StatelessWidget {
+  const _LinkGroup({required this.links});
+
+  final List<_Link> links;
+
+  @override
+  Widget build(BuildContext context) => StCard(
+    padding: EdgeInsets.zero,
+    child: Column(
+      children: [
+        for (var i = 0; i < links.length; i++) ...[
+          if (i > 0) const Divider(indent: Space.s4, endIndent: Space.s4),
+          StListRow(
+            leading: links[i].icon == null ? const StIconTile(credit: true) : StIconTile(icon: links[i].icon),
+            title: links[i].title,
+            trailing: const Icon(Symbols.chevron_right_rounded),
+            onTap: () => context.push(links[i].route),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// Log out (screen spec §8.17): a confirmation, then the session manager revokes the
+/// session on the server and always clears the device (tokens and protected caches).
+class LogOutRow extends ConsumerStatefulWidget {
+  const LogOutRow({super.key});
+
+  @override
+  ConsumerState<LogOutRow> createState() => _LogOutRowState();
+}
+
+class _LogOutRowState extends ConsumerState<LogOutRow> {
+  bool _busy = false;
+
+  Future<void> _logOut() async {
+    final confirmed = await confirmLogOut(context);
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    await ref.read(sessionControllerProvider.notifier).signOut();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      container: true,
+      button: true,
+      label: 'Log out',
+      onTap: _busy ? null : _logOut,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: _busy ? null : _logOut,
+          borderRadius: Radii.input,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: Sizes.touch),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3),
+              child: Row(
+                children: [
+                  Icon(Symbols.logout_rounded, size: Sizes.iconSm, color: colors.errorText),
+                  const SizedBox(width: Space.s3),
+                  Text(_busy ? 'Logging out…' : 'Log out', style: AppType.labelL.copyWith(color: colors.errorText)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool> confirmLogOut(BuildContext context) => showStConfirmDialog(
+  context,
+  title: 'Log out?',
+  message: 'You will need your phone number and a code to sign in again.',
+  confirmLabel: 'Log out',
+);

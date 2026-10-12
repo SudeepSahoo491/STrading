@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strading/core/network/api_paths.dart';
+import 'package:strading/features/my/data/my_models.dart';
 import 'package:strading/features/sell/data/sell_models.dart';
 import 'package:strading/features/sell/data/sell_repository.dart';
+import 'package:strading/features/team/data/team_models.dart';
 
 /// Guards that keep the consumer app inside its contract and free of admin code.
 void main() {
@@ -175,6 +177,120 @@ void main() {
       EvidenceType.values.map((t) => t.code),
     );
     expect(enumOf('UploadIn', 'purpose'), UploadPurpose.values.map((p) => p.code));
+  });
+
+  test('every field TEAM and MY read or send exists in the committed contract, with the same enums', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final schemas = (contract['components']! as Map<String, Object?>)['schemas']! as Map<String, Object?>;
+    Map<String, Object?> properties(String name) =>
+        (schemas[name]! as Map<String, Object?>)['properties']! as Map<String, Object?>;
+    const used = {
+      'TeamOut': ['referral', 'dashboard'],
+      'ReferralCodeOut': ['code', 'share_link', 'status'],
+      'ReferralDashboardOut': [
+        'total_direct_referrals',
+        'active_direct_referrals',
+        'level_a_transactions',
+        'eligible_volume',
+        'commission_earned_today',
+        'commission_earned_total',
+        'commission_pending',
+        'commission_reversed',
+        'label',
+      ],
+      'LevelAListOut': ['items', 'next_cursor'],
+      'LevelAItemOut': ['sequence_no', 'username', 'eligible_purchase_count', 'commission_earned', 'joined_at'],
+      'LevelBListOut': ['items', 'next_cursor', 'total_count'],
+      'CommissionListOut': ['items', 'next_cursor', 'label'],
+      'CommissionOut': ['commission_id', 'referred_username', 'amount', 'status', 'created_at', 'status_at'],
+      'MilestonesOut': ['completed_referrals', 'milestones', 'note'],
+      'MilestoneOut': ['code', 'required_referrals', 'completed_referrals', 'reward', 'status'],
+      'MilestoneClaimOut': ['claim_id', 'reward', 'note', 'status'],
+      'RewardSummaryOut': ['today', 'total', 'label'],
+      'RewardTotalsOut': ['purchase_rewards', 'confirmed_referral_commission', 'total_reward'],
+      'RewardHistoryOut': ['items', 'next_cursor', 'promotional_bonus', 'label'],
+      'RewardEntryOut': ['entry_id', 'entry_type', 'description', 'amount', 'order_id', 'created_at'],
+      'PromotionalBonusOut': ['amount', 'state', 'description', 'granted_at'],
+      'BehaviourSummaryOut': [
+        'points',
+        'points_display',
+        'restricted',
+        'restrictions',
+        'open_cases',
+        'rules_text',
+        'rules_version',
+      ],
+      'OpenCaseOut': ['case_id', 'case_type', 'help_requested'],
+      'BehaviourHistoryOut': ['items', 'next_cursor'],
+      'BehaviourEventOut': [
+        'rule_code',
+        'description',
+        'change',
+        'points_before',
+        'points_after',
+        'order_id',
+        'created_at',
+      ],
+      'HelpRequestOut': ['requested'],
+      'BalanceRecordOut': ['side', 'category', 'remaining_shown', 'remaining_label', 'items', 'next_cursor', 'label'],
+      'BalanceRecordEventOut': [
+        'event_id',
+        'category',
+        'description',
+        'signed_amount',
+        'occurred_at',
+        'remaining_selling_capacity',
+      ],
+      'SessionsOut': ['sessions'],
+      'OrderListOut': ['items', 'next_cursor'],
+      'OrderSummaryOut': ['order_id', 'title', 'amount', 'created_at', 'status'],
+      'OrderOut': ['order_id', 'product_id'],
+      // The review body the composer sends (the model forbids unknown fields).
+      'ReviewIn': ['order_id', 'rating', 'text'],
+    };
+    for (final entry in used.entries) {
+      expect(properties(entry.key).keys, containsAll(entry.value), reason: entry.key);
+    }
+    // Level B carries a masked username and nothing else: no amount can be shown (D-069).
+    expect(properties('LevelBItemOut').keys, ['masked_username']);
+    // Sessions expose no IP, token or device identifier.
+    expect(
+      properties('SessionOut').keys,
+      unorderedEquals(['session_id', 'platform', 'app_version', 'created_at', 'last_seen_at', 'current']),
+    );
+
+    List<Object?> enumOf(String schema, String field) {
+      final property = properties(schema)[field]! as Map<String, Object?>;
+      final items = property['items'] as Map<String, Object?>?;
+      return (items ?? property)['enum']! as List<Object?>;
+    }
+
+    expect(enumOf('ReferralCodeOut', 'status'), ReferralCodeStatus.values.map((s) => s.code));
+    expect(enumOf('CommissionOut', 'status'), CommissionStatus.values.map((s) => s.code));
+    expect(enumOf('MilestoneOut', 'status'), MilestoneStatus.values.map((s) => s.code));
+    expect(enumOf('RewardEntryOut', 'entry_type'), RewardEntryType.values.map((t) => t.code));
+    expect(enumOf('PromotionalBonusOut', 'state'), BonusState.values.map((s) => s.code));
+    expect(enumOf('BehaviourSummaryOut', 'restrictions'), RestrictionSource.values.map((s) => s.code));
+    expect(enumOf('OpenCaseOut', 'case_type'), CaseType.values.map((t) => t.code));
+    expect(enumOf('BalanceRecordOut', 'side'), RecordSide.values.map((s) => s.code));
+    expect(enumOf('BalanceRecordOut', 'category'), RecordCategory.values.map((c) => c.code));
+    expect(RecordCategory.values.map((c) => c.code), containsAll(enumOf('BalanceRecordEventOut', 'category')));
+  });
+
+  test('TEAM and MY change nothing but the four supported actions; no ledger, order or admin writes', () {
+    final send = RegExp(r"_api\.send\(\s*'(\w+)',\s*ApiPaths\.(\w+)");
+    final calls = <String>{};
+    for (final file in [
+      ...sources('lib/features/team', {'.dart'}),
+      ...sources('lib/features/my', {'.dart'}),
+    ]) {
+      final text = file.readAsStringSync();
+      calls.addAll(send.allMatches(text).map((m) => '${m.group(1)} ${m.group(2)}'));
+      for (final banned in ['evidence', 'payment-not-received', 'support/tickets', 'owned-items', 'refunds']) {
+        expect(text.contains(banned), isFalse, reason: '${file.path} references $banned');
+      }
+    }
+    expect(calls, {'POST milestoneClaim', 'POST behaviourHelpRequest', 'DELETE session', 'POST reviews'});
   });
 
   test('SELL never touches orders, checkout or payment evidence (later gates)', () {

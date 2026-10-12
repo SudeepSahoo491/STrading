@@ -24,6 +24,14 @@ String formatDateTime(DateTime value) {
   return '${formatDate(value)}, $hour:$minute ${t.hour < 12 ? 'am' : 'pm'}';
 }
 
+/// `4 Oct 2026, 12:59:50 pm` (IST with seconds: the Balance Record, UI_SPEC §9).
+String formatDateTimeSeconds(DateTime value) {
+  final t = _inIst(value);
+  final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${formatDate(value)}, $hour:${two(t.minute)}:${two(t.second)} ${t.hour < 12 ? 'am' : 'pm'}';
+}
+
 /// A file size from the server's byte count: `820 KB`, `2.4 MB`.
 String formatFileSize(int bytes) {
   if (bytes < 1024) return '$bytes B';

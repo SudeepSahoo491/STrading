@@ -39,12 +39,34 @@ abstract final class Routes {
   /// The listing part of the wizard for an approved product (steps 8–11).
   static String sellCreateListing(String productId) => '${sellProduct(productId)}/list';
 
+  // TEAM sub-pages (screen spec §7).
+  static const String teamCommissions = '$team/commissions';
+
+  // MY sub-pages (screen spec §8), inside the My tab's back stack.
+  static const String myBehaviour = '$my/behaviour';
+  static const String myMilestones = '$my/milestones';
+  static const String myBalanceRecord = '$my/balance-record';
+  static const String myPurchases = '$my/purchases';
+  static const String mySales = '$my/sales';
+  static const String myRewards = '$my/rewards';
+  static const String myCommissions = '$my/commissions';
+  static const String mySessions = '$my/sessions';
+  static const String myPrivacy = '$my/privacy';
+  static const String myAccount = '$my/account';
+  static const String myTerms = '$my/terms';
+  static const String myPrivacyPolicy = '$my/privacy-policy';
+
   static final List<RegExp> _featurePaths = [
     RegExp(r'^/buy/listing/[^/]+$'),
     RegExp(r'^/buy/product/[^/]+/reviews$'),
     RegExp(r'^/sell/(new|listings|products|destinations|destinations/new)$'),
     RegExp(r'^/sell/listings/[^/]+$'),
     RegExp(r'^/sell/product/[^/]+(/list)?$'),
+    RegExp(r'^/team/commissions$'),
+    RegExp(
+      r'^/my/(behaviour|milestones|balance-record|purchases|sales|rewards|commissions|sessions|privacy|account|terms|'
+      r'privacy-policy)$',
+    ),
   ];
 
   // Authentication (UI_SPEC §2; screen spec §1). The session state decides which of

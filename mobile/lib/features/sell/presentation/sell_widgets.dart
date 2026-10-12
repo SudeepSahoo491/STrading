@@ -13,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/network/api_failure.dart';
-import '../../../core/network/idempotency.dart';
 import '../../../design/design.dart';
 import '../../auth/application/session_controller.dart';
 import '../../auth/presentation/auth_widgets.dart';
@@ -23,21 +22,7 @@ import '../application/upload_flow.dart';
 import '../data/sell_models.dart';
 import '../data/sell_repository.dart';
 
-/// One idempotency key per user action, re-sent on every retry of that action (state
-/// spec §1 RETRY). A new action gets a new key once the previous one got a final
-/// answer; a failed request never consumes its key on the server, so the step-up retry
-/// and a network retry reuse it.
-class ActionKey {
-  String? _key;
-
-  IdempotentAction next() => IdempotentAction(key: _key ??= newIdempotencyKey());
-
-  /// Called after every answer: success or a failure a retry cannot fix ends the action.
-  void settle([Object? failure]) {
-    if (failure is ApiFailure && (failure.retryable || failure.kind == ApiFailureKind.stepUpRequired)) return;
-    _key = null;
-  }
-}
+export '../../../core/network/idempotency.dart' show ActionKey;
 
 /// User-facing SELL texts (UI_SPEC §7; state spec §12).
 abstract final class SellText {

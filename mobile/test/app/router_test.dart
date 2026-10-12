@@ -73,10 +73,27 @@ void main() {
       Routes.sellListing(listingA),
       Routes.sellProduct(productA),
       Routes.sellCreateListing(productA),
+      Routes.teamCommissions,
+      Routes.myBehaviour,
+      Routes.myMilestones,
+      Routes.myBalanceRecord,
+      Routes.myPurchases,
+      Routes.mySales,
+      Routes.myRewards,
+      Routes.myCommissions,
+      Routes.mySessions,
+      Routes.myPrivacy,
+      Routes.myAccount,
+      Routes.myTerms,
+      Routes.myPrivacyPolicy,
     ]) {
       expect(Routes.isKnown(location), isTrue, reason: location);
     }
     expect(Routes.isKnown('/sell/listings/a/b'), isFalse);
+    // TEAM and MY have no other sub-routes (Owned Things, Customer Care and refunds are later gates).
+    expect(Routes.isKnown('/my/owned'), isFalse);
+    expect(Routes.isKnown('/my/support'), isFalse);
+    expect(Routes.isKnown('/team/level-b'), isFalse);
   });
 
   testWidgets('wide screens use the navigation rail', (tester) async {

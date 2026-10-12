@@ -16,7 +16,14 @@ import '../features/auth/presentation/sign_in_page.dart';
 import '../features/buy/presentation/buy_page.dart';
 import '../features/buy/presentation/product_detail_page.dart';
 import '../features/buy/presentation/reviews_page.dart';
+import '../features/home/data/home_models.dart';
 import '../features/home/presentation/home_page.dart';
+import '../features/my/presentation/account_pages.dart';
+import '../features/my/presentation/balance_record_page.dart';
+import '../features/my/presentation/behaviour_page.dart';
+import '../features/my/presentation/history_pages.dart';
+import '../features/my/presentation/milestones.dart';
+import '../features/my/presentation/my_page.dart';
 import '../features/sell/presentation/add_destination_page.dart';
 import '../features/sell/presentation/destinations_page.dart';
 import '../features/sell/presentation/listing_wizard_page.dart';
@@ -24,6 +31,8 @@ import '../features/sell/presentation/my_listings_page.dart';
 import '../features/sell/presentation/my_products_page.dart';
 import '../features/sell/presentation/product_wizard_page.dart';
 import '../features/sell/presentation/sell_hub_page.dart';
+import '../features/team/presentation/commission_history_page.dart';
+import '../features/team/presentation/team_page.dart';
 import 'placeholder_page.dart';
 import 'routes.dart';
 import 'shell.dart';
@@ -118,8 +127,49 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
               ),
             ],
           ),
-          branch(Routes.team, const TabPlaceholderPage(title: 'Team')),
-          branch(Routes.my, TabPlaceholderPage(title: 'My', content: guard == null ? null : const SignOutButton())),
+          branch(
+            Routes.team,
+            const TeamPage(),
+            routes: [
+              GoRoute(
+                path: 'commissions',
+                builder: (context, state) => const CommissionHistoryPage(fallback: Routes.team),
+              ),
+            ],
+          ),
+          branch(
+            Routes.my,
+            const MyPage(),
+            routes: [
+              GoRoute(path: 'behaviour', builder: (context, state) => const BehaviourPage()),
+              GoRoute(path: 'milestones', builder: (context, state) => const MilestonesPage()),
+              GoRoute(path: 'balance-record', builder: (context, state) => const BalanceRecordPage()),
+              GoRoute(
+                path: 'purchases',
+                builder: (context, state) => const OrderHistoryPage(role: OrderRole.buyer),
+              ),
+              GoRoute(
+                path: 'sales',
+                builder: (context, state) => const OrderHistoryPage(role: OrderRole.seller),
+              ),
+              GoRoute(path: 'rewards', builder: (context, state) => const RewardHistoryPage()),
+              GoRoute(
+                path: 'commissions',
+                builder: (context, state) => const CommissionHistoryPage(fallback: Routes.my),
+              ),
+              GoRoute(path: 'sessions', builder: (context, state) => const SessionsPage()),
+              GoRoute(path: 'privacy', builder: (context, state) => const PrivacyPage()),
+              GoRoute(path: 'account', builder: (context, state) => const AccountSettingsPage()),
+              GoRoute(
+                path: 'terms',
+                builder: (context, state) => const LegalDocumentPage(documentType: 'TERMS', title: 'Terms'),
+              ),
+              GoRoute(
+                path: 'privacy-policy',
+                builder: (context, state) => const LegalDocumentPage(documentType: 'PRIVACY', title: 'Privacy Policy'),
+              ),
+            ],
+          ),
         ],
       ),
       GoRoute(path: Routes.messageBox, builder: (context, state) => const MessageBoxPlaceholderPage()),

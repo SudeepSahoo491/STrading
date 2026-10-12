@@ -48,6 +48,26 @@ abstract final class ApiPaths {
   static const String paymentDestination = '/v1/payment-destinations/{destination_id}';
   static const String destinationReactivate = '/v1/payment-destinations/{destination_id}/reactivate';
 
+  // TEAM (UI_SPEC §8; screen spec §7).
+  static const String team = '/v1/team';
+  static const String referralLevelA = '/v1/referral/level-a';
+  static const String referralLevelB = '/v1/referral/level-b';
+  static const String referralCommissions = '/v1/referral/commission-history';
+  static const String referralMilestones = '/v1/referral/milestones';
+  static const String referralMilestoneClaim = '/v1/referral/milestones/{code}/claim';
+
+  // MY (UI_SPEC §9; screen spec §8).
+  static const String rewardsHistory = '/v1/rewards/history';
+  static const String behaviourSummary = '/v1/behaviour/summary';
+  static const String behaviourHistory = '/v1/behaviour/history';
+  static const String behaviourHelpRequest = '/v1/behaviour/help-request';
+  static const String balanceRecord = '/v1/balance-record';
+  static const String authSessions = '/v1/auth/sessions';
+  static const String authSession = '/v1/auth/sessions/{session_id}';
+
+  /// Read only, for the review composer's product ID (the order screens are a later gate).
+  static const String orderDetail = '/v1/orders/{order_id}';
+
   static const List<String> all = [
     authStart,
     authVerify,
@@ -81,6 +101,20 @@ abstract final class ApiPaths {
     destinationQrUploads,
     paymentDestination,
     destinationReactivate,
+    team,
+    referralLevelA,
+    referralLevelB,
+    referralCommissions,
+    referralMilestones,
+    referralMilestoneClaim,
+    rewardsHistory,
+    behaviourSummary,
+    behaviourHistory,
+    behaviourHelpRequest,
+    balanceRecord,
+    authSessions,
+    authSession,
+    orderDetail,
   ];
 
   /// The backend's public ID format (`LST-…`, `PRD-…`), as in `OrderCreateIn`.
@@ -113,6 +147,18 @@ abstract final class ApiPaths {
   static String destination(String destinationId) => _fill(paymentDestination, 'destination_id', destinationId);
 
   static String reactivate(String destinationId) => _fill(destinationReactivate, 'destination_id', destinationId);
+
+  static String session(String sessionId) => _fill(authSession, 'session_id', sessionId);
+
+  static String order(String orderId) => _fill(orderDetail, 'order_id', orderId);
+
+  /// A milestone box code, as the contract's path pattern allows.
+  static final RegExp milestoneCode = RegExp(r'^[A-Za-z]{1,4}$');
+
+  static String milestoneClaim(String code) {
+    if (!milestoneCode.hasMatch(code)) throw ArgumentError.value(code, 'code', 'is not a milestone code');
+    return referralMilestoneClaim.replaceFirst('{code}', code);
+  }
 
   static String _fill(String template, String name, String id) {
     if (!publicId.hasMatch(id)) throw ArgumentError.value(id, name, 'is not a public ID');

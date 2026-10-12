@@ -237,14 +237,18 @@ void main() {
       expect(find.text('Please sign in again'), findsOneWidget);
     });
 
-    testWidgets('sign out from MY returns to sign-in', (tester) async {
+    testWidgets('log out from MY returns to sign-in', (tester) async {
       h.backend.existingAccount();
       await h.storeSession();
       await pumpApp(tester);
       await tester.pumpAndSettle();
       GoRouter.of(tester.element(find.byType(StNavBar))).go(Routes.my);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign out'));
+      await tester.scrollUntilVisible(find.text('Log out'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Log out'));
+      await tester.pumpAndSettle();
+      // The confirmation dialog (screen spec §8.17).
+      await tester.tap(find.text('Log out').last);
       await tester.pumpAndSettle();
       expect(find.text('Sign in with your phone'), findsOneWidget);
       expect(find.text('You signed out'), findsOneWidget);

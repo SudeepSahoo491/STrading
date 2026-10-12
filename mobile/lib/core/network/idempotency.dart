@@ -6,6 +6,8 @@ library;
 
 import 'dart:math';
 
+import 'api_failure.dart';
+
 /// A UUID v4 generated from a cryptographically secure source.
 String newIdempotencyKey([Random? random]) {
   final rng = random ?? Random.secure();
@@ -50,4 +52,20 @@ class IdempotentAction {
 
   /// The server gave a final answer (success or a non-retryable failure).
   void finish() => _finished = true;
+}
+
+/// One idempotency key per user action, re-sent on every retry of that action (state
+/// spec §1 RETRY). A new action gets a new key once the previous one got a final
+/// answer; a failed request never consumes its key on the server, so the step-up retry
+/// and a network retry reuse it.
+class ActionKey {
+  String? _key;
+
+  IdempotentAction next() => IdempotentAction(key: _key ??= newIdempotencyKey());
+
+  /// Called after every answer: success or a failure a retry cannot fix ends the action.
+  void settle([Object? failure]) {
+    if (failure is ApiFailure && (failure.retryable || failure.kind == ApiFailureKind.stepUpRequired)) return;
+    _key = null;
+  }
 }

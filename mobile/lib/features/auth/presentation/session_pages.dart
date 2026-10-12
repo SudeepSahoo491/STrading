@@ -287,26 +287,3 @@ class _DocumentRow extends StatelessWidget {
     );
   }
 }
-
-/// "Sign out" (UI_SPEC §9 Log Out): the server revokes the session, then the device is
-/// cleared even if the server cannot be reached.
-class SignOutButton extends ConsumerStatefulWidget {
-  const SignOutButton({super.key});
-
-  @override
-  ConsumerState<SignOutButton> createState() => _SignOutButtonState();
-}
-
-class _SignOutButtonState extends ConsumerState<SignOutButton> {
-  bool _busy = false;
-
-  Future<void> _signOut() async {
-    setState(() => _busy = true);
-    await ref.read(sessionControllerProvider.notifier).signOut();
-    if (mounted) setState(() => _busy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      StButton.secondary(label: 'Sign out', icon: Symbols.logout_rounded, loading: _busy, onPressed: _signOut);
-}
