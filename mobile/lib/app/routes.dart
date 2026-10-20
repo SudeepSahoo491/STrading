@@ -59,6 +59,13 @@ abstract final class Routes {
 
   static String myOwnedItem(String licenceId) => '$myOwned/${Uri.encodeComponent(licenceId)}';
 
+  // Customer Care (screen spec §8.14; C-9). The ticket list stays in the My tab; the new
+  // ticket form and the thread are full-screen flows with their own composer.
+  static const String mySupport = '$my/support';
+  static const String mySupportNew = '$mySupport/new';
+
+  static String mySupportTicket(String ticketId) => '$mySupport/ticket/${Uri.encodeComponent(ticketId)}';
+
   static final List<RegExp> _featurePaths = [
     RegExp(r'^/buy/listing/[^/]+$'),
     RegExp(r'^/buy/product/[^/]+/reviews$'),
@@ -68,9 +75,10 @@ abstract final class Routes {
     RegExp(r'^/team/commissions$'),
     RegExp(
       r'^/my/(behaviour|milestones|balance-record|purchases|sales|rewards|commissions|sessions|privacy|account|terms|'
-      r'privacy-policy|owned)$',
+      r'privacy-policy|owned|support|support/new)$',
     ),
     RegExp(r'^/my/owned/[^/]+$'),
+    RegExp(r'^/my/support/ticket/[^/]+$'),
   ];
 
   // Authentication (UI_SPEC §2; screen spec §1). The session state decides which of

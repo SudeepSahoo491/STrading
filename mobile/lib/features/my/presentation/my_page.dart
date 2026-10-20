@@ -8,10 +8,15 @@
 ///   boundary, never part of Total Reward and never cash (D-070, D-080).
 /// * Restricted: a banner; history, rewards and commission stay available (D-076).
 /// * Offline: only the Owned Things entry stays (D-071, D-099); items already on this device
-///   open there. Customer Care and refund cases arrive with their own feature gates.
+///   open there.
+/// * Customer Care: the extended floating button at the bottom right (C-9; screen spec
+///   §8.1 item 7), collapsing to a circle while the page scrolls down and extending again
+///   when it scrolls up. It needs a connection, so it is hidden offline. Refund cases
+///   arrive with their own feature gate.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -40,8 +45,36 @@ abstract final class MyText {
   static const String rewardsNote = 'Rewards are platform credits, not cash.';
 }
 
-class MyPage extends ConsumerWidget {
+class MyPage extends ConsumerStatefulWidget {
   const MyPage({super.key});
+
+  @override
+  ConsumerState<MyPage> createState() => _MyPageState();
+}
+
+class _MyPageState extends ConsumerState<MyPage> {
+  bool _careExtended = true;
+
+  /// Collapses the Customer Care button while scrolling down; extends it when scrolling
+  /// up or back at the top.
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    final atTop = notification.metrics.pixels <= notification.metrics.minScrollExtent;
+    final bool extended;
+    if (notification is UserScrollNotification) {
+      extended = switch (notification.direction) {
+        ScrollDirection.reverse => false,
+        ScrollDirection.forward => true,
+        ScrollDirection.idle => atTop || _careExtended,
+      };
+    } else if (notification is ScrollUpdateNotification && atTop) {
+      extended = true;
+    } else {
+      return false;
+    }
+    if (extended != _careExtended) setState(() => _careExtended = extended);
+    return false;
+  }
 
   Future<void> _refresh(WidgetRef ref) async {
     await Future.wait([
@@ -54,7 +87,7 @@ class MyPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final offline = ref.watch(connectivityProvider) == ConnectivityStatus.offline;
     final account = ref.watch(signedInAccountProvider);
     final behaviour = ref.watch(behaviourProvider).value;
@@ -63,68 +96,80 @@ class MyPage extends ConsumerWidget {
     return ClayScope(
       child: Scaffold(
         appBar: const StTabTopBar(title: 'My', messageBox: MessageBoxButton()),
+        floatingActionButton: offline
+            ? null
+            : StExtendedFab(
+                icon: Symbols.support_agent_rounded,
+                label: 'Customer Care',
+                extended: _careExtended,
+                onPressed: () => context.push(Routes.mySupport),
+              ),
         body: ReconnectRefresher(
           onReconnect: () => _refresh(ref),
           child: RefreshIndicator(
             onRefresh: () => _refresh(ref),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(side, Space.s2, side, Space.s8),
-              children: [
-                const OfflineBanner(),
-                if (offline) ...[
-                  const _OwnedEntry(),
-                  const SizedBox(height: Space.s4),
-                  StOfflineState(onRetry: () => _refresh(ref)),
-                ] else ...[
-                  if (account != null) AccountHeader(account: account),
-                  const SizedBox(height: Space.s4),
-                  if (restricted) ...[
-                    StBanner(
-                      family: StatusFamily.restricted,
-                      icon: Symbols.lock_rounded,
-                      message: MyText.restricted,
-                      action: StButton.text(label: 'Details', onPressed: () => context.push(Routes.myBehaviour)),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                // Room under the last row so the floating button never covers Log out.
+                padding: EdgeInsets.fromLTRB(side, Space.s2, side, offline ? Space.s8 : Space.s8 + _fabClearance),
+                children: [
+                  const OfflineBanner(),
+                  if (offline) ...[
+                    const _OwnedEntry(),
+                    const SizedBox(height: Space.s4),
+                    StOfflineState(onRetry: () => _refresh(ref)),
+                  ] else ...[
+                    if (account != null) AccountHeader(account: account),
+                    const SizedBox(height: Space.s4),
+                    if (restricted) ...[
+                      StBanner(
+                        family: StatusFamily.restricted,
+                        icon: Symbols.lock_rounded,
+                        message: MyText.restricted,
+                        action: StButton.text(label: 'Details', onPressed: () => context.push(Routes.myBehaviour)),
+                      ),
+                      const SizedBox(height: Space.s4),
+                    ],
+                    const RewardsPanel(),
+                    const SizedBox(height: Space.s4),
+                    const _BehaviourCard(),
+                    const _BonusLine(),
+                    const SectionHeading('Referral milestones'),
+                    const MilestoneBoxes(),
+                    const SectionHeading('Library'),
+                    const _OwnedEntry(),
+                    const SectionHeading('Records'),
+                    const _LinkGroup(
+                      links: [
+                        _Link(Symbols.receipt_long_rounded, 'Balance Record', Routes.myBalanceRecord),
+                        _Link(Symbols.shopping_bag_rounded, 'Purchases', Routes.myPurchases),
+                        _Link(Symbols.sell_rounded, 'Sales', Routes.mySales),
+                        _Link(null, 'Reward history', Routes.myRewards),
+                        _Link(null, 'Commission history', Routes.myCommissions),
+                      ],
+                    ),
+                    const SectionHeading('Account'),
+                    const _LinkGroup(
+                      links: [
+                        _Link(Symbols.devices_rounded, 'Security & sessions', Routes.mySessions),
+                        _Link(Symbols.shield_person_rounded, 'Privacy', Routes.myPrivacy),
+                        _Link(Symbols.manage_accounts_rounded, 'Account settings', Routes.myAccount),
+                      ],
+                    ),
+                    const SectionHeading('Legal'),
+                    const _LinkGroup(
+                      links: [
+                        _Link(Symbols.gavel_rounded, 'Terms', Routes.myTerms),
+                        _Link(Symbols.policy_rounded, 'Privacy Policy', Routes.myPrivacyPolicy),
+                      ],
                     ),
                     const SizedBox(height: Space.s4),
+                    const LogOutRow(),
                   ],
-                  const RewardsPanel(),
-                  const SizedBox(height: Space.s4),
-                  const _BehaviourCard(),
-                  const _BonusLine(),
-                  const SectionHeading('Referral milestones'),
-                  const MilestoneBoxes(),
-                  const SectionHeading('Library'),
-                  const _OwnedEntry(),
-                  const SectionHeading('Records'),
-                  const _LinkGroup(
-                    links: [
-                      _Link(Symbols.receipt_long_rounded, 'Balance Record', Routes.myBalanceRecord),
-                      _Link(Symbols.shopping_bag_rounded, 'Purchases', Routes.myPurchases),
-                      _Link(Symbols.sell_rounded, 'Sales', Routes.mySales),
-                      _Link(null, 'Reward history', Routes.myRewards),
-                      _Link(null, 'Commission history', Routes.myCommissions),
-                    ],
-                  ),
-                  const SectionHeading('Account'),
-                  const _LinkGroup(
-                    links: [
-                      _Link(Symbols.devices_rounded, 'Security & sessions', Routes.mySessions),
-                      _Link(Symbols.shield_person_rounded, 'Privacy', Routes.myPrivacy),
-                      _Link(Symbols.manage_accounts_rounded, 'Account settings', Routes.myAccount),
-                    ],
-                  ),
-                  const SectionHeading('Legal'),
-                  const _LinkGroup(
-                    links: [
-                      _Link(Symbols.gavel_rounded, 'Terms', Routes.myTerms),
-                      _Link(Symbols.policy_rounded, 'Privacy Policy', Routes.myPrivacyPolicy),
-                    ],
-                  ),
-                  const SizedBox(height: Space.s4),
-                  const LogOutRow(),
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -132,6 +177,9 @@ class MyPage extends ConsumerWidget {
     );
   }
 }
+
+/// The floating button's height and its margin above the list's end.
+const double _fabClearance = Sizes.buttonLarge + Space.s4;
 
 /// The account header: avatar tile, username, UID (copy) and the last four phone digits.
 class AccountHeader extends StatelessWidget {

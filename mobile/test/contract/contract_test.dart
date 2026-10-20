@@ -7,6 +7,7 @@ import 'package:strading/features/my/data/my_models.dart';
 import 'package:strading/features/owned/data/owned_models.dart';
 import 'package:strading/features/sell/data/sell_models.dart';
 import 'package:strading/features/sell/data/sell_repository.dart';
+import 'package:strading/features/support/data/support_models.dart';
 import 'package:strading/features/team/data/team_models.dart';
 
 /// Guards that keep the consumer app inside its contract and free of admin code.
@@ -356,6 +357,74 @@ void main() {
       }
     }
     expect(calls, {'POST openSession', 'POST deliveryReceipt', 'POST syncAccess'});
+  });
+
+  test('every field Customer Care reads or sends exists in the committed contract, with the same enums (D-078)', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final schemas = (contract['components']! as Map<String, Object?>)['schemas']! as Map<String, Object?>;
+    Map<String, Object?> properties(String name) =>
+        (schemas[name]! as Map<String, Object?>)['properties']! as Map<String, Object?>;
+    const read = {
+      'TicketListOut': ['items', 'next_cursor'],
+      'TicketOut': [
+        'ticket_id',
+        'category',
+        'subject',
+        'priority',
+        'status',
+        'related_order_id',
+        'created_at',
+        'updated_at',
+        'last_message_at',
+      ],
+      'TicketDetailOut': ['ticket_id', 'category', 'subject', 'status', 'messages'],
+      'MessageOut': ['message_id', 'author', 'body', 'edited', 'edited_at', 'created_at', 'attachments'],
+      'AttachmentOut': ['attachment_id', 'content_type', 'size_bytes', 'status', 'rejection_reason'],
+      'UploadOut': ['upload_id', 'method', 'signed_put_url', 'required_headers', 'expires_at'],
+    };
+    for (final entry in read.entries) {
+      expect(properties(entry.key).keys, containsAll(entry.value), reason: entry.key);
+    }
+    // The bodies the app sends are within each model's fields (they forbid unknown ones);
+    // priority, status and owner are never sent (D-078).
+    expect(
+      properties('TicketIn').keys,
+      unorderedEquals(['category', 'subject', 'message', 'related_order_id', 'attachment_upload_ids']),
+    );
+    expect(properties('MessageIn').keys, unorderedEquals(['message', 'attachment_upload_ids']));
+    expect(properties('FileIn').keys, unorderedEquals(['content_type', 'file_name', 'size_bytes']));
+    expect((properties('TicketIn')['subject']! as Map<String, Object?>)['maxLength'], SupportLimits.subjectMax);
+    expect((properties('TicketIn')['message']! as Map<String, Object?>)['maxLength'], SupportLimits.messageMax);
+    expect(
+      (properties('TicketIn')['attachment_upload_ids']! as Map<String, Object?>)['maxItems'],
+      SupportLimits.attachmentsMax,
+    );
+
+    List<Object?> enumOf(String schema, String field) =>
+        (properties(schema)[field]! as Map<String, Object?>)['enum']! as List<Object?>;
+    expect(enumOf('TicketIn', 'category'), TicketCategory.values.map((c) => c.code));
+    expect(enumOf('TicketOut', 'category'), TicketCategory.values.map((c) => c.code));
+    expect(enumOf('TicketOut', 'status'), TicketStatus.values.map((s) => s.code));
+    expect(enumOf('TicketOut', 'priority'), TicketPriority.values.map((p) => p.code));
+    expect(enumOf('MessageOut', 'author'), MessageAuthor.values.map((a) => a.code));
+    expect(enumOf('AttachmentOut', 'status'), AttachmentStatus.values.map((s) => s.code));
+  });
+
+  test('Customer Care writes only tickets, messages and attachment uploads; no Message Box or refunds', () {
+    final send = RegExp(r"_api\.send\(\s*'(\w+)',\s*ApiPaths\.(\w+)");
+    final calls = <String>{};
+    for (final file in sources('lib/features/support', {'.dart'})) {
+      final text = file.readAsStringSync();
+      calls.addAll(send.allMatches(text).map((m) => '${m.group(1)} ${m.group(2)}'));
+      for (final banned in ['/v1/notifications', 'messageBox', '/v1/refunds']) {
+        expect(text.contains(banned), isFalse, reason: '${file.path} references $banned');
+      }
+    }
+    final repository = File('lib/features/support/data/support_repository.dart').readAsStringSync();
+    for (final serverOnly in ["'priority'", "'status'", "'owner"]) {
+      expect(repository.contains(serverOnly), isFalse, reason: 'the app never sends $serverOnly');
+    }
+    expect(calls, {'POST supportTickets', 'POST ticketMessages', 'POST supportAttachmentUploads'});
   });
 
   test('TEAM and MY change nothing but the four supported actions; no ledger, order or admin writes', () {

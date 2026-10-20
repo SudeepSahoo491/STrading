@@ -438,6 +438,7 @@ The terms reader layout (§1.7) without the Accept bar; shows the accepted versi
   "Edited" markers; attachment chips show their processing status only (never re-downloadable,
   D-078); the composer is pinned to the bottom.
 - **Data:** `/v1/support/tickets*`, `/v1/support/attachment-uploads`. Works while restricted.
+- **As built (G2, D-100):** the new-ticket form also has a **Subject** field, because the contract's `TicketIn` requires one; leaving an unsent draft asks first (the standard confirmation dialog); the floating button on MY collapses on scroll and is hidden offline. Refunds (§8.15) and the Message Box are not part of G2.
 
 ### 8.15 Refunds
 - **Buyer:** refund cases with status pills and a short timeline of the case.

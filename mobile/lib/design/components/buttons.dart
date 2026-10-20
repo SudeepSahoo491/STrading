@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../clay/clay_surface.dart';
 import '../tokens/colors.dart';
 import '../tokens/depth.dart';
+import '../tokens/motion.dart';
 import '../tokens/spacing.dart';
 import '../tokens/typography.dart';
 
@@ -323,17 +324,27 @@ class StBadge extends StatelessWidget {
   }
 }
 
-/// The extended floating action used for Customer Care in MY (C-9).
+/// The extended floating action used for Customer Care in MY (C-9). It collapses to a
+/// circle while the page scrolls down ([extended] false) and keeps its label for
+/// assistive technology either way; the change is instant under reduced motion.
 class StExtendedFab extends StatelessWidget {
-  const StExtendedFab({required this.icon, required this.label, required this.onPressed, super.key});
+  const StExtendedFab({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.extended = true,
+    super.key,
+  });
 
   final IconData icon;
   final String label;
   final VoidCallback onPressed;
+  final bool extended;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final radius = BorderRadius.circular(extended ? 18 : Sizes.buttonLarge / 2);
     return Semantics(
       container: true,
       button: true,
@@ -344,25 +355,35 @@ class StExtendedFab extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onPressed,
-          borderRadius: const BorderRadius.all(Radius.circular(18)),
+          borderRadius: radius,
           splashFactory: NoSplash.splashFactory,
           child: ClaySurface(
             level: ClayLevel.elevated,
             onPrimary: true,
             color: colors.primary,
-            borderRadius: const BorderRadius.all(Radius.circular(18)),
-            child: SizedBox(
-              height: Sizes.buttonLarge,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 14, right: 18),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Tiffany on Cyprus: 7.19:1.
-                    Icon(icon, size: 22, color: colors.accent),
-                    const SizedBox(width: Space.s2),
-                    Text(label, style: AppType.labelL.copyWith(color: colors.onPrimary)),
-                  ],
+            borderRadius: radius,
+            child: AnimatedSize(
+              duration: AppMotion.reduced(context) ? Duration.zero : AppMotion.standard,
+              curve: AppMotion.standardCurve,
+              child: ConstrainedBox(
+                // Grows with large text instead of clipping the label.
+                constraints: const BoxConstraints(minHeight: Sizes.buttonLarge, minWidth: Sizes.buttonLarge),
+                child: Padding(
+                  padding: extended ? const EdgeInsets.only(left: 14, right: 18) : EdgeInsets.zero,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      // Tiffany on Cyprus: 7.19:1.
+                      Icon(icon, size: 22, color: colors.accent),
+                      if (extended) ...[
+                        const SizedBox(width: Space.s2),
+                        Flexible(
+                          child: Text(label, style: AppType.labelL.copyWith(color: colors.onPrimary)),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -79,6 +79,12 @@ abstract final class ApiPaths {
   static const String licenceCertificate = '/v1/licenses/{license_id}/certificate';
   static const String certificateDocument = '/v1/certificate-grants/{grant_id}/document';
 
+  // Customer Care (UI_SPEC §9 "Customer Care"; screen spec §8.14; D-078).
+  static const String supportTickets = '/v1/support/tickets';
+  static const String supportTicket = '/v1/support/tickets/{ticket_id}';
+  static const String supportTicketMessages = '/v1/support/tickets/{ticket_id}/messages';
+  static const String supportAttachmentUploads = '/v1/support/attachment-uploads';
+
   static const List<String> all = [
     authStart,
     authVerify,
@@ -135,6 +141,10 @@ abstract final class ApiPaths {
     licenceDetail,
     licenceCertificate,
     certificateDocument,
+    supportTickets,
+    supportTicket,
+    supportTicketMessages,
+    supportAttachmentUploads,
   ];
 
   /// The backend's public ID format (`LST-…`, `PRD-…`), as in `OrderCreateIn`.
@@ -191,6 +201,10 @@ abstract final class ApiPaths {
   static String licence(String licenceId) => _fill(licenceDetail, 'license_id', licenceId);
 
   static String certificate(String licenceId) => _fill(licenceCertificate, 'license_id', licenceId);
+
+  static String ticket(String ticketId) => _fill(supportTicket, 'ticket_id', ticketId);
+
+  static String ticketMessages(String ticketId) => _fill(supportTicketMessages, 'ticket_id', ticketId);
 
   static final RegExp _contentFile = RegExp(
     r'^/v1/content-sessions/([A-Za-z]{3,4}-[0-9A-Za-z]{12})/files/([1-9][0-9]{0,3})$',

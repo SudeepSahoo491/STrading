@@ -32,6 +32,7 @@ import '../features/sell/presentation/my_listings_page.dart';
 import '../features/sell/presentation/my_products_page.dart';
 import '../features/sell/presentation/product_wizard_page.dart';
 import '../features/sell/presentation/sell_hub_page.dart';
+import '../features/support/presentation/customer_care_pages.dart';
 import '../features/team/presentation/commission_history_page.dart';
 import '../features/team/presentation/team_page.dart';
 import 'placeholder_page.dart';
@@ -151,6 +152,18 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
                     builder: (context, state) => OwnedItemPage(licenceId: state.pathParameters['licenceId']!),
                   ),
                 ],
+              ),
+              GoRoute(path: 'support', builder: (context, state) => const CustomerCarePage()),
+              // Siblings, not children: each full-screen flow is pushed on its own.
+              GoRoute(
+                path: 'support/new',
+                parentNavigatorKey: root,
+                builder: (context, state) => const NewTicketPage(),
+              ),
+              GoRoute(
+                path: 'support/ticket/:ticketId',
+                parentNavigatorKey: root,
+                builder: (context, state) => TicketThreadPage(ticketId: state.pathParameters['ticketId']!),
               ),
               GoRoute(path: 'behaviour', builder: (context, state) => const BehaviourPage()),
               GoRoute(path: 'milestones', builder: (context, state) => const MilestonesPage()),

@@ -262,6 +262,35 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('the collapsed Customer Care button is a circle that keeps its label and its action (C-9)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      var taps = 0;
+      await tester.pumpWidget(
+        themed(
+          Center(
+            child: StExtendedFab(
+              icon: Symbols.support_agent_rounded,
+              label: 'Customer Care',
+              extended: false,
+              onPressed: () => taps++,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Customer Care'), findsNothing);
+      expect(find.bySemanticsLabel('Customer Care'), findsOneWidget);
+      final size = tester.getSize(find.byType(StExtendedFab));
+      expect(size.width, size.height);
+      expect(size.height, greaterThanOrEqualTo(48));
+      expect(tappable(tester, find.byType(StExtendedFab)), isTrue);
+      await tester.tap(find.byType(StExtendedFab));
+      expect(taps, 1);
+      handle.dispose();
+    });
+
     testWidgets('the semantic tap runs the action', (tester) async {
       final handle = tester.ensureSemantics();
       var taps = 0;
