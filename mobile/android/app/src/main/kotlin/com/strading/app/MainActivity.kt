@@ -14,6 +14,7 @@ import android.os.PersistableBundle
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
+import com.strading.app.media.MediaChannels
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -37,11 +38,18 @@ import java.util.concurrent.Executors
  * app's private cache, up to the caller's size limit, so Flutter can stream it to
  * the signed upload URL; the previous copy is deleted first.
  *
+ * The protected media store and its native player (owner decision D-099) live in
+ * [MediaChannels]: delivered purchases are kept only as authenticated, Keystore-sealed
+ * chunks in app-private, no-backup storage and open offline inside the app.
+ *
  * Nothing else is exported; the app has no admin code (PDF §61).
  */
 class MainActivity : FlutterActivity() {
+    private var media: MediaChannels? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        media = MediaChannels(applicationContext, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "setSecure" -> {

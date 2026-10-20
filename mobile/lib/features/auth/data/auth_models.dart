@@ -83,6 +83,18 @@ class Account {
 
   bool get isActive => status == 'ACTIVE';
 
+  /// The server's shape, for the last-confirmed-account snapshot (D-099 offline library).
+  Map<String, Object?> toJson() => {
+    'public_id': publicId,
+    'username': username,
+    'phone_last4': phoneLast4,
+    'status': status,
+    'capabilities': {'can_buy': canBuy, 'can_sell': canSell, 'can_create': canCreate},
+    'terms_required': [
+      for (final d in termsRequired) {'document_type': d.documentType, 'version': d.version},
+    ],
+  };
+
   /// Statuses with the account status interstitial (state spec §3).
   bool get isRestricted => status == 'FROZEN' || status == 'BLOCKED' || status == 'SUSPENDED';
 }

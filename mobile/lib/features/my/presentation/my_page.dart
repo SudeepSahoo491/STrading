@@ -7,9 +7,8 @@
 ///   promotional bonus and milestone credits are capacity credits on a flat dashed
 ///   boundary, never part of Total Reward and never cash (D-070, D-080).
 /// * Restricted: a banner; history, rewards and commission stay available (D-076).
-/// * Offline: MY shows the offline state. The Owned Things library (the one section that
-///   stays visible offline, D-071), Customer Care and refund cases arrive with their own
-///   feature gates and are not part of this screen yet.
+/// * Offline: only the Owned Things entry stays (D-071, D-099); items already on this device
+///   open there. Customer Care and refund cases arrive with their own feature gates.
 library;
 
 import 'package:flutter/material.dart';
@@ -73,9 +72,11 @@ class MyPage extends ConsumerWidget {
               padding: EdgeInsets.fromLTRB(side, Space.s2, side, Space.s8),
               children: [
                 const OfflineBanner(),
-                if (offline)
-                  StOfflineState(onRetry: () => _refresh(ref))
-                else ...[
+                if (offline) ...[
+                  const _OwnedEntry(),
+                  const SizedBox(height: Space.s4),
+                  StOfflineState(onRetry: () => _refresh(ref)),
+                ] else ...[
                   if (account != null) AccountHeader(account: account),
                   const SizedBox(height: Space.s4),
                   if (restricted) ...[
@@ -93,6 +94,8 @@ class MyPage extends ConsumerWidget {
                   const _BonusLine(),
                   const SectionHeading('Referral milestones'),
                   const MilestoneBoxes(),
+                  const SectionHeading('Library'),
+                  const _OwnedEntry(),
                   const SectionHeading('Records'),
                   const _LinkGroup(
                     links: [
@@ -481,3 +484,20 @@ Future<bool> confirmLogOut(BuildContext context) => showStConfirmDialog(
   message: 'You will need your phone number and a code to sign in again.',
   confirmLabel: 'Log out',
 );
+
+/// The Owned Things entry; it stays visible offline (D-071, D-099).
+class _OwnedEntry extends StatelessWidget {
+  const _OwnedEntry();
+
+  @override
+  Widget build(BuildContext context) => StCard(
+    padding: EdgeInsets.zero,
+    child: StListRow(
+      leading: const StIconTile(icon: Symbols.inventory_2_rounded),
+      title: 'Owned Things',
+      subtitle: 'Your purchases, on this device',
+      trailing: const Icon(Symbols.chevron_right_rounded),
+      onTap: () => context.push(Routes.myOwned),
+    ),
+  );
+}

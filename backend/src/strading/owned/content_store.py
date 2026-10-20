@@ -22,6 +22,7 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud import storage
 
 from strading.core.config import Settings
+from strading.owned.retention import StorageDeleteError
 
 CHUNK_BYTES: Final = 1024 * 1024
 
@@ -45,6 +46,8 @@ class ContentStore(Protocol):
 
 
 class GcsContentStore:
+    """Reads originals for delivery and, in the retention pass only, deletes them (D-099)."""
+
     def __init__(self, *, emulator_host: str) -> None:
         self._client = storage.Client(
             project="local",
@@ -84,6 +87,21 @@ class GcsContentStore:
                 return
             yield chunk
             position += len(chunk)
+
+    async def delete(self, bucket: str, key: str) -> bool:
+        """Delete one object: True when deleted, False when it was already absent."""
+
+        def work() -> bool:
+            try:
+                self._client.bucket(bucket).blob(key).delete()
+            except gexc.NotFound:
+                return False
+            return True
+
+        try:
+            return await asyncio.to_thread(work)
+        except (gexc.GoogleAPIError, OSError, ValueError):
+            raise StorageDeleteError("storage delete failed") from None
 
 
 def build_content_store(settings: Settings) -> ContentStore | None:

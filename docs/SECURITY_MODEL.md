@@ -56,7 +56,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - **OTP only in V1** (D-044): consumers have no password.
 - The backend is the authority for logged-in state, sessions, logout, revocation and suspicious-session invalidation. It issues its **own** short-lived access token (about 10 minutes, KMS-signed JWT, minimal claims) and a **rotating refresh token** (D-042):
   - the refresh token is stored hashed server-side
-  - its lifetime is 30 days
+  - it has no fixed lifetime (D-099, superseding D-042's 30 days); a configured lifetime is still enforced from each rotation
   - reuse detection revokes the entire session family
   - binding it to a device key, with a Keystore proof-of-possession signature on refresh, is not required in V1 (D-004 resolved by D-065; optional future hardening). V1 relies on backend sessions, rotation with reuse detection, Play Integrity, suspicious-session controls, step-up and server-side authorization.
 - **New accounts** are created only through `/v1/auth/register` with a username that follows D-043, after the OTP is verified.
@@ -118,7 +118,7 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 ---
 
 ## 5. Session security (§48)
-- Short-lived access tokens. Refresh tokens rotate, are stored hashed and last 30 days (D-042). Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
+- Short-lived access tokens. Refresh tokens rotate and are stored hashed; they have no fixed lifetime (D-099), and logout, per-session revoke, reuse detection and suspicious-session controls end them. Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
 - `user_sessions` keeps device info, created/last-seen timestamps, IP/ASN (coarse) and integrity verdict. Users can list sessions and revoke any of them.
 - **Suspicious-session invalidation:** built in P3 for refresh-token reuse (the whole session is revoked, audited and logged). **Built in P8 (D-076 item 6, D-077):** one active session per account (a new OTP sign-in replaces the previous session, `REPLACED`, with an audit entry and an in-app notice; no device binding); a failed integrity verdict on a refresh or step-up revokes the session (`SUSPICIOUS`) while a missing token is only refused; a refresh from another coarse network is a LOW signal only; impossible-travel and ASN signals use a provider interface that is unavailable until P12 (never fabricated); a phone change revokes every session in the database (`PHONE_CHANGED`). Every event is in `session_security_events`.
 - **Blocked phones (B4, P8):** an audited block list keyed by the phone lookup hash; verification refuses a blocked phone with the generic failure and `start` answers identically for every phone. A behaviour-restricted account is never phone-blocked (D-076 item 7).
@@ -203,9 +203,11 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
   - the server authorizes each content session (user, licence, order, account, content and freeze status)
   - short TTL, bound to the user and the backend session; no device binding (D-065, D-071)
   - watermarking deferred (D-048, Q-034): no watermark until the owner decides
-  - app-private encrypted cache with Keystore-wrapped keys
-  - `FLAG_SECURE`, no share/export intents, no exported providers
-  - revocation on sync (D-019)
+  - the app checks each file's length and the server-recorded SHA-256, stores it in authenticated AES-256-GCM chunks under `noBackupFilesDir` (a per-item key sealed by an AndroidKeyStore key) and confirms receipt only after commit (D-099)
+  - items on the device open offline, decrypted in memory only (video and audio through a custom ExoPlayer data source); no plaintext file is written
+  - `FLAG_SECURE`, no share/export intents, no exported providers; the PDF viewer allows text selection and copy but follows only internal links (D-099)
+  - revocation on sync (D-019); a change made while the phone is offline applies when it reconnects (D-099)
+  - the server original is kept until every sale and owed delivery is done and is deleted only by the audited retention pass (D-099, Q-069)
 
 ---
 
@@ -216,7 +218,7 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 - Play Integrity verdicts checked **server-side**. The app never decides its own integrity. Under APK-only distribution (D-089) how integrity is attested is open (Q-064).
 - Root/emulator/tamper heuristics are *signals* sent to the server, never trusted gates on their own.
 - Deep links (referral links) are validated verified App Links and never carry auth state. The code they carry is only displayed for the user to confirm; it is recorded only on explicit confirmation at account creation, and its preview needs a sign-up ticket (D-069).
-- Owned Things content never opens offline; content sessions are bound to the user and backend session, and certificates are served through short-lived grants, never bucket or permanent URLs (D-071, D-072).
+- Owned Things content opens offline only from the encrypted app-private store after a verified, confirmed delivery (D-099); content sessions are bound to the user and backend session, and certificates are online only, served through short-lived grants and never cached, bucket or permanent URLs (D-071, D-072, D-099). The prebuilt PDFium that pdfrx downloads is checked against pinned SHA-256 values in the Gradle build (D-099).
 - WebViews are avoided. If one is ever needed, JavaScript bridges are disabled and navigation is limited to an allow-list.
 
 ---

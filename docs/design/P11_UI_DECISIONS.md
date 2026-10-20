@@ -278,7 +278,7 @@ Violet, Tiffany, Turmeric, True Pink. The review below answers the owner's eleve
 - The §62 async states and the D-055 order states; the payment, evidence and verification texts (§62, §63).
 - No search bar; exactly three price bands; server-side sorting; no seller identity (D-049, D-052).
 - `FLAG_SECURE` on the viewer, payment-instruction and evidence screens (D-019, UI_SPEC global rules).
-- No offline viewing; only Owned Things stays visible offline (D-071).
+- ~~No offline viewing~~ Items delivered to the phone open offline; only Owned Things stays visible offline (D-071 as amended by D-099).
 - No share, export, save, open-with or download anywhere in Owned Things (D-019, D-071).
 - Capacity shown only on the Sell price step and in the Balance Record, and hidden while `remaining_shown = false` (D-065, D-084).
 - Level B shows masked usernames and counts only (D-069).
@@ -291,7 +291,7 @@ Violet, Tiffany, Turmeric, True Pink. The review below answers the owner's eleve
 - The timeline, countdown, copy-field, evidence-card and status-pill components.
 - The adaptive rules (bottom bar on phones, navigation rail at 600 dp and wider).
 - The accessibility targets (WCAG 2.2 AA, 48 dp targets, text scaling to 200 %).
-- Hardening that follows directly from "no export" (D-071): no text selection in the PDF viewer, no casting or picture-in-picture from the video player, audio that plays only while the app is in the foreground, and the Android 13+ "sensitive" clipboard flag on copied account numbers.
+- Hardening that follows directly from "no export" (D-071): no text selection in the PDF viewer, no casting or picture-in-picture from the video player, audio that plays only while the app is in the foreground, and the Android 13+ "sensitive" clipboard flag on copied account numbers. *(D-099: the owner allows text selection and copy in the PDF viewer; links stay intercepted.)*
 - The order-timeline steps derived for display from backend status and evidence status (no client decisions).
 
 ### C. Owner approval required — **all approved by the owner on 2026-10-05 as recommended (§0)**

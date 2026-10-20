@@ -1,6 +1,12 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
-from strading.db.models.access import CertificateAccessGrant, ContentSession, OwnedItemAccessEvent
+from strading.db.models.access import (
+    CertificateAccessGrant,
+    ContentSession,
+    OwnedItemAccessEvent,
+    OwnedItemDelivery,
+    ProductFileRetentionEvent,
+)
 from strading.db.models.audit import AuditLog
 from strading.db.models.behaviour import AdminInterventionCase, BehaviourEvent, FraudSignal
 from strading.db.models.capacity import (
@@ -205,6 +211,7 @@ __all__ = [
     "OutboxEvent",
     "OwnedItem",
     "OwnedItemAccessEvent",
+    "OwnedItemDelivery",
     "Payment",
     "PaymentEvidenceSubmission",
     "PaymentReviewCase",
@@ -213,6 +220,7 @@ __all__ = [
     "PolicyVersion",
     "Product",
     "ProductFile",
+    "ProductFileRetentionEvent",
     "ProductFingerprint",
     "ProductReview",
     "ProductVersion",

@@ -8,8 +8,12 @@
   byte ranges and ``Cache-Control: no-store``; never a storage URL.
 * ``POST /v1/owned-items/{license_id}/sync-access``: the authoritative state and whether the
   app must purge its encrypted cache.
+* ``POST /v1/owned-items/{license_id}/delivery-receipt`` (D-099): the app confirms that it
+  received every file, verified it against the recorded SHA-256 and committed it to its
+  encrypted store; afterwards the item opens offline on the device and is not delivered again.
 
-An Owned Thing is addressed by its licence ID. There is no download, share or export endpoint.
+An Owned Thing is addressed by its licence ID. There is no share or export endpoint, and the
+one delivery per item goes only into the app's encrypted store.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from strading.core.envelope import SuccessEnvelope, success
 from strading.owned.service import OwnedThingsService
 from strading.owned.views import (
     ContentSessionOut,
+    DeliveryReceiptIn,
     OwnedItemListOut,
     OwnedItemOut,
     SyncAccessOut,
@@ -83,7 +88,7 @@ async def get_owned_item(
 async def open_session(
     license_id: LicenceId, auth: CurrentAuth, service: Owned
 ) -> SuccessEnvelope[ContentSessionOut]:
-    """Authorize one short viewing session (D-071: online only, no offline viewing)."""
+    """Authorize the one-time delivery of the item's files to the buyer's app (D-099)."""
     return success(await service.open_session(auth, license_id))
 
 
@@ -96,6 +101,19 @@ async def sync_access(
     license_id: LicenceId, auth: CurrentAuth, service: Owned
 ) -> SuccessEnvelope[SyncAccessOut]:
     return success(await service.sync(auth, license_id))
+
+
+@router.post(
+    "/owned-items/{license_id}/delivery-receipt",
+    response_model=SuccessEnvelope[OwnedItemOut],
+    responses=error_responses(401, 403, 404, 409, 422, 503),
+)
+async def delivery_receipt(
+    license_id: LicenceId, body: DeliveryReceiptIn, auth: CurrentAuth, service: Owned
+) -> SuccessEnvelope[OwnedItemOut]:
+    """Confirm the delivery after the app verified and stored every file (D-099). Repeating
+    it changes nothing."""
+    return success(await service.confirm_delivery(auth, license_id, body))
 
 
 @router.get(

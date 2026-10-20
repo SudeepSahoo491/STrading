@@ -67,8 +67,10 @@ class Settings(BaseSettings):
     # PEM-encoded EC P-256 private key for access tokens (ES256). KMS replaces it in P12.
     access_token_signing_key: SecretStr | None = None
     access_token_ttl_seconds: int = Field(default=600, ge=60, le=900)
-    # D-042: 30 days, measured from each successful rotation.
-    refresh_token_ttl_days: int = Field(default=30, ge=1, le=90)
+    # D-099 (supersedes D-042's 30-day lifetime): no time-based expiry by default. A session
+    # ends only on logout, revocation, refresh-token reuse or another security event; tokens
+    # still rotate on every refresh. A deployment may set a lifetime in days.
+    refresh_token_ttl_days: int | None = Field(default=None, ge=1, le=3650)
     login_nonce_ttl_seconds: int = Field(default=600, ge=60, le=1800)
     signup_ticket_ttl_seconds: int = Field(default=600, ge=60, le=1800)
     step_up_max_age_seconds: int = Field(default=300, ge=60, le=900)

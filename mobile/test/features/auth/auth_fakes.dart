@@ -156,7 +156,12 @@ class AuthHarness {
         loggerProvider.overrideWithValue(AppLogger(sink: logs.add, enabled: true)),
         secureStoreProvider.overrideWithValue(store),
         sessionCleanupProvider.overrideWith(
-          (ref) => SessionCleanup(tokens: ref.watch(tokenStoreProvider), caches: [cache]),
+          // The account snapshot is purged as in production (D-099); the protected media
+          // store is a native channel, so the fake cache stands in for it here.
+          (ref) => SessionCleanup(
+            tokens: ref.watch(tokenStoreProvider),
+            caches: [ref.watch(accountSnapshotProvider), cache],
+          ),
         ),
         phoneVerifierProvider.overrideWithValue(verifier),
         sessionGuardProvider.overrideWith((ref) => ref.watch(sessionManagerProvider)),

@@ -55,7 +55,8 @@ class AuthServices:
     integrity: IntegrityVerifier
     rate_limiter: RateLimiter
     limits: AuthLimits
-    refresh_ttl: timedelta
+    # None: refresh tokens have no time-based expiry (D-099).
+    refresh_ttl: timedelta | None
     login_nonce_ttl: timedelta
     signup_ticket_ttl: timedelta
     step_up_max_age: timedelta
@@ -159,7 +160,9 @@ def build_auth_services(settings: Settings) -> tuple[AuthServices | None, list[s
                 per_ip_per_hour=settings.auth_limit_per_ip_per_hour,
                 step_up_per_user_per_hour=settings.step_up_limit_per_user_per_hour,
             ),
-            refresh_ttl=timedelta(days=settings.refresh_token_ttl_days),
+            refresh_ttl=None
+            if settings.refresh_token_ttl_days is None
+            else timedelta(days=settings.refresh_token_ttl_days),
             login_nonce_ttl=timedelta(seconds=settings.login_nonce_ttl_seconds),
             signup_ticket_ttl=timedelta(seconds=settings.signup_ticket_ttl_seconds),
             step_up_max_age=timedelta(seconds=settings.step_up_max_age_seconds),

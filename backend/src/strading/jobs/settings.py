@@ -23,9 +23,14 @@ class JobsSettings(BaseSettings):
     log_json: bool = True
     database_url: SecretStr
     jobs_poll_interval_seconds: float = Field(default=5.0, gt=0, le=300)
+    # D-099 retention pass: the storage emulator, local and test only. Cloud storage identity
+    # arrives in P12; until then the pass deletes nothing outside those environments.
+    storage_emulator_host: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.:-]+$")
 
     @model_validator(mode="after")
     def _environment_rules(self) -> JobsSettings:
         if self.env in {"staging", "prod"} and self.log_level == "DEBUG":
             raise ValueError("DEBUG logging is not allowed in staging and prod.")
+        if self.env not in {"local", "test"} and self.storage_emulator_host is not None:
+            raise ValueError("The storage emulator is allowed in local and test only.")
         return self

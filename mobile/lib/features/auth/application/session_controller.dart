@@ -2,15 +2,23 @@
 ///
 /// The app is signed in only after the backend has issued tokens for this session and
 /// answered with the account. Nothing local grants it: a stored token alone is not a
-/// session until a refresh succeeds, and a network failure, timeout or rate limit
-/// during that check leaves the app signed out (with the tokens kept for a retry).
+/// session until a refresh succeeds. Sessions persist (D-099): nothing ends one because time
+/// passed or the app was unused; a temporary network failure keeps the tokens.
+///
+/// When the server cannot be reached at start (network, timeout, unavailable) and the device
+/// holds a stored session for the last account the server confirmed, the app opens the
+/// restricted offline library ([OfflineLibrarySession], D-099): only that account's items
+/// already on the device, nothing that needs the server. A rate limit or another answer is
+/// still [SessionUnavailable]; a revoked or ended session still signs out.
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_failure.dart';
+import '../../../core/providers.dart';
 import '../data/auth_models.dart';
 import '../data/session_manager.dart';
 import 'auth_providers.dart';
@@ -38,6 +46,15 @@ class SignedOut extends SessionState {
 class SessionUnavailable extends SessionState {
   const SessionUnavailable(this.failure);
 
+  final ApiFailure failure;
+}
+
+/// The server could not be reached at start; the last confirmed account's items already on
+/// this device are available offline (D-099). Every server feature waits for [SessionController.restore].
+class OfflineLibrarySession extends SessionState {
+  const OfflineLibrarySession(this.account, this.failure);
+
+  final Account account;
   final ApiFailure failure;
 }
 
@@ -88,13 +105,38 @@ class SessionController extends Notifier<SessionState> {
       await _manager.refresh();
       final account = await ref.read(authRepositoryProvider).me();
       state = SignedInSession(account);
+      await _remember(account);
     } on ApiFailure catch (failure) {
+      final offline = switch (failure.kind) {
+        ApiFailureKind.network || ApiFailureKind.timeout || ApiFailureKind.serviceUnavailable => await _lastAccount(),
+        _ => null,
+      };
       state = switch (failure.kind) {
         ApiFailureKind.integrityFailed => const IntegrityBlocked(),
         ApiFailureKind.unauthenticated ||
         ApiFailureKind.sessionRevoked => const SignedOut(notice: SignedOutNotice.sessionEnded),
+        _ when offline != null => OfflineLibrarySession(offline, failure),
         _ => SessionUnavailable(failure),
       };
+    }
+  }
+
+  /// The last account the server confirmed, while a stored session exists.
+  Future<Account?> _lastAccount() async {
+    try {
+      if (!await _manager.hasStoredSession()) return null;
+      final json = await ref.read(accountSnapshotProvider).load();
+      return json == null ? null : Account.fromJson(jsonDecode(json));
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _remember(Account account) async {
+    try {
+      await ref.read(accountSnapshotProvider).save(jsonEncode(account.toJson()));
+    } on Object {
+      // Only the offline library at the next start depends on it.
     }
   }
 
@@ -102,6 +144,7 @@ class SessionController extends Notifier<SessionState> {
   Future<void> signedIn(SignedIn result) async {
     await _manager.establish(result.tokens);
     state = SignedInSession(result.account);
+    await _remember(result.account);
   }
 
   /// A newer `GET /v1/me` answer (HOME refresh). A changed status or new required
@@ -110,6 +153,7 @@ class SessionController extends Notifier<SessionState> {
     final current = state;
     if (current is SignedInSession && current.account.publicId == account.publicId) {
       state = current.copyWith(account: account);
+      unawaited(_remember(account));
     }
   }
 

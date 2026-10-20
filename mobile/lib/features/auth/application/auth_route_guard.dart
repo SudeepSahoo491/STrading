@@ -17,6 +17,7 @@ String? authRedirect(SessionState state, String location) {
     SessionChecking() => only(Routes.splash),
     SignedOut() => only(Routes.signIn),
     SessionUnavailable() => only(Routes.sessionUnavailable),
+    OfflineLibrarySession() => only(Routes.offlineLibrary),
     IntegrityBlocked() => only(Routes.integrity),
     SignedInSession(:final account, :final termsDeferred, :final restrictionSeen) =>
       account.termsRequired.isNotEmpty && !termsDeferred

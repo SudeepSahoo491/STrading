@@ -9,8 +9,11 @@ import 'config/app_config.dart';
 import 'files/document_picker.dart';
 import 'files/file_uploader.dart';
 import 'logging/app_logger.dart';
+import 'media/protected_player.dart';
+import 'media/protected_store.dart';
 import 'network/api_client.dart';
 import 'network/connectivity.dart';
+import 'security/account_snapshot.dart';
 import 'security/integrity.dart';
 import 'security/platform_security.dart';
 import 'security/secure_store.dart';
@@ -30,7 +33,22 @@ final secureStoreProvider = Provider<SecureKeyValueStore>((ref) => KeystoreSecur
 
 final tokenStoreProvider = Provider<TokenStore>((ref) => TokenStore(ref.watch(secureStoreProvider)));
 
-final sessionCleanupProvider = Provider<SessionCleanup>((ref) => SessionCleanup(tokens: ref.watch(tokenStoreProvider)));
+/// The protected store of delivered purchases (D-099).
+final protectedMediaStoreProvider = Provider<ProtectedMediaStore>((ref) => ProtectedMediaStore());
+
+final protectedPlayerFactoryProvider = Provider<ProtectedPlayerFactory>((ref) => const NativeProtectedPlayerFactory());
+
+/// The last confirmed account, for the offline library at start (D-099).
+final accountSnapshotProvider = Provider<AccountSnapshot>((ref) => AccountSnapshot(ref.watch(secureStoreProvider)));
+
+/// A session end (logout, revoked, ended) removes the tokens, the last account, every
+/// delivered item and the store's Keystore key (D-099).
+final sessionCleanupProvider = Provider<SessionCleanup>(
+  (ref) => SessionCleanup(
+    tokens: ref.watch(tokenStoreProvider),
+    caches: [ref.watch(accountSnapshotProvider), ref.watch(protectedMediaStoreProvider)],
+  ),
+);
 
 final integrityProvider = Provider<IntegrityProvider>(
   (ref) => integrityProviderFor(ref.watch(appConfigProvider).environment),

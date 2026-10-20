@@ -68,6 +68,17 @@ abstract final class ApiPaths {
   /// Read only, for the review composer's product ID (the order screens are a later gate).
   static const String orderDetail = '/v1/orders/{order_id}';
 
+  // Owned Things (UI_SPEC §9; screen spec §8.4–§8.7; D-071 as amended by D-099).
+  static const String ownedItems = '/v1/owned-items';
+  static const String ownedItem = '/v1/owned-items/{license_id}';
+  static const String ownedOpenSession = '/v1/owned-items/{license_id}/open-session';
+  static const String ownedSyncAccess = '/v1/owned-items/{license_id}/sync-access';
+  static const String ownedDeliveryReceipt = '/v1/owned-items/{license_id}/delivery-receipt';
+  static const String contentFile = '/v1/content-sessions/{session_id}/files/{index}';
+  static const String licenceDetail = '/v1/licenses/{license_id}';
+  static const String licenceCertificate = '/v1/licenses/{license_id}/certificate';
+  static const String certificateDocument = '/v1/certificate-grants/{grant_id}/document';
+
   static const List<String> all = [
     authStart,
     authVerify,
@@ -115,6 +126,15 @@ abstract final class ApiPaths {
     authSessions,
     authSession,
     orderDetail,
+    ownedItems,
+    ownedItem,
+    ownedOpenSession,
+    ownedSyncAccess,
+    ownedDeliveryReceipt,
+    contentFile,
+    licenceDetail,
+    licenceCertificate,
+    certificateDocument,
   ];
 
   /// The backend's public ID format (`LST-…`, `PRD-…`), as in `OrderCreateIn`.
@@ -158,6 +178,40 @@ abstract final class ApiPaths {
   static String milestoneClaim(String code) {
     if (!milestoneCode.hasMatch(code)) throw ArgumentError.value(code, 'code', 'is not a milestone code');
     return referralMilestoneClaim.replaceFirst('{code}', code);
+  }
+
+  static String owned(String licenceId) => _fill(ownedItem, 'license_id', licenceId);
+
+  static String openSession(String licenceId) => _fill(ownedOpenSession, 'license_id', licenceId);
+
+  static String syncAccess(String licenceId) => _fill(ownedSyncAccess, 'license_id', licenceId);
+
+  static String deliveryReceipt(String licenceId) => _fill(ownedDeliveryReceipt, 'license_id', licenceId);
+
+  static String licence(String licenceId) => _fill(licenceDetail, 'license_id', licenceId);
+
+  static String certificate(String licenceId) => _fill(licenceCertificate, 'license_id', licenceId);
+
+  static final RegExp _contentFile = RegExp(
+    r'^/v1/content-sessions/([A-Za-z]{3,4}-[0-9A-Za-z]{12})/files/([1-9][0-9]{0,3})$',
+  );
+  static final RegExp _certificateDocument = RegExp(
+    r'^/v1/certificate-grants/([A-Za-z]{3,4}-[0-9A-Za-z]{12})/document$',
+  );
+
+  /// A server-supplied content URL, accepted only in its exact contract form (no host, no
+  /// query, no other path).
+  static String contentFileUrl(String serverPath) {
+    if (!_contentFile.hasMatch(serverPath)) throw ArgumentError.value(serverPath, 'content_url', 'unexpected form');
+    return serverPath;
+  }
+
+  /// A server-supplied certificate document URL, accepted only in its exact contract form.
+  static String certificateDocumentUrl(String serverPath) {
+    if (!_certificateDocument.hasMatch(serverPath)) {
+      throw ArgumentError.value(serverPath, 'certificate_url', 'unexpected form');
+    }
+    return serverPath;
   }
 
   static String _fill(String template, String name, String id) {

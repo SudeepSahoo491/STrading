@@ -88,6 +88,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/owned-items/{license_id}",
         "/v1/owned-items/{license_id}/open-session",
         "/v1/owned-items/{license_id}/sync-access",
+        "/v1/owned-items/{license_id}/delivery-receipt",
         "/v1/content-sessions/{session_id}/files/{index}",
         "/v1/licenses",
         "/v1/licenses/{license_id}",

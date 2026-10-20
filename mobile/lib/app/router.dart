@@ -24,6 +24,7 @@ import '../features/my/presentation/behaviour_page.dart';
 import '../features/my/presentation/history_pages.dart';
 import '../features/my/presentation/milestones.dart';
 import '../features/my/presentation/my_page.dart';
+import '../features/owned/presentation/owned_pages.dart';
 import '../features/sell/presentation/add_destination_page.dart';
 import '../features/sell/presentation/destinations_page.dart';
 import '../features/sell/presentation/listing_wizard_page.dart';
@@ -141,6 +142,16 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
             Routes.my,
             const MyPage(),
             routes: [
+              GoRoute(
+                path: 'owned',
+                builder: (context, state) => const OwnedThingsPage(),
+                routes: [
+                  GoRoute(
+                    path: ':licenceId',
+                    builder: (context, state) => OwnedItemPage(licenceId: state.pathParameters['licenceId']!),
+                  ),
+                ],
+              ),
               GoRoute(path: 'behaviour', builder: (context, state) => const BehaviourPage()),
               GoRoute(path: 'milestones', builder: (context, state) => const MilestonesPage()),
               GoRoute(path: 'balance-record', builder: (context, state) => const BalanceRecordPage()),
@@ -179,6 +190,7 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
       GoRoute(path: Routes.restricted, builder: (context, state) => const RestrictedAccountPage()),
       GoRoute(path: Routes.sessionUnavailable, builder: (context, state) => const SessionUnavailablePage()),
       GoRoute(path: Routes.integrity, builder: (context, state) => const IntegrityFailurePage()),
+      GoRoute(path: Routes.offlineLibrary, builder: (context, state) => const OfflineLibraryPage()),
     ],
   );
 }

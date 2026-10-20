@@ -163,7 +163,8 @@ class UserSession(Base):
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
     __table_args__ = (
-        CheckConstraint("expires_at > issued_at", name="expiry_after_issue"),
+        # D-099: NULL means no time-based expiry.
+        CheckConstraint("expires_at IS NULL OR expires_at > issued_at", name="expiry_after_issue"),
         {"schema": "core"},
     )
 
@@ -171,7 +172,7 @@ class RefreshToken(Base):
     session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.user_sessions.id"), index=True)
     token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

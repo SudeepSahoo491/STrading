@@ -53,7 +53,7 @@ id, public_id (`SES-…`), user_id, device_id, created_at, last_seen_at, step_up
 
 ### `core.refresh_tokens` (built in P3, D-042)
 id, session_id, token_hash (SHA-256, UNIQUE), issued_at, expires_at, rotated_at.
-- A refresh token expires 30 days after it is issued, so each successful rotation starts a new 30 days (D-042). There is no absolute session maximum.
+- `expires_at` is NULL when no refresh lifetime is configured (the default since D-099, superseding D-042's 30 days); a configured lifetime is measured from each rotation. There is no absolute session maximum.
 - Rotation sets `rotated_at` on the presented row and inserts its successor. A rotated token presented again revokes the session.
 
 ### `core.auth_challenges` (built in P3, D-043, D-045)

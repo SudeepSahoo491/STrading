@@ -18,6 +18,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -130,6 +131,30 @@ class ApiClient {
     }
   }
 
+  /// Raw bytes from an authenticated consumer path: part of a delivered product file (D-099) or
+  /// a licence certificate. The same token, refresh, timeout, offline detection and redacted
+  /// logging as [get]; failures arrive as envelopes. [range] asks for `bytes=start-end`
+  /// (inclusive). The bytes are never logged or cached here.
+  Future<Uint8List> getBytes(String path, {(int, int)? range}) async {
+    var attempt = 0;
+    while (true) {
+      try {
+        final response = await _withRefresh(
+          true,
+          () => _send('GET', path, authenticated: true, integrity: false, bytesRange: range, rawBytes: true),
+        );
+        return response.data! as Uint8List;
+      } on ApiFailure catch (failure) {
+        final canRetry =
+            (failure.kind == ApiFailureKind.network || failure.kind == ApiFailureKind.timeout) &&
+            attempt < readRetry.delays.length;
+        if (!canRetry) rethrow;
+        await _sleep(readRetry.delays[attempt]);
+        attempt++;
+      }
+    }
+  }
+
   /// A mutation. Money, entitlement and evidence mutations must pass [action]; the
   /// same action (and key) is passed again when the user retries.
   Future<ApiResponse> send(
@@ -198,6 +223,8 @@ class ApiClient {
     required bool authenticated,
     required bool integrity,
     String? idempotencyKey,
+    (int, int)? bytesRange,
+    bool rawBytes = false,
   }) async {
     if (!ApiPaths.isConsumerPath(path)) {
       throw ArgumentError.value(path, 'path', 'is not a consumer API path');
@@ -206,7 +233,8 @@ class ApiClient {
       path: '${_config.apiBaseUri.path.replaceAll(RegExp(r'/+$'), '')}$path',
       queryParameters: (query == null || query.isEmpty) ? null : query,
     );
-    final headers = <String, String>{'Accept': 'application/json'};
+    final headers = <String, String>{'Accept': rawBytes ? '*/*' : 'application/json'};
+    if (bytesRange != null) headers['Range'] = 'bytes=${bytesRange.$1}-${bytesRange.$2}';
     if (body != null) headers['Content-Type'] = 'application/json';
     if (authenticated) {
       final token = await _tokens.accessToken();
@@ -245,6 +273,9 @@ class ApiClient {
     _reachability.reportReachable();
     final requestId = response.headers['x-request-id'];
     _logger.debug('$method $path -> ${response.statusCode} ${requestId ?? ''}');
+    if (rawBytes && (response.statusCode == 200 || response.statusCode == 206)) {
+      return ApiResponse(data: response.bodyBytes, statusCode: response.statusCode, requestId: requestId);
+    }
     return parseEnvelope(response, requestId: requestId);
   }
 

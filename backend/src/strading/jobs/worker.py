@@ -6,9 +6,10 @@
 Each pass runs, in order: order expiry (29-minute lock), evidence acceptance, the seller
 evidence timers, automatic verification and commission confirmation
 (``strading.payments.jobs``), then the P9 notification passes: the Message Box projection and
-the push deliveries (``strading.notifications.jobs``). The first-1000 bonus is never a job
-(D-074). Every job is idempotent and uses row locks or unique keys, so several workers (or a
-retried pass) never double-apply.
+the push deliveries (``strading.notifications.jobs``), and the retention of product originals
+no longer needed on the server (``strading.owned.retention``, D-099). The first-1000 bonus is
+never a job (D-074). Every job is idempotent and uses row locks or unique keys, so several
+workers (or a retried pass) never double-apply.
 """
 
 from __future__ import annotations
@@ -23,13 +24,22 @@ from strading.core.logging_config import configure_logging
 from strading.db.engine import Database
 from strading.jobs.settings import JobsSettings
 from strading.notifications import jobs as notification_jobs
+from strading.owned.content_store import GcsContentStore
+from strading.owned.retention import DeletionStore, retention_pass
 from strading.payments.jobs import run_once
 
 logger = logging.getLogger(__name__)
 
 
+def _deletion_store(settings: JobsSettings) -> DeletionStore | None:
+    if settings.storage_emulator_host is None:
+        return None
+    return GcsContentStore(emulator_host=settings.storage_emulator_host)
+
+
 async def run(settings: JobsSettings, *, once: bool) -> None:
     db = Database(settings.database_url.get_secret_value(), pool_size=2, max_overflow=1)
+    store = _deletion_store(settings)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
@@ -41,6 +51,7 @@ async def run(settings: JobsSettings, *, once: bool) -> None:
             try:
                 counts = await run_once(db)
                 counts.update(await notification_jobs.run_once(db))
+                counts.update(await retention_pass(db, store))
                 logger.info("order_jobs_pass", extra={"counts": counts})
             except Exception:
                 logger.exception("order_jobs_loop_error")

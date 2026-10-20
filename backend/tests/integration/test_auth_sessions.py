@@ -143,19 +143,47 @@ async def test_concurrent_refreshes_with_one_token_never_yield_two_live_pairs(
     ]
 
 
-async def test_refresh_lifetime_is_30_days_from_each_rotation(api: AuthApi) -> None:
+async def test_a_session_does_not_expire_with_time_or_inactivity(
+    api: AuthApi, db_urls: DbUrls
+) -> None:
+    """D-099 (persistent sign-in): no time- or inactivity-based expiry; every refresh still
+    rotates, and a rotated token presented again still revokes the session."""
+    alice = await api.sign_up(ALICE, "alice")
+    start = api.services.clock()
+
+    # A year and a half without opening the app: the stored token still renews silently.
+    api.services.clock = lambda: start + timedelta(days=550)
+    renewed = await api.refresh(alice.refresh_token)
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["data"]["refresh_token_expires_in"] is None
+    assert await execute(
+        db_urls.migrator, "SELECT count(*) FROM core.refresh_tokens WHERE expires_at IS NOT NULL"
+    ) == [(0,)]
+
+    # Reuse detection is unchanged: the old token comes back, the whole session ends.
+    reused = await api.refresh(alice.refresh_token)
+    assert reused.status_code == 401
+    assert reused.json()["error"]["code"] == "SESSION_REVOKED"
+    after = await api.refresh(renewed.json()["data"]["refresh_token"])
+    assert after.json()["error"]["code"] == "SESSION_REVOKED"
+
+
+async def test_a_configured_lifetime_is_still_enforced_from_each_rotation(
+    api: AuthApi,
+) -> None:
+    """A deployment may still set a lifetime (``refresh_token_ttl_days``); none is set by
+    default."""
+    api.services.refresh_ttl = timedelta(days=30)
     alice = await api.sign_up(ALICE, "alice")
     start = api.services.clock()
 
     api.services.clock = lambda: start + timedelta(days=20)
     rotated = (await api.refresh(alice.refresh_token)).json()["data"]["refresh_token"]
-
-    # Day 45: 45 days after sign-in, but only 25 days after the last rotation, so it works.
     api.services.clock = lambda: start + timedelta(days=45)
     rotated_again = await api.refresh(rotated)
     assert rotated_again.status_code == 200
+    assert rotated_again.json()["data"]["refresh_token_expires_in"] == 30 * 24 * 3600
 
-    # 30 days + 1 second after that rotation, the token has expired.
     api.services.clock = lambda: start + timedelta(days=75, seconds=1)
     expired = await api.refresh(rotated_again.json()["data"]["refresh_token"])
     assert expired.status_code == 401
@@ -163,6 +191,7 @@ async def test_refresh_lifetime_is_30_days_from_each_rotation(api: AuthApi) -> N
 
 
 async def test_expired_refresh_does_not_touch_the_account(api: AuthApi, db_urls: DbUrls) -> None:
+    api.services.refresh_ttl = timedelta(days=30)
     alice = await api.sign_up(ALICE, "alice")
     start = api.services.clock()
     api.services.clock = lambda: start + timedelta(days=31)
@@ -407,7 +436,7 @@ async def test_deleted_accounts_cannot_use_their_sessions(api: AuthApi, db_urls:
 async def test_timestamps_are_timezone_aware(api: AuthApi, db_urls: DbUrls) -> None:
     await api.sign_up(ALICE, "alice")
     async with database(db_urls.migrator) as db, db.transaction() as session:
-        expiry: datetime = (
-            await session.execute(text("SELECT expires_at FROM core.refresh_tokens"))
+        issued: datetime = (
+            await session.execute(text("SELECT issued_at FROM core.refresh_tokens"))
         ).scalar_one()
-    assert expiry.tzinfo is not None
+    assert issued.tzinfo is not None

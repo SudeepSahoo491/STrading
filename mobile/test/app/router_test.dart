@@ -86,12 +86,15 @@ void main() {
       Routes.myAccount,
       Routes.myTerms,
       Routes.myPrivacyPolicy,
+      Routes.myOwned,
+      Routes.myOwnedItem('LIC-AAAAAAAAAAAA'),
+      Routes.offlineLibrary,
     ]) {
       expect(Routes.isKnown(location), isTrue, reason: location);
     }
     expect(Routes.isKnown('/sell/listings/a/b'), isFalse);
-    // TEAM and MY have no other sub-routes (Owned Things, Customer Care and refunds are later gates).
-    expect(Routes.isKnown('/my/owned'), isFalse);
+    // TEAM and MY have no other sub-routes (Customer Care and refunds are later gates).
+    expect(Routes.isKnown('/my/owned/a/b'), isFalse);
     expect(Routes.isKnown('/my/support'), isFalse);
     expect(Routes.isKnown('/team/level-b'), isFalse);
   });

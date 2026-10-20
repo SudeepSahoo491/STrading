@@ -882,6 +882,10 @@
             "title": "Mime Type",
             "type": "string"
           },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
           "size_bytes": {
             "anyOf": [
               {
@@ -898,6 +902,7 @@
           "index",
           "mime_type",
           "size_bytes",
+          "sha256",
           "content_url"
         ],
         "title": "ContentFileOut",
@@ -931,8 +936,8 @@
             "default": {
               "download_allowed": false,
               "export_allowed": false,
-              "offline_viewing_allowed": false,
-              "online_authorization_required": true,
+              "offline_viewing_allowed": true,
+              "online_authorization_required": false,
               "open_with_allowed": false,
               "screen_recording_allowed": false,
               "screenshots_allowed": false,
@@ -1062,6 +1067,54 @@
           "LICENSED_RESALE"
         ],
         "title": "DeclarationTextsOut",
+        "type": "object"
+      },
+      "DeliveredFileIn": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "sha256"
+        ],
+        "title": "DeliveredFileIn",
+        "type": "object"
+      },
+      "DeliveryReceiptIn": {
+        "additionalProperties": false,
+        "description": "The app's confirmation after it received, verified and committed every file.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveredFileIn"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          },
+          "session_id": {
+            "maxLength": 40,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "files"
+        ],
+        "title": "DeliveryReceiptIn",
         "type": "object"
       },
       "DestinationCreateIn": {
@@ -3482,8 +3535,8 @@
             "default": {
               "download_allowed": false,
               "export_allowed": false,
-              "offline_viewing_allowed": false,
-              "online_authorization_required": true,
+              "offline_viewing_allowed": true,
+              "online_authorization_required": false,
               "open_with_allowed": false,
               "screen_recording_allowed": false,
               "screenshots_allowed": false,
@@ -3524,6 +3577,14 @@
             "title": "Content Version Id",
             "type": "string"
           },
+          "delivery_status": {
+            "enum": [
+              "PENDING",
+              "DELIVERED"
+            ],
+            "title": "Delivery Status",
+            "type": "string"
+          },
           "licence_status": {
             "enum": [
               "ACTIVE",
@@ -3561,7 +3622,8 @@
           "access_status",
           "licence_status",
           "acquired_at",
-          "can_open"
+          "can_open",
+          "delivery_status"
         ],
         "title": "OwnedItemOut",
         "type": "object"
@@ -7234,8 +7296,15 @@
             "type": "string"
           },
           "refresh_token_expires_in": {
-            "title": "Refresh Token Expires In",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token Expires In"
           },
           "token_type": {
             "const": "Bearer",
@@ -7508,7 +7577,7 @@
       },
       "ViewerPolicyOut": {
         "additionalProperties": false,
-        "description": "Owner D-071. Fixed values: nothing here is negotiable by the client.",
+        "description": "Owner D-071 as amended by D-099. Fixed values: nothing here is negotiable by the client.\n\n``offline_viewing_allowed``: a delivered item opens from the app's encrypted store without\na server call. ``online_authorization_required`` is false for that opening; the delivery\nitself and every certificate still need the server.",
         "properties": {
           "download_allowed": {
             "const": false,
@@ -7523,14 +7592,14 @@
             "type": "boolean"
           },
           "offline_viewing_allowed": {
-            "const": false,
-            "default": false,
+            "const": true,
+            "default": true,
             "title": "Offline Viewing Allowed",
             "type": "boolean"
           },
           "online_authorization_required": {
-            "const": true,
-            "default": true,
+            "const": false,
+            "default": false,
             "title": "Online Authorization Required",
             "type": "boolean"
           },
@@ -12854,9 +12923,128 @@
         ]
       }
     },
+    "/v1/owned-items/{license_id}/delivery-receipt": {
+      "post": {
+        "description": "Confirm the delivery after the app verified and stored every file (D-099). Repeating\nit changes nothing.",
+        "operationId": "delivery_receipt_v1_owned_items__license_id__delivery_receipt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "license_id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "title": "License Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryReceiptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_OwnedItemOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delivery Receipt",
+        "tags": [
+          "owned-things"
+        ]
+      }
+    },
     "/v1/owned-items/{license_id}/open-session": {
       "post": {
-        "description": "Authorize one short viewing session (D-071: online only, no offline viewing).",
+        "description": "Authorize the one-time delivery of the item's files to the buyer's app (D-099).",
         "operationId": "open_session_v1_owned_items__license_id__open_session_post",
         "parameters": [
           {

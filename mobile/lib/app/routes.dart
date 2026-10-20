@@ -55,6 +55,9 @@ abstract final class Routes {
   static const String myAccount = '$my/account';
   static const String myTerms = '$my/terms';
   static const String myPrivacyPolicy = '$my/privacy-policy';
+  static const String myOwned = '$my/owned';
+
+  static String myOwnedItem(String licenceId) => '$myOwned/${Uri.encodeComponent(licenceId)}';
 
   static final List<RegExp> _featurePaths = [
     RegExp(r'^/buy/listing/[^/]+$'),
@@ -65,8 +68,9 @@ abstract final class Routes {
     RegExp(r'^/team/commissions$'),
     RegExp(
       r'^/my/(behaviour|milestones|balance-record|purchases|sales|rewards|commissions|sessions|privacy|account|terms|'
-      r'privacy-policy)$',
+      r'privacy-policy|owned)$',
     ),
+    RegExp(r'^/my/owned/[^/]+$'),
   ];
 
   // Authentication (UI_SPEC §2; screen spec §1). The session state decides which of
@@ -78,7 +82,10 @@ abstract final class Routes {
   static const String sessionUnavailable = '/session-unavailable';
   static const String integrity = '/integrity';
 
-  static const List<String> auth = [splash, signIn, terms, restricted, sessionUnavailable, integrity];
+  /// D-099: the restricted offline library when the server cannot be reached at start.
+  static const String offlineLibrary = '/offline-library';
+
+  static const List<String> auth = [splash, signIn, terms, restricted, sessionUnavailable, integrity, offlineLibrary];
 
   /// A location the router serves; anything else falls back to Home.
   static bool isKnown(String path) =>

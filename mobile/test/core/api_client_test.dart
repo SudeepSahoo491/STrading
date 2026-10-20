@@ -298,6 +298,39 @@ void main() {
     });
   });
 
+  group('raw bytes (Owned Things delivery, D-099)', () {
+    test('a ranged read sends the Range header and returns the bytes unchanged', () async {
+      final api = client(
+        respond((_) => http.Response.bytes([1, 2, 3], 206, headers: {'content-type': 'application/octet-stream'})),
+      );
+      final bytes = await api.getBytes('/v1/content-sessions/CSN-AAAAAAAAAAAA/files/1', range: (0, 2));
+      expect(bytes, [1, 2, 3]);
+      expect(requests.single.headers['Range'], 'bytes=0-2');
+      expect(requests.single.headers['Authorization'], 'Bearer access-token-value');
+    });
+
+    test('an error is parsed from the envelope, never returned as bytes', () async {
+      final api = client(respond((_) => _json(409, _err('CONFLICT_STATE'))));
+      await expectLater(
+        api.getBytes('/v1/content-sessions/CSN-AAAAAAAAAAAA/files/1', range: (0, 2)),
+        throwsA(isA<ApiFailure>().having((f) => f.kind, 'kind', ApiFailureKind.conflict)),
+      );
+    });
+
+    test('byte reads retry on network failure', () async {
+      var calls = 0;
+      final api = client(
+        MockClient((request) async {
+          calls++;
+          if (calls < 2) throw http.ClientException('reset');
+          return http.Response.bytes([9], 200);
+        }),
+      );
+      expect(await api.getBytes('/v1/certificate-grants/CRT-AAAAAAAAAAAA/document'), [9]);
+      expect(calls, 2);
+    });
+  });
+
   test('logs never contain tokens, keys or bodies', () async {
     final api = client(respond((_) => _json(200, _ok({'secret': 'body-value'}))));
     final action = IdempotentAction();

@@ -11,10 +11,14 @@
   session revocation ends access at once, because every request re-reads the session.
 * **Sync.** Returns the authoritative state and whether the app must purge its encrypted
   cache (a revoked, suspended or transferred item).
-
-**No offline viewing in V1** (owner D-071): the app may list cached titles offline, but content
-opens only through a fresh ``open_session``. Nothing here issues offline keys or long-lived
-access, and adding such a mode needs an explicitly approved policy.
+* **Delivery** (owner D-099). The open session is the one-time delivery of the purchased file
+  to the buyer's app. The app verifies every file against the SHA-256 recorded when it was
+  checked, commits it to its encrypted store and then confirms with ``confirm_delivery``. The
+  server records the confirmation only for files that match, after a session it issued to the
+  same user and backend session; a repeated confirmation changes nothing. Once every original
+  is delivered the item opens offline from the app's store, and a new content session is
+  refused. The server copy of the original is kept while further sales or owed deliveries need
+  it (``owned.retention``); this module never deletes anything.
 """
 
 from __future__ import annotations
@@ -24,9 +28,9 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, Final, NoReturn
 
-from sqlalchemy import Row, func, select, tuple_
+from sqlalchemy import Row, and_, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,16 +41,18 @@ from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.core.pagination import cursor_datetime, encode_cursor, invalid_cursor
 from strading.db.engine import Database
-from strading.db.models.access import ContentSession, OwnedItemAccessEvent
+from strading.db.models.access import ContentSession, OwnedItemAccessEvent, OwnedItemDelivery
 from strading.db.models.evidence import OwnedItem
 from strading.db.models.identity import User
 from strading.db.models.licences import License
 from strading.db.models.products import Product, ProductFile, ProductVersion
 from strading.db.public_ids import insert_with_public_id
 from strading.owned.content_store import ContentStore, ContentUnavailableError
+from strading.owned.retention import server_copy_deleted
 from strading.owned.views import (
     ContentFileOut,
     ContentSessionOut,
+    DeliveryReceiptIn,
     OwnedItemListOut,
     OwnedItemOut,
     SyncAccessOut,
@@ -57,6 +63,24 @@ _LIST: Final = "owned"
 # Content whose product is suspended, frozen or removed does not open (§45 freeze status).
 _BLOCKED_PRODUCT: Final = frozenset({"SUSPENDED", "FROZEN", "REMOVED"})
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_ALREADY_DELIVERED: Final = "This item is already on your device."
+_NOT_MATCHING: Final = "The received file does not match the purchased product."
+_NO_DELIVERY: Final = "Open the item to receive it first."
+
+
+def _raise_denial(denial: tuple[ErrorCode, str]) -> NoReturn:
+    if denial[1] == "ALREADY_DELIVERED":
+        raise AppError(denial[0], _ALREADY_DELIVERED)
+    raise AppError(denial[0])
+
+
+def _deliverable_files() -> tuple[Any, ...]:
+    """Clean original files whose server copy still exists."""
+    return (
+        ProductFile.role == "ORIGINAL",
+        ProductFile.status == "CLEAN",
+        ~server_copy_deleted(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +111,22 @@ def _denial(row: Row[Any], account_status: str) -> tuple[ErrorCode, str] | None:
 
 
 def _item_query() -> Any:
+    originals = (
+        select(func.count())
+        .select_from(ProductFile)
+        .where(
+            ProductFile.product_version_id == OwnedItem.product_version_id,
+            ProductFile.role == "ORIGINAL",
+            ProductFile.status == "CLEAN",
+        )
+        .scalar_subquery()
+    )
+    delivered = (
+        select(func.count())
+        .select_from(OwnedItemDelivery)
+        .where(OwnedItemDelivery.owned_item_id == OwnedItem.id)
+        .scalar_subquery()
+    )
     return (
         select(
             OwnedItem.id,
@@ -102,6 +142,7 @@ def _item_query() -> Any:
             Product.status.label("product_status"),
             ProductVersion.public_id.label("version_public_id"),
             ProductVersion.status.label("version_status"),
+            and_(originals > 0, delivered >= originals).label("delivered"),
         )
         .join(License, License.id == OwnedItem.license_id)
         .join(Product, Product.id == OwnedItem.product_id)
@@ -120,6 +161,7 @@ def _item_out(row: Row[Any], account_status: str) -> OwnedItemOut:
         licence_status=row.licence_status,
         acquired_at=row.created_at,
         can_open=_denial(row, account_status) is None,
+        delivery_status="DELIVERED" if row.delivered else "PENDING",
     )
 
 
@@ -245,14 +287,21 @@ class OwnedThingsService:
             denial = _denial(row, await self._account_status(session, auth))
             if denial is not None:
                 await self._record(session, auth, row.id, "OPEN_DENIED", reason=denial[1])
+            elif row.delivered:
+                # D-099: one delivery per item; the buyer opens the copy on their device.
+                denial = (ErrorCode.CONFLICT_STATE, "ALREADY_DELIVERED")
+                await self._record(session, auth, row.id, "REDELIVERY_DENIED", reason=denial[1])
             else:
                 files = (
                     await session.execute(
-                        select(ProductFile.mime_type_detected, ProductFile.size_bytes)
+                        select(
+                            ProductFile.mime_type_detected,
+                            ProductFile.size_bytes,
+                            ProductFile.sha256,
+                        )
                         .where(
                             ProductFile.product_version_id == row.product_version_id,
-                            ProductFile.role == "ORIGINAL",
-                            ProductFile.status == "CLEAN",
+                            *_deliverable_files(),
                         )
                         .order_by(ProductFile.created_at, ProductFile.id)
                     )
@@ -287,7 +336,7 @@ class OwnedThingsService:
                     )
         # The denial is recorded (committed above) before it is answered.
         if denial is not None:
-            raise AppError(denial[0])
+            _raise_denial(denial)
         return ContentSessionOut(
             session_id=public_id,
             license_id=row.licence_public_id,
@@ -297,6 +346,7 @@ class OwnedThingsService:
                     index=index,
                     mime_type=file.mime_type_detected or "application/octet-stream",
                     size_bytes=file.size_bytes,
+                    sha256=file.sha256,
                     content_url=f"/v1/content-sessions/{public_id}/files/{index}",
                 )
                 for index, file in enumerate(files, start=1)
@@ -353,6 +403,8 @@ class OwnedThingsService:
                 )
             ).one()
             denial = _denial(row, await self._account_status(session, auth))
+            if denial is None and row.delivered:
+                denial = (ErrorCode.CONFLICT_STATE, "ALREADY_DELIVERED")
             file = (
                 await session.execute(
                     select(
@@ -360,8 +412,7 @@ class OwnedThingsService:
                     )
                     .where(
                         ProductFile.product_version_id == grant.product_version_id,
-                        ProductFile.role == "ORIGINAL",
-                        ProductFile.status == "CLEAN",
+                        *_deliverable_files(),
                     )
                     .order_by(ProductFile.created_at, ProductFile.id)
                     .offset(index - 1)
@@ -369,7 +420,7 @@ class OwnedThingsService:
                 )
             ).one_or_none()
         if denial is not None:
-            raise AppError(denial[0])
+            _raise_denial(denial)
         if file is None:
             raise AppError(ErrorCode.NOT_FOUND)
         if self._store is None:
@@ -410,3 +461,96 @@ class OwnedThingsService:
             headers,
             self._store.read(file.bucket, file.object_key, obj, start, end),
         )
+
+    async def confirm_delivery(
+        self, auth: AuthContext, licence_id: str, receipt: DeliveryReceiptIn
+    ) -> OwnedItemOut:
+        """Record that the buyer's app received, verified and committed every original file
+        (D-099). Only files whose hash matches the recorded SHA-256 count, and only after a
+        content session this server issued for the item to the same user and backend session.
+        A repeated or concurrent confirmation changes nothing (unique index, ``ON CONFLICT``)."""
+        try:
+            session_public_id = normalize_public_id(receipt.session_id, expected_prefix="CSN")
+        except ValueError:
+            raise AppError(ErrorCode.NOT_FOUND) from None
+        outcome: str | None = None
+        async with self._db.transaction() as session:
+            row = await self._item(session, auth, licence_id)
+            denial = _denial(row, await self._account_status(session, auth))
+            content_session_id = (
+                await session.execute(
+                    select(ContentSession.id).where(
+                        ContentSession.public_id == session_public_id,
+                        ContentSession.owned_item_id == row.id,
+                        ContentSession.user_id == auth.user_id,
+                        ContentSession.user_session_id == auth.session_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            files = (
+                await session.execute(
+                    select(ProductFile.id, ProductFile.sha256)
+                    .where(
+                        ProductFile.product_version_id == row.product_version_id,
+                        ProductFile.role == "ORIGINAL",
+                        ProductFile.status == "CLEAN",
+                    )
+                    .order_by(ProductFile.created_at, ProductFile.id)
+                )
+            ).all()
+            claimed = {file.index: file.sha256 for file in receipt.files}
+            if row.delivered:
+                outcome = None  # already recorded: a retry changes nothing
+            elif denial is not None:
+                outcome = "DENIED"
+            elif content_session_id is None:
+                outcome = "NO_SESSION"
+            elif (
+                not files
+                or set(claimed) != set(range(1, len(files) + 1))
+                or len(claimed) != len(receipt.files)
+                or any(claimed[index] != file.sha256 for index, file in enumerate(files, 1))
+            ):
+                outcome = "MISMATCH"
+                await self._record(
+                    session,
+                    auth,
+                    row.id,
+                    "DELIVERY_REJECTED",
+                    reason="HASH_MISMATCH",
+                    content_session_id=content_session_id,
+                )
+            else:
+                inserted = 0
+                for file in files:
+                    result = await session.execute(
+                        pg_insert(OwnedItemDelivery)
+                        .values(
+                            id=uuid7(),
+                            owned_item_id=row.id,
+                            product_file_id=file.id,
+                            user_id=auth.user_id,
+                            user_session_id=auth.session_id,
+                            content_session_id=content_session_id,
+                            sha256=file.sha256,
+                        )
+                        .on_conflict_do_nothing(index_elements=["owned_item_id", "product_file_id"])
+                        .returning(OwnedItemDelivery.id)
+                    )
+                    inserted += 0 if result.scalar_one_or_none() is None else 1
+                if inserted:
+                    await self._record(
+                        session,
+                        auth,
+                        row.id,
+                        "DELIVERY_CONFIRMED",
+                        content_session_id=content_session_id,
+                    )
+            refreshed = await self._item(session, auth, licence_id)
+        if outcome == "DENIED" and denial is not None:
+            raise AppError(denial[0])
+        if outcome == "NO_SESSION":
+            raise AppError(ErrorCode.CONFLICT_STATE, _NO_DELIVERY)
+        if outcome == "MISMATCH":
+            raise AppError(ErrorCode.CONFLICT_STATE, _NOT_MATCHING)
+        return _item_out(refreshed, auth.status)

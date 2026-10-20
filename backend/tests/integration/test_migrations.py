@@ -79,6 +79,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0012_final_p9_rules",
         "0013_private_override_actions",
         "0014_staff_identity",
+        "0015_device_delivery_sessions",
     ]
     for revision in revisions:
         command.upgrade(config, revision)

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strading/core/network/api_paths.dart';
 import 'package:strading/features/my/data/my_models.dart';
+import 'package:strading/features/owned/data/owned_models.dart';
 import 'package:strading/features/sell/data/sell_models.dart';
 import 'package:strading/features/sell/data/sell_repository.dart';
 import 'package:strading/features/team/data/team_models.dart';
@@ -275,6 +276,86 @@ void main() {
     expect(enumOf('BalanceRecordOut', 'side'), RecordSide.values.map((s) => s.code));
     expect(enumOf('BalanceRecordOut', 'category'), RecordCategory.values.map((c) => c.code));
     expect(RecordCategory.values.map((c) => c.code), containsAll(enumOf('BalanceRecordEventOut', 'category')));
+  });
+
+  test('every field Owned Things reads or sends exists in the committed contract, with the same enums (D-099)', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final schemas = (contract['components']! as Map<String, Object?>)['schemas']! as Map<String, Object?>;
+    Map<String, Object?> properties(String name) =>
+        (schemas[name]! as Map<String, Object?>)['properties']! as Map<String, Object?>;
+    const used = {
+      'OwnedItemListOut': ['items', 'next_cursor', 'viewer'],
+      'OwnedItemOut': [
+        'license_id',
+        'product_id',
+        'title',
+        'product_type',
+        'access_status',
+        'licence_status',
+        'acquired_at',
+        'can_open',
+        'delivery_status',
+      ],
+      'ContentSessionOut': ['session_id', 'license_id', 'expires_at', 'files', 'viewer'],
+      'ContentFileOut': ['index', 'mime_type', 'size_bytes', 'sha256', 'content_url'],
+      'SyncAccessOut': ['license_id', 'access_status', 'licence_status', 'purge_required', 'checked_at'],
+      'strading__licences__views__LicenceOut': [
+        'license_id',
+        'licence_type_code',
+        'status',
+        'issued_at',
+        'resale_allowed',
+        'transfer_allowed',
+        'product_version_no',
+      ],
+      'CertificateGrantOut': ['certificate_url', 'expires_at'],
+    };
+    for (final entry in used.entries) {
+      expect(properties(entry.key).keys, containsAll(entry.value), reason: entry.key);
+    }
+    // The receipt the app sends is exactly the model's fields (it forbids unknown ones).
+    expect(properties('DeliveryReceiptIn').keys, unorderedEquals(['session_id', 'files']));
+    expect(properties('DeliveredFileIn').keys, unorderedEquals(['index', 'sha256']));
+    // Every exit route stays closed; offline viewing is the only permission (D-099).
+    final viewer = properties('ViewerPolicyOut');
+    expect(
+      viewer.keys,
+      unorderedEquals([
+        'online_authorization_required',
+        'offline_viewing_allowed',
+        'screenshots_allowed',
+        'screen_recording_allowed',
+        'download_allowed',
+        'share_allowed',
+        'export_allowed',
+        'open_with_allowed',
+      ]),
+    );
+    expect((viewer['offline_viewing_allowed']! as Map<String, Object?>)['const'], isTrue);
+    for (final closed in viewer.keys.where((k) => k != 'offline_viewing_allowed')) {
+      expect((viewer[closed]! as Map<String, Object?>)['const'], isFalse, reason: closed);
+    }
+
+    List<Object?> enumOf(String schema, String field) =>
+        (properties(schema)[field]! as Map<String, Object?>)['enum']! as List<Object?>;
+    expect(enumOf('OwnedItemOut', 'access_status'), AccessStatus.values.map((s) => s.code));
+    expect(enumOf('OwnedItemOut', 'licence_status'), LicenceStatus.values.map((s) => s.code));
+    expect(enumOf('OwnedItemOut', 'delivery_status'), DeliveryStatus.values.map((s) => s.code));
+    expect(enumOf('SyncAccessOut', 'access_status'), AccessStatus.values.map((s) => s.code));
+    expect(enumOf('strading__licences__views__LicenceOut', 'status'), LicenceStatus.values.map((s) => s.code));
+  });
+
+  test('Owned Things writes only the delivery session, the receipt and the access sync; no resale', () {
+    final send = RegExp(r"_api\.send\(\s*'(\w+)',\s*ApiPaths\.(\w+)");
+    final calls = <String>{};
+    for (final file in sources('lib/features/owned', {'.dart'})) {
+      final text = file.readAsStringSync();
+      calls.addAll(send.allMatches(text).map((m) => '${m.group(1)} ${m.group(2)}'));
+      for (final banned in ['ApiPaths.listings', 'resale-preview', '/v1/listings', 'url_launcher', 'share_plus']) {
+        expect(text.contains(banned), isFalse, reason: '${file.path} references $banned');
+      }
+    }
+    expect(calls, {'POST openSession', 'POST deliveryReceipt', 'POST syncAccess'});
   });
 
   test('TEAM and MY change nothing but the four supported actions; no ledger, order or admin writes', () {
