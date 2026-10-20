@@ -14,6 +14,10 @@
 /// * Users never choose priority or status, and the priority is never shown (D-078). Works
 ///   while the account is restricted. Every mutation carries an `Idempotency-Key`, re-sent on a retry.
 /// * Leaving a draft asks first; the draft is never sent by leaving.
+/// * Staff replies live here, not in the Message Box (owner, C-8 amended for V1, D-102):
+///   once a thread with a Customer Care reply was shown, `POST …/replies/read` marks its
+///   replies read and MY's dot follows the server's answer; a failed load or acknowledgement
+///   leaves them unread.
 library;
 
 import 'dart:async';
@@ -445,6 +449,10 @@ class _TicketThreadPageState extends ConsumerState<TicketThreadPage> {
   String? _error;
   int _shown = 0;
 
+  /// The thread length last acknowledged as read (D-102); null before the first one.
+  int? _acknowledged;
+  bool _acknowledging = false;
+
   @override
   void initState() {
     super.initState();
@@ -516,6 +524,28 @@ class _TicketThreadPageState extends ConsumerState<TicketThreadPage> {
     }
   }
 
+  /// Marks the shown thread's staff replies read on the server, after it was presented;
+  /// the dot on MY then follows the server's answer. A failure changes nothing: the reply
+  /// stays unread and is acknowledged on the next successful load.
+  void _acknowledgeReplies(TicketDetail detail) {
+    final count = detail.messages.length;
+    if (_acknowledging || _acknowledged == count) return;
+    if (!detail.messages.any((m) => m.author == MessageAuthor.customerCare)) return;
+    _acknowledging = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final remaining = await ref.read(supportRepositoryProvider).markRepliesRead(widget.ticketId);
+        if (!mounted) return;
+        _acknowledged = count;
+        ref.read(replyStatusProvider.notifier).serverStatus(remaining);
+      } on ApiFailure {
+        // Left unread; the next load tries again.
+      } finally {
+        _acknowledging = false;
+      }
+    });
+  }
+
   /// Keeps the newest message in view when the thread grows.
   void _followNewest(int count) {
     if (count == _shown) return;
@@ -546,6 +576,7 @@ class _TicketThreadPageState extends ConsumerState<TicketThreadPage> {
       );
     } else {
       _followNewest(detail.messages.length);
+      _acknowledgeReplies(detail);
       body = ReconnectRefresher(
         onReconnect: notifier.refresh,
         child: RefreshIndicator(

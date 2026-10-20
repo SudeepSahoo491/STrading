@@ -326,13 +326,17 @@ class StBadge extends StatelessWidget {
 
 /// The extended floating action used for Customer Care in MY (C-9). It collapses to a
 /// circle while the page scrolls down ([extended] false) and keeps its label for
-/// assistive technology either way; the change is instant under reduced motion.
+/// assistive technology either way; the change is instant under reduced motion. [alert]
+/// adds a red dot (with a light ring for contrast on Cyprus) for an unread reply, also
+/// announced in words ([alertLabel]) so it never depends on colour alone (D-102).
 class StExtendedFab extends StatelessWidget {
   const StExtendedFab({
     required this.icon,
     required this.label,
     required this.onPressed,
     this.extended = true,
+    this.alert = false,
+    this.alertLabel,
     super.key,
   });
 
@@ -340,15 +344,18 @@ class StExtendedFab extends StatelessWidget {
   final String label;
   final VoidCallback onPressed;
   final bool extended;
+  final bool alert;
+  final String? alertLabel;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final radius = BorderRadius.circular(extended ? 18 : Sizes.buttonLarge / 2);
-    return Semantics(
+    final button = Semantics(
       container: true,
       button: true,
       label: label,
+      value: alert ? alertLabel : null,
       onTap: onPressed,
       excludeSemantics: true,
       child: Material(
@@ -390,6 +397,29 @@ class StExtendedFab extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!alert) return button;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        button,
+        Positioned(
+          top: -2,
+          right: -2,
+          child: ExcludeSemantics(
+            child: Container(
+              key: const ValueKey('fab-alert-dot'),
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: colors.errorText,
+                shape: BoxShape.circle,
+                border: Border.all(color: colors.onPrimary, width: 2),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

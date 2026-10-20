@@ -84,6 +84,12 @@ abstract final class ApiPaths {
   static const String supportTicket = '/v1/support/tickets/{ticket_id}';
   static const String supportTicketMessages = '/v1/support/tickets/{ticket_id}/messages';
   static const String supportAttachmentUploads = '/v1/support/attachment-uploads';
+  static const String supportReplyStatus = '/v1/support/replies/unread';
+  static const String supportRepliesRead = '/v1/support/tickets/{ticket_id}/replies/read';
+
+  // Message Box (UI_SPEC §11; screen spec §2.2; D-078).
+  static const String notifications = '/v1/notifications';
+  static const String notificationReadPath = '/v1/notifications/{notification_id}/read';
 
   static const List<String> all = [
     authStart,
@@ -145,6 +151,10 @@ abstract final class ApiPaths {
     supportTicket,
     supportTicketMessages,
     supportAttachmentUploads,
+    supportReplyStatus,
+    supportRepliesRead,
+    notifications,
+    notificationReadPath,
   ];
 
   /// The backend's public ID format (`LST-…`, `PRD-…`), as in `OrderCreateIn`.
@@ -205,6 +215,11 @@ abstract final class ApiPaths {
   static String ticket(String ticketId) => _fill(supportTicket, 'ticket_id', ticketId);
 
   static String ticketMessages(String ticketId) => _fill(supportTicketMessages, 'ticket_id', ticketId);
+
+  static String ticketRepliesRead(String ticketId) => _fill(supportRepliesRead, 'ticket_id', ticketId);
+
+  static String notificationRead(String notificationId) =>
+      _fill(notificationReadPath, 'notification_id', notificationId);
 
   static final RegExp _contentFile = RegExp(
     r'^/v1/content-sessions/([A-Za-z]{3,4}-[0-9A-Za-z]{12})/files/([1-9][0-9]{0,3})$',

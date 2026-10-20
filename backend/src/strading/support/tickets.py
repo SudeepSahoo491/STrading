@@ -27,13 +27,22 @@ from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import uuid7
 from strading.core.pagination import cursor_datetime, encode_cursor, invalid_cursor
 from strading.db.engine import Database
+from strading.db.models.notifications import Notification
 from strading.db.models.orders import Order
 from strading.db.models.support import SupportMessage, SupportMessageRevision, SupportTicket
 from strading.db.public_ids import insert_with_public_id
+from strading.notifications.templates import DIRECT_REPLY_TEMPLATE
 from strading.products.views import UploadOut
 from strading.support import attachments
 from strading.support.uploads import UploadGrants, public_id
-from strading.support.views import MessageOut, TicketDetailOut, TicketListOut, TicketOut
+from strading.support.views import (
+    MessageOut,
+    RepliesReadOut,
+    ReplyStatusOut,
+    TicketDetailOut,
+    TicketListOut,
+    TicketOut,
+)
 
 TICKETS_PER_HOUR: Final = 10
 MESSAGES_PER_HOUR: Final = 60
@@ -332,6 +341,31 @@ class SupportService:
             size_bytes=size_bytes,
         )
 
+    # ---- staff replies: unread state (D-102) -----------------------------------------------
+    async def reply_status(self, auth: AuthContext) -> ReplyStatusOut:
+        async with self._db.transaction() as session:
+            return ReplyStatusOut(has_unread_replies=await _unread_replies(session, auth))
+
+    async def mark_replies_read(self, auth: AuthContext, ticket_public_id: str) -> RepliesReadOut:
+        """Marks the staff replies of the caller's own ticket read. Idempotent; another user's
+        ticket (or an unknown one) is ``404`` and changes nothing."""
+        async with self._db.transaction() as session:
+            ticket = await self._own_ticket(session, auth, ticket_public_id)
+            await session.execute(
+                update(Notification)
+                .where(
+                    Notification.user_id == auth.user_id,
+                    Notification.template_code == DIRECT_REPLY_TEMPLATE,
+                    Notification.target_type == "TICKET",
+                    Notification.target_public_id == ticket.public_id,
+                    Notification.read_at.is_(None),
+                )
+                .values(read_at=func.now())
+                .execution_options(synchronize_session=False)
+            )
+            remaining = await _unread_replies(session, auth)
+        return RepliesReadOut(ticket_id=ticket.public_id, has_unread_replies=remaining)
+
     # ---- reads --------------------------------------------------------------------------------
     async def _own_ticket(
         self, session: AsyncSession, auth: AuthContext, ticket_public_id: str, *, lock: bool = False
@@ -359,6 +393,22 @@ class SupportService:
         if refresh:
             await session.refresh(ticket)
         return await ticket_detail(session, ticket)
+
+
+async def _unread_replies(session: AsyncSession, auth: AuthContext) -> bool:
+    """Uses the partial unread index on ``core.notifications``."""
+    row = (
+        await session.execute(
+            select(Notification.id)
+            .where(
+                Notification.user_id == auth.user_id,
+                Notification.read_at.is_(None),
+                Notification.template_code == DIRECT_REPLY_TEMPLATE,
+            )
+            .limit(1)
+        )
+    ).first()
+    return row is not None
 
 
 async def ticket_detail(session: AsyncSession, ticket: SupportTicket) -> TicketDetailOut:

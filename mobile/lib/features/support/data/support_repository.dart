@@ -63,6 +63,18 @@ class SupportRepository {
     return TicketDetail.fromJson(response.data);
   }
 
+  /// Whether a staff reply in the caller's own tickets is still unread (D-102).
+  Future<bool> hasUnreadReplies() async =>
+      (await _api.get(ApiPaths.supportReplyStatus)).object.flag('has_unread_replies');
+
+  /// Marks the staff replies of the caller's ticket read, after its conversation was shown;
+  /// returns whether unread replies remain in other tickets (D-102).
+  Future<bool> markRepliesRead(String ticketId) async {
+    final json = (await _api.send('POST', ApiPaths.ticketRepliesRead(ticketId))).object;
+    if (json.str('ticket_id') != ticketId) malformedResponse();
+    return json.flag('has_unread_replies');
+  }
+
   /// A signed upload for one attachment (`FileIn` → `UploadOut`).
   Future<UploadTicket> attachmentUpload({
     required String fileName,

@@ -40,7 +40,7 @@ The owner approved and froze **Cyprus Clay (R2 + R2.1)** with these decisions:
 | C-5 | A **separate brand-mark and launcher-icon design stage** (the preview's mark is a concept sketch only) |
 | C-6 | **Minimum Android API 24**, subject to the technical and security rationale (platform certificate pinning) |
 | C-7 | **English for V1**, localization-ready |
-| C-8 | The 12 notification categories mapped to the 5 Message Box sections (Orders ← ORDER, PAYMENT, REFUND; Reports ← REPORT; Support ← SUPPORT, BEHAVIOUR; Security ← SECURITY, ACCOUNT; All ← every category), **with backend filtering** (the filter itself is a contract addition still to be specified, §3 D) |
+| C-8 | ***Amended for V1 by the owner (2026-10-20, D-102): one chronological Message Box list, no section tabs and no section filter; direct Customer Care ticket replies stay in the ticket with a red dot on Customer Care.*** Originally: the 12 notification categories mapped to the 5 Message Box sections (Orders ← ORDER, PAYMENT, REFUND; Reports ← REPORT; Support ← SUPPORT, BEHAVIOUR; Security ← SECURITY, ACCOUNT; All ← every category), **with backend filtering** (the filter itself is a contract addition still to be specified, §3 D) |
 | C-9 | An **extended floating Customer Care action** in MY |
 | C-10 | Referral milestones live in **MY**, with a **link card in TEAM** |
 | C-11 | The **Sell hub** is the SELL landing screen |
@@ -74,7 +74,7 @@ created now; release signing and distribution are a later, separate decision, an
 Integrity requirements are not redesigned here (§3 D-7).
 
 **Still open after the approval** (not resolved by it, §3 D): D-1 consent-document delivery; D-2 /
-Q-063 public configuration; D-3 and D-4 contract additions (including the C-8 section filter);
+Q-063 public configuration; D-3 and D-4 contract additions (the C-8 section filter is no longer needed in V1, D-102);
 D-5 the payment-route conflict; D-6 the referral domain; D-7 Q-001 and the Play Integrity
 implications of APK-only distribution; D-8 to D-11.
 
@@ -339,7 +339,7 @@ Each item below lists the options, the recommendation (now approved), the reason
 - Why: every mandatory string is defined in English, and the legal texts are not yet published in any language.
 - Impact: Hindi later is a translation task, not a redesign.
 
-**C-8. Message Box sections**
+**C-8. Message Box sections** *(amended for V1, D-102: one list; the options below are design history)*
 - The API has 12 notification categories; UI_SPEC has 5 sections and the API filters by one category at a time.
 - Options: (a) map the categories to sections and add a backend `section` filter; (b) map them and have the app request each category of a section separately and merge the results; (c) show only "All" with category icons in V1.
 - Recommended: **(a)**, with the mapping: Orders ← ORDER, PAYMENT, REFUND; Reports ← REPORT; Support ← SUPPORT, BEHAVIOUR; Security ← SECURITY, ACCOUNT; All ← every category (REWARD, LISTING, ALERT and ANNOUNCEMENT appear in All only). This follows the UI_SPEC §11 table (behaviour changes and evidence requests belong to Support).

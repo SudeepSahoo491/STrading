@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers.dart';
 import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
+import '../../shared/resume_refresh.dart';
 import '../data/support_models.dart';
 import '../data/support_repository.dart';
 
@@ -37,6 +38,29 @@ class TicketDetailNotifier extends LoadNotifier<TicketDetail> {
   /// The thread the server answered after a message was posted.
   void show(TicketDetail detail) => state = Loadable(phase: LoadPhase.ready, value: detail);
 }
+
+/// Whether a staff reply in the user's own tickets is still unread: Customer Care's dot on
+/// MY (owner, C-8 amended for V1, D-102). Always the server's answer: read when the account
+/// starts, on resume, on reconnect, and from the acknowledgement after a thread was shown.
+class ReplyStatusNotifier extends LoadNotifier<bool> {
+  @override
+  bool prepare() => ref.watch(accountScopeProvider) != null;
+
+  @override
+  Loadable<bool> build() {
+    final initial = super.build();
+    if (ref.read(accountScopeProvider) != null) refreshOnResumeAndReconnect(ref, refresh);
+    return initial;
+  }
+
+  @override
+  Future<bool> fetch() => ref.read(supportRepositoryProvider).hasUnreadReplies();
+
+  /// The server's answer after replies were marked read.
+  void serverStatus(bool hasUnread) => state = Loadable(phase: LoadPhase.ready, value: hasUnread);
+}
+
+final replyStatusProvider = NotifierProvider<ReplyStatusNotifier, Loadable<bool>>(ReplyStatusNotifier.new);
 
 final ticketDetailProvider = NotifierProvider.autoDispose.family<TicketDetailNotifier, Loadable<TicketDetail>, String>(
   TicketDetailNotifier.new,

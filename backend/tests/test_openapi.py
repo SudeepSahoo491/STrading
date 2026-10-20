@@ -108,6 +108,8 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/support/tickets/{ticket_id}",
         "/v1/support/tickets/{ticket_id}/messages",
         "/v1/support/attachment-uploads",
+        "/v1/support/replies/unread",
+        "/v1/support/tickets/{ticket_id}/replies/read",
         "/v1/notifications",
         "/v1/notifications/{notification_id}/read",
         "/v1/refunds",
@@ -145,6 +147,12 @@ def test_schema_documents_health_and_error_envelope() -> None:
     ]
     assert set(schema["paths"]["/v1/notifications"]) == {"get"}
     assert set(schema["paths"]["/v1/notifications/{notification_id}/read"]) == {"post"}
+    # Direct ticket replies keep their own unread state (owner, C-8 amended for V1, D-102).
+    assert set(schema["paths"]["/v1/support/replies/unread"]) == {"get"}
+    assert set(schema["paths"]["/v1/support/tickets/{ticket_id}/replies/read"]) == {"post"}
+    assert "section" not in {
+        p["name"] for p in schema["paths"]["/v1/notifications"]["get"]["parameters"]
+    }
     assert set(schema["paths"]["/v1/support/tickets/{ticket_id}"]) == {"get"}
     assert set(schema["paths"]["/v1/products/{product_id}/reviews"]) == {"get", "post"}
     ticket = schema["components"]["schemas"]["TicketIn"]["properties"]

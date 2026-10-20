@@ -18,6 +18,7 @@ import '../features/buy/presentation/product_detail_page.dart';
 import '../features/buy/presentation/reviews_page.dart';
 import '../features/home/data/home_models.dart';
 import '../features/home/presentation/home_page.dart';
+import '../features/messages/presentation/message_box_page.dart';
 import '../features/my/presentation/account_pages.dart';
 import '../features/my/presentation/balance_record_page.dart';
 import '../features/my/presentation/behaviour_page.dart';
@@ -35,7 +36,6 @@ import '../features/sell/presentation/sell_hub_page.dart';
 import '../features/support/presentation/customer_care_pages.dart';
 import '../features/team/presentation/commission_history_page.dart';
 import '../features/team/presentation/team_page.dart';
-import 'placeholder_page.dart';
 import 'routes.dart';
 import 'shell.dart';
 
@@ -196,7 +196,7 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
           ),
         ],
       ),
-      GoRoute(path: Routes.messageBox, builder: (context, state) => const MessageBoxPlaceholderPage()),
+      GoRoute(path: Routes.messageBox, builder: (context, state) => const MessageBoxPage()),
       GoRoute(path: Routes.splash, builder: (context, state) => const SplashPage()),
       GoRoute(path: Routes.signIn, builder: (context, state) => const SignInPage()),
       GoRoute(path: Routes.terms, builder: (context, state) => const TermsGatePage()),

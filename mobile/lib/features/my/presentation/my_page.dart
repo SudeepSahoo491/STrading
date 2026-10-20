@@ -11,8 +11,9 @@
 ///   open there.
 /// * Customer Care: the extended floating button at the bottom right (C-9; screen spec
 ///   §8.1 item 7), collapsing to a circle while the page scrolls down and extending again
-///   when it scrolls up. It needs a connection, so it is hidden offline. Refund cases
-///   arrive with their own feature gate.
+///   when it scrolls up. It needs a connection, so it is hidden offline. A red dot shows
+///   while a staff reply in the user's tickets is unread, from the server (D-102). Refund
+///   cases arrive with their own feature gate.
 library;
 
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
 import '../../shared/record_list.dart';
 import '../../shared/screen_parts.dart';
+import '../../support/application/support_providers.dart';
 import '../../team/application/team_providers.dart';
 import '../application/my_providers.dart';
 import '../data/my_models.dart';
@@ -102,6 +104,9 @@ class _MyPageState extends ConsumerState<MyPage> {
                 icon: Symbols.support_agent_rounded,
                 label: 'Customer Care',
                 extended: _careExtended,
+                // The server's answer only; no dot while it is unknown (D-102).
+                alert: ref.watch(replyStatusProvider).value ?? false,
+                alertLabel: 'New reply',
                 onPressed: () => context.push(Routes.mySupport),
               ),
         body: ReconnectRefresher(

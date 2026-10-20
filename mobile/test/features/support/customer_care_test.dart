@@ -143,6 +143,113 @@ void main() {
     });
   });
 
+  group('The unread reply dot on Customer Care (D-102)', () {
+    Finder dot() => find.byKey(const ValueKey('fab-alert-dot'));
+    int acks() => h.backend.to('/v1/support/tickets/$ticketA/replies/read').length;
+
+    testWidgets('shows from the server, keeps the Customer Care label and says it in words', (tester) async {
+      support(h.backend, unreadReplies: true);
+      await pumpSignedIn(tester, h);
+      await openMy(tester);
+      expect(dot(), findsOneWidget);
+      final node = tester.getSemantics(find.bySemanticsLabel('Customer Care'));
+      expect(node.label, 'Customer Care');
+      expect(node.value, 'New reply');
+    });
+
+    testWidgets('no unread reply, or an unknown state, shows no dot', (tester) async {
+      support(h.backend);
+      await pumpSignedIn(tester, h);
+      await openMy(tester);
+      expect(dot(), findsNothing);
+      h.backend.reset('/v1/support/replies/unread', (_) => err(500, 'INTERNAL_ERROR'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(dot(), findsNothing);
+    });
+
+    testWidgets('opening the list alone clears nothing', (tester) async {
+      support(h.backend, unreadReplies: true);
+      await pumpSignedIn(tester, h);
+      await openMy(tester);
+      await tester.tap(fab());
+      await settle(tester);
+      expect(find.byType(CustomerCarePage), findsOneWidget);
+      expect(acks(), 0);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(dot(), findsOneWidget);
+    });
+
+    testWidgets('a shown thread acknowledges its replies; the dot follows the server answer', (tester) async {
+      support(h.backend, unreadReplies: true, remainingAfterRead: true);
+      await pumpSignedIn(tester, h);
+      await openMy(tester);
+      await tester.tap(fab());
+      await settle(tester);
+      await tester.tap(find.text('Payment not showing'));
+      await settle(tester);
+      expect(find.text('Thanks. Please share the payment screenshot.'), findsOneWidget);
+      expect(acks(), 1);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      // Another ticket still has an unread reply: the dot stays.
+      expect(dot(), findsOneWidget);
+
+      h.backend.reset(
+        '/v1/support/tickets/$ticketA/replies/read',
+        (_) => ok({'ticket_id': ticketA, 'has_unread_replies': false}),
+      );
+      await go(tester, Routes.mySupportTicket(ticketA));
+      expect(acks(), 2);
+      await go(tester, Routes.my);
+      expect(dot(), findsNothing);
+    });
+
+    testWidgets('a failed thread load or a failed acknowledgement leaves the dot', (tester) async {
+      support(h.backend, unreadReplies: true);
+      h.backend.reset('/v1/support/tickets/$ticketA', (_) => err(500, 'INTERNAL_ERROR'));
+      await pumpSignedIn(tester, h);
+      await go(tester, Routes.mySupportTicket(ticketA));
+      expect(acks(), 0, reason: 'nothing is acknowledged before the thread is shown');
+      await go(tester, Routes.my);
+      expect(dot(), findsOneWidget);
+
+      h.backend.reset('/v1/support/tickets/$ticketA', (_) => ok(detailBody()));
+      h.backend.reset('/v1/support/tickets/$ticketA/replies/read', (_) => err(503, 'SERVICE_UNAVAILABLE'));
+      await go(tester, Routes.mySupportTicket(ticketA));
+      expect(acks(), 1);
+      await go(tester, Routes.my);
+      expect(dot(), findsOneWidget);
+    });
+
+    testWidgets('a thread without a Customer Care reply acknowledges nothing', (tester) async {
+      support(h.backend, detail: detailBody(messages: [messageBody(1)]));
+      await pumpSignedIn(tester, h);
+      await go(tester, Routes.mySupportTicket(ticketA));
+      expect(acks(), 0);
+    });
+
+    testWidgets('the state is read again on resume and on reconnect, never by a timer', (tester) async {
+      support(h.backend);
+      await pumpSignedIn(tester, h);
+      await openMy(tester);
+      int reads() => h.backend.to('/v1/support/replies/unread').length;
+      final first = reads();
+      await tester.pump(const Duration(minutes: 5));
+      expect(reads(), first);
+      h.backend.reset('/v1/support/replies/unread', (_) => ok({'has_unread_replies': true}));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(reads(), first + 1);
+      expect(dot(), findsOneWidget);
+    });
+  });
+
   group('Ticket list', () {
     testWidgets('rows show subject, category, last update and the status pill; a row opens its thread', (tester) async {
       support(h.backend);

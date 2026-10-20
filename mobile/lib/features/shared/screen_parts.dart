@@ -13,17 +13,19 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../app/routes.dart';
 import '../../core/network/connectivity.dart';
 import '../../design/design.dart';
+import '../messages/application/message_providers.dart';
 import 'active_order.dart';
 
-/// The top-right Message Box button on every tab (UI_SPEC §3). The unread badge waits
-/// for the Message Box feature gate.
-class MessageBoxButton extends StatelessWidget {
+/// The top-right Message Box button on every tab (UI_SPEC §3), with the server's unread
+/// count as the badge ("Message Box, 3 unread" for assistive technology).
+class MessageBoxButton extends ConsumerWidget {
   const MessageBoxButton({super.key});
 
   @override
-  Widget build(BuildContext context) => StFloatingIconButton(
+  Widget build(BuildContext context, WidgetRef ref) => StFloatingIconButton(
     icon: Symbols.inbox_rounded,
     semanticLabel: 'Message Box',
+    badgeCount: ref.watch(unreadCountProvider).value,
     onPressed: () => context.push(Routes.messageBox),
   );
 }

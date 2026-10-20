@@ -41,6 +41,11 @@ Category = Literal[
 ]
 TargetType = Literal["ORDER", "LISTING", "PRODUCT", "TICKET", "REPORT", "CASE", "REFUND", "REVIEW"]
 
+# A staff reply inside the user's own support ticket (owner, C-8 amended for V1, D-102): it
+# belongs to that ticket's conversation, so it is not a Message Box row and is not counted
+# in the Message Box unread count; Customer Care shows it with its own unread dot.
+DIRECT_REPLY_TEMPLATE: Final = "SUPPORT_REPLY"
+
 
 @dataclass(frozen=True, slots=True)
 class Template:

@@ -203,9 +203,10 @@ nothing new), not eligible (the composer is not offered).
 
 ## 11. Message Box
 Categories (API): ORDER, PAYMENT, REWARD, BEHAVIOUR, REPORT, SUPPORT, SECURITY, LISTING, ACCOUNT,
-REFUND, ALERT, ANNOUNCEMENT. Kinds: SYSTEM, ALERT, ANNOUNCEMENT. Section mapping (**C-8, approved**): Orders ← ORDER, PAYMENT,
-REFUND; Reports ← REPORT; Support ← SUPPORT, BEHAVIOUR; Security ← SECURITY, ACCOUNT; All ← every
-category. It needs a backend section filter (a contract addition still to be specified, decisions §3 D-4).
+REFUND, ALERT, ANNOUNCEMENT. Kinds: SYSTEM, ALERT, ANNOUNCEMENT. **V1 (C-8 amended, D-102):** one
+chronological list of every category, no section tabs and no section filter (the original
+five-section mapping is design history). A direct staff reply in the user's ticket
+(`SUPPORT_REPLY`) is not a Message Box row and is not in `unread_count`; it is read in the ticket.
 
 | Item | Pattern |
 |---|---|
@@ -214,7 +215,8 @@ category. It needs a backend section filter (a contract addition still to be spe
 | `edited` | "Edited" caption after the time |
 | ALERT kind | Read-only card with the alert icon; targeted to this user |
 | ANNOUNCEMENT kind | Info-container card; read-only |
-| Target present | Row navigates to the order, listing, product, ticket, report, case, refund or review |
+| Target present | Row navigates to an existing screen only (ticket thread, seller product, seller listing); order, refund, report, case and review targets have no screen yet and stay in the list |
+| Customer Care dot (MY) | Red dot with a light ring on the floating button while `has_unread_replies` is true; the label stays "Customer Care" and the value reads "New reply"; cleared only by the server's answer after a thread was shown |
 
 ## 12. Error codes → pattern
 | Code | Pattern |

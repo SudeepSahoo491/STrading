@@ -123,6 +123,17 @@ abstract class PagedNotifier<T, M> extends Notifier<PagedState<T, M>> {
   /// signed-in account).
   bool prepare() => true;
 
+  /// A stable identity for an item, or null when items are not deduplicated. With a key,
+  /// a next page never repeats an item already in the list.
+  Object? keyOf(T item) => null;
+
+  List<T> _append(List<T> current, List<T> next) {
+    if (next.isEmpty) return current;
+    if (keyOf(next.first) == null) return [...current, ...next];
+    final seen = {for (final item in current) keyOf(item)};
+    return [...current, ...next.where((item) => seen.add(keyOf(item)))];
+  }
+
   @override
   PagedState<T, M> build() {
     _generation++;
@@ -155,7 +166,7 @@ abstract class PagedNotifier<T, M> extends Notifier<PagedState<T, M>> {
       final page = await fetchPage(current.nextCursor);
       if (!ref.mounted || generation != _generation) return;
       state = state.copyWith(
-        items: [...state.items, ...page.items],
+        items: _append(state.items, page.items),
         nextCursor: () => page.nextCursor,
         meta: () => page.meta ?? state.meta,
         loadingMore: false,

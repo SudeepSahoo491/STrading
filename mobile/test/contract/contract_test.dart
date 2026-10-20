@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strading/core/network/api_paths.dart';
+import 'package:strading/features/messages/data/message_models.dart';
 import 'package:strading/features/my/data/my_models.dart';
 import 'package:strading/features/owned/data/owned_models.dart';
 import 'package:strading/features/sell/data/sell_models.dart';
@@ -408,9 +409,12 @@ void main() {
     expect(enumOf('TicketOut', 'priority'), TicketPriority.values.map((p) => p.code));
     expect(enumOf('MessageOut', 'author'), MessageAuthor.values.map((a) => a.code));
     expect(enumOf('AttachmentOut', 'status'), AttachmentStatus.values.map((s) => s.code));
+    // Direct ticket replies keep their own unread state (owner, C-8 amended for V1, D-102).
+    expect(properties('ReplyStatusOut').keys, unorderedEquals(['has_unread_replies']));
+    expect(properties('RepliesReadOut').keys, unorderedEquals(['ticket_id', 'has_unread_replies']));
   });
 
-  test('Customer Care writes only tickets, messages and attachment uploads; no Message Box or refunds', () {
+  test('Customer Care writes only tickets, messages, uploads and reply read state; no Message Box or refunds', () {
     final send = RegExp(r"_api\.send\(\s*'(\w+)',\s*ApiPaths\.(\w+)");
     final calls = <String>{};
     for (final file in sources('lib/features/support', {'.dart'})) {
@@ -424,7 +428,61 @@ void main() {
     for (final serverOnly in ["'priority'", "'status'", "'owner"]) {
       expect(repository.contains(serverOnly), isFalse, reason: 'the app never sends $serverOnly');
     }
-    expect(calls, {'POST supportTickets', 'POST ticketMessages', 'POST supportAttachmentUploads'});
+    expect(calls, {
+      'POST supportTickets',
+      'POST ticketMessages',
+      'POST supportAttachmentUploads',
+      'POST ticketRepliesRead',
+    });
+  });
+
+  test('every field the Message Box reads exists in the committed contract, with the same enums (D-078)', () {
+    final contract = jsonDecode(File('../backend/openapi/api-v1.json').readAsStringSync()) as Map<String, Object?>;
+    final schemas = (contract['components']! as Map<String, Object?>)['schemas']! as Map<String, Object?>;
+    Map<String, Object?> properties(String name) =>
+        (schemas[name]! as Map<String, Object?>)['properties']! as Map<String, Object?>;
+    expect(properties('NotificationListOut').keys, containsAll(['items', 'unread_count', 'next_cursor']));
+    expect(
+      properties('NotificationOut').keys,
+      containsAll([
+        'notification_id',
+        'kind',
+        'category',
+        'template_code',
+        'title',
+        'body',
+        'target',
+        'edited',
+        'read',
+        'created_at',
+      ]),
+    );
+    expect(properties('TargetOut').keys, unorderedEquals(['type', 'id']));
+    expect(properties('NotificationReadOut').keys, containsAll(['notification_id', 'read']));
+    List<Object?> enumOf(String schema, String field) =>
+        (properties(schema)[field]! as Map<String, Object?>)['enum']! as List<Object?>;
+    expect(enumOf('NotificationOut', 'category'), NotificationCategory.values.map((c) => c.code));
+    expect(enumOf('NotificationOut', 'kind'), NotificationKind.values.map((k) => k.code));
+    expect(enumOf('TargetOut', 'type'), TargetType.values.map((t) => t.code));
+    // The list takes one category at a time; there is no section filter in the contract
+    // yet (C-8), so the app shows the full list and filters nothing on the device.
+    final list = ((contract['paths']! as Map<String, Object?>)['/v1/notifications']! as Map<String, Object?>)['get']!;
+    final parameters = [
+      for (final p in (list as Map<String, Object?>)['parameters']! as List<Object?>) (p! as Map)['name'],
+    ];
+    expect(parameters, isNot(contains('section')));
+  });
+
+  test('the Message Box only reads and marks read; it never filters a page on the device', () {
+    final send = RegExp(r"_api\.send\(\s*'(\w+)',\s*ApiPaths\.(\w+)");
+    final calls = <String>{};
+    for (final file in sources('lib/features/messages', {'.dart'})) {
+      final text = file.readAsStringSync();
+      calls.addAll(send.allMatches(text).map((m) => '${m.group(1)} ${m.group(2)}'));
+      expect(text.contains("'category': "), isFalse, reason: '${file.path} filters by category');
+      expect(RegExp(r'items\.where\(').hasMatch(text), isFalse, reason: '${file.path} filters a page locally');
+    }
+    expect(calls, {'POST notificationRead'});
   });
 
   test('TEAM and MY change nothing but the four supported actions; no ledger, order or admin writes', () {

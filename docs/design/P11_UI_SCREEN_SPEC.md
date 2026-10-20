@@ -114,15 +114,16 @@ navigation (or rail). The active-order strip ✓ C-12 sits under the top bar on 
 an order of the user needs their action: CountdownStrip-style row with the order title, the next
 action in words and a chevron.
 
-### 2.2 Message Box ✓ C-8 (the backend section filter is ⚠ D-4)
+### 2.2 Message Box ✓ C-8 as amended for V1 (D-102: one list, no sections)
 - **Route:** the top-right icon on any tab; full screen.
-- **Layout:** sub-page bar "Message Box" · section tabs All · Orders · Reports · Support ·
-  Security · rows: category icon tile, title (`title-s`; weight shows unread), two-line body
+- **Layout:** sub-page bar "Message Box" · one chronological list (V1, D-102; the five section
+  tabs of the original design are not used) · rows: category icon tile, title (`title-s`; weight shows unread), two-line body
   (`body-s`), time (`caption`), unread dot, "Edited" marker · alerts and announcements as
   read-only cards (state spec §11).
 - **Data:** `GET /v1/notifications`, `POST /v1/notifications/{id}/read` on open.
 - **States:** empty ("No messages" illustration), offline.
 - **Notes:** nothing is editable except marking read (D-078). Push text never carries amounts.
+- **As built (G3, D-101, D-102):** one list, no section tabs; direct Customer Care ticket replies are not Message Box rows (the server neither lists nor counts them; they are read in the ticket, and MY's Customer Care button shows a red dot while one is unread); read on open, confirmed by the server; a ticket opens the Customer Care thread, a product or listing the seller's screen; other targets stay in the Message Box.
 
 ### 2.3 Offline
 The offline banner and OfflineState (state spec §2).
@@ -438,6 +439,7 @@ The terms reader layout (§1.7) without the Accept bar; shows the accepted versi
   "Edited" markers; attachment chips show their processing status only (never re-downloadable,
   D-078); the composer is pinned to the bottom.
 - **Data:** `/v1/support/tickets*`, `/v1/support/attachment-uploads`. Works while restricted.
+- **Unread replies (D-102):** a staff reply is read here, not in the Message Box; once a thread with a Customer Care reply has been shown, its replies are marked read on the server and MY's red dot follows the server's answer.
 - **As built (G2, D-100):** the new-ticket form also has a **Subject** field, because the contract's `TicketIn` requires one; leaving an unsent draft asks first (the standard confirmation dialog); the floating button on MY collapses on scroll and is hidden offline. Refunds (§8.15) and the Message Box are not part of G2.
 
 ### 8.15 Refunds

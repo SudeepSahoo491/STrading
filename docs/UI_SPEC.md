@@ -212,7 +212,7 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 | Product listed | All | — |
 | Product sold | Orders | ✅ |
 | Report received / resolved | Reports | — |
-| Support reply | Support (opens prior chat) | — (C-010) |
+| Support reply | Not a Message Box row in V1: read in the ticket; red dot on Customer Care (D-102) | — (C-010) |
 | Listing approved / rejected | All | — |
 | Account security alert | Security | — |
 | Seller +₹5 reward | All | — |

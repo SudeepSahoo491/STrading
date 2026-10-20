@@ -92,6 +92,8 @@ void support(
   List<Map<String, Object?>>? tickets,
   Map<String, Object?>? detail,
   Map<String, Object?>? account,
+  bool unreadReplies = false,
+  bool remainingAfterRead = false,
 }) {
   teamMy(backend, account: account);
   backend.on('/v1/support/tickets', (request) {
@@ -123,6 +125,11 @@ void support(
       'messages': [...(detailBody()['messages']! as List<Object?>), messageBody(3, body: sent)],
     }, status: 201);
   });
+  backend.on('/v1/support/replies/unread', (_) => ok({'has_unread_replies': unreadReplies}));
+  backend.on(
+    '/v1/support/tickets/$ticketA/replies/read',
+    (_) => ok({'ticket_id': ticketA, 'has_unread_replies': remainingAfterRead}),
+  );
   var uploads = 0;
   backend.on('/v1/support/attachment-uploads', (_) => ok(uploadTicket(++uploads), status: 201));
 }

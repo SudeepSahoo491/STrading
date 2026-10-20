@@ -65,6 +65,20 @@ class TicketListOut(StrictModel):
     next_cursor: str | None
 
 
+class ReplyStatusOut(StrictModel):
+    """Whether any staff reply in the caller's own tickets is still unread (D-102)."""
+
+    has_unread_replies: bool
+
+
+class RepliesReadOut(StrictModel):
+    """The answer after the replies of one ticket were marked read: the ticket and whether
+    unread replies remain in the caller's other tickets (D-102)."""
+
+    ticket_id: str
+    has_unread_replies: bool
+
+
 class StaffRevisionOut(StrictModel):
     revision_no: int
     body: str

@@ -4600,6 +4600,41 @@
         "title": "RegistrationRequiredOut",
         "type": "object"
       },
+      "RepliesReadOut": {
+        "additionalProperties": false,
+        "description": "The answer after the replies of one ticket were marked read: the ticket and whether\nunread replies remain in the caller's other tickets (D-102).",
+        "properties": {
+          "has_unread_replies": {
+            "title": "Has Unread Replies",
+            "type": "boolean"
+          },
+          "ticket_id": {
+            "title": "Ticket Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "has_unread_replies"
+        ],
+        "title": "RepliesReadOut",
+        "type": "object"
+      },
+      "ReplyStatusOut": {
+        "additionalProperties": false,
+        "description": "Whether any staff reply in the caller's own tickets is still unread (D-102).",
+        "properties": {
+          "has_unread_replies": {
+            "title": "Has Unread Replies",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "has_unread_replies"
+        ],
+        "title": "ReplyStatusOut",
+        "type": "object"
+      },
       "ReportIn": {
         "additionalProperties": false,
         "properties": {
@@ -6348,6 +6383,54 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[RefundListOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_RepliesReadOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RepliesReadOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[RepliesReadOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ReplyStatusOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReplyStatusOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ReplyStatusOut]",
         "type": "object"
       },
       "SuccessEnvelope_ReportOut_": {
@@ -16910,6 +16993,83 @@
         ]
       }
     },
+    "/v1/support/replies/unread": {
+      "get": {
+        "description": "Whether a staff reply in the caller's own tickets is still unread (D-102).",
+        "operationId": "reply_status_v1_support_replies_unread_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReplyStatusOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reply Status",
+        "tags": [
+          "support"
+        ]
+      }
+    },
     "/v1/support/tickets": {
       "get": {
         "operationId": "list_tickets_v1_support_tickets_get",
@@ -17322,6 +17482,95 @@
           }
         ],
         "summary": "Post Message",
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/v1/support/tickets/{ticket_id}/replies/read": {
+      "post": {
+        "description": "Marks the staff replies of the caller's own ticket read once its conversation was\nshown (D-102). Idempotent, like marking a notification read, so no ``Idempotency-Key``;\nanother user's ticket is ``404``.",
+        "operationId": "mark_replies_read_v1_support_tickets__ticket_id__replies_read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_RepliesReadOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Replies Read",
         "tags": [
           "support"
         ]
