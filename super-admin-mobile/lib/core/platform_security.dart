@@ -65,7 +65,8 @@ class ChannelPlatformSecurity implements PlatformSecurity {
   Future<void> deleteDeviceKey() => _channel.invokeMethod<void>('deleteDeviceKey');
 
   @override
-  Future<void> put(String name, String value) => _channel.invokeMethod<void>('put', {'name': name, 'value': value});
+  Future<void> put(String name, String value) =>
+      _channel.invokeMethod<void>('put', {'name': name, 'value': value});
 
   @override
   Future<String?> get(String name) => _channel.invokeMethod<String>('get', {'name': name});
@@ -74,5 +75,6 @@ class ChannelPlatformSecurity implements PlatformSecurity {
   Future<void> delete(String name) => _channel.invokeMethod<void>('delete', {'name': name});
 
   @override
-  Future<List<String>> names() async => await _channel.invokeListMethod<String>('names') ?? const [];
+  Future<List<String>> names() async =>
+      await _channel.invokeListMethod<String>('names') ?? const [];
 }

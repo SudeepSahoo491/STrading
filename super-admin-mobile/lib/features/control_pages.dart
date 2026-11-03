@@ -15,7 +15,8 @@ import 'record_pages.dart';
 
 // ---- Freezes & Blocks ---------------------------------------------------------------------------
 const Map<String, String> _freezeEffects = {
-  'USER.FREEZE': 'Financial actions stop. Sign-in, history, rewards, commission and help stay available.',
+  'USER.FREEZE':
+      'Financial actions stop. Sign-in, history, rewards, commission and help stay available.',
   'USER.UNFREEZE':
       'Lifts the admin freeze. The account stays frozen while another restriction '
       'applies.',
@@ -39,7 +40,10 @@ List<String> freezeActionsFor(String subjectType, String status) => switch (subj
     _ => const [],
   },
   'ORDER' => switch (status) {
-    'AWAITING_BUYER_EVIDENCE' || 'AWAITING_SELLER_EVIDENCE' || 'VERIFYING' || 'UNDER_REVIEW' => const ['FREEZE'],
+    'AWAITING_BUYER_EVIDENCE' ||
+    'AWAITING_SELLER_EVIDENCE' ||
+    'VERIFYING' ||
+    'UNDER_REVIEW' => const ['FREEZE'],
     'FROZEN' => const ['UNFREEZE'],
     _ => const [],
   },
@@ -232,7 +236,12 @@ class AdjustmentPage extends StatelessWidget {
           labels: const ['New adjustment', 'History', 'Private overrides'],
           pages: [
             (_) => _AdjustmentForm(services: services),
-            (_) => ListCard(spec: spec.lists.single, services: services, params: const {}, rowActions: spec.actions),
+            (_) => ListCard(
+              spec: spec.lists.single,
+              services: services,
+              params: const {},
+              rowActions: spec.actions,
+            ),
             (_) => _OverrideRecords(services: services),
           ],
         ),
@@ -263,7 +272,8 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
   bool _busy = false;
   String? _error;
 
-  ActionSpec get _action => screenById('capacity').actions.firstWhere((a) => a.path.endsWith('/adjustments'));
+  ActionSpec get _action =>
+      screenById('capacity').actions.firstWhere((a) => a.path.endsWith('/adjustments'));
 
   @override
   void dispose() {
@@ -380,7 +390,8 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (confirmed != null) Section(title: 'Recorded by the server', child: ValueView(confirmed)),
+        if (confirmed != null)
+          Section(title: 'Recorded by the server', child: ValueView(confirmed)),
         Section(
           title: 'Adjustment',
           child: Column(
@@ -455,7 +466,10 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
               const SizedBox(height: Space.md),
               Align(
                 alignment: Alignment.centerRight,
-                child: FilledButton(onPressed: _busy ? null : _submit, child: const Text('Review adjustment')),
+                child: FilledButton(
+                  onPressed: _busy ? null : _submit,
+                  child: const Text('Review adjustment'),
+                ),
               ),
               if (_busy) const LinearProgressIndicator(minHeight: 2),
               if (_error != null)
@@ -532,7 +546,10 @@ class _OverrideRecordsState extends State<_OverrideRecords> {
             rows: 2,
             builder: (context, data, _) => rowsOf(data['items']).isEmpty
                 ? const Text('No later actions on this record.')
-                : RecordTable(columns: const ['action', 'reason', 'created_at'], rows: rowsOf(data['items'])),
+                : RecordTable(
+                    columns: const ['action', 'reason', 'created_at'],
+                    rows: rowsOf(data['items']),
+                  ),
           ),
         ],
       ),
@@ -583,7 +600,9 @@ class _MaintenanceHistoryState extends State<_MaintenanceHistory> {
     child: FutureBuilder<Map<String, dynamic>>(
       future: _load,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return LoadFailure(snapshot.error!, services: widget.services, retry: _retry);
+        if (snapshot.hasError) {
+          return LoadFailure(snapshot.error!, services: widget.services, retry: _retry);
+        }
         final data = snapshot.data;
         if (data == null) return const LinearProgressIndicator(minHeight: 2);
         final history = rowsOf(data['history']);
@@ -657,7 +676,10 @@ class _ChainCheckState extends State<_ChainCheck> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    StatusBadge(ok ? 'Chain intact' : 'Problem found', tone: ok ? Tone.good : Tone.bad),
+                    StatusBadge(
+                      ok ? 'Chain intact' : 'Problem found',
+                      tone: ok ? Tone.good : Tone.bad,
+                    ),
                     const SizedBox(height: Space.xs),
                     Text('Entries checked: ${data['rows_checked']}'),
                     if (!ok) Text('First bad entry: ${data['first_bad_position']}'),
@@ -717,7 +739,8 @@ class _AuditPageState extends State<AuditPage> {
                     valid ? 'Verified until ${formatDate(until)}' : 'Not verified',
                     tone: valid ? Tone.good : Tone.warn,
                   ),
-                  if (!valid) const Text('Reading the log needs your password and authenticator code.'),
+                  if (!valid)
+                    const Text('Reading the log needs your password and authenticator code.'),
                   OutlinedButton(
                     onPressed: () async {
                       if (await services.session.verify()) _verified();
@@ -730,7 +753,12 @@ class _AuditPageState extends State<AuditPage> {
           ),
         ),
         _ChainCheck(title: 'Chain integrity', path: spec.objects.single.path, services: services),
-        ListCard(key: ValueKey('entries-$_generation'), spec: spec.lists.single, services: services, params: const {}),
+        ListCard(
+          key: ValueKey('entries-$_generation'),
+          spec: spec.lists.single,
+          services: services,
+          params: const {},
+        ),
       ],
     );
   }
@@ -785,8 +813,15 @@ class ConfigPage extends StatelessWidget {
   );
 
   /// D-119 item 5: maintenance has its own form (on/off, the message users see, a reason).
-  Widget _maintenanceRow(BuildContext context, Map<String, dynamic> item, ActionSpec spec, VoidCallback reload) {
-    final value = item['value'] is Map ? (item['value'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+  Widget _maintenanceRow(
+    BuildContext context,
+    Map<String, dynamic> item,
+    ActionSpec spec,
+    VoidCallback reload,
+  ) {
+    final value = item['value'] is Map
+        ? (item['value'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
     final on = value['active'] == true;
     final message = '${value['message'] ?? ''}';
     return _row(
@@ -836,7 +871,12 @@ class ConfigPage extends StatelessWidget {
         final editable = (config['editable_policies'] as List<dynamic>).cast<String>();
         return [
           WorkspaceTabs(
-            labels: const ['Feature flags', 'Remote configuration', 'Policies', 'Maintenance history'],
+            labels: const [
+              'Feature flags',
+              'Remote configuration',
+              'Policies',
+              'Maintenance history',
+            ],
             pages: [
               (context) => Section(
                 title: 'Feature flags',
@@ -906,7 +946,9 @@ class ConfigPage extends StatelessWidget {
                                   services: services,
                                   title: 'Change ${_configNames[item['key']] ?? item['key']}',
                                   prefill: {'key': item['key']},
-                                  summary: [('Current value', displayField('model', item['value']))],
+                                  summary: [
+                                    ('Current value', displayField('model', item['value'])),
+                                  ],
                                 );
                                 if (done) reload();
                               },
@@ -977,7 +1019,9 @@ class RewardsPage extends StatelessWidget {
       body: (policy, reload) {
         final versions = rowsOf(policy['versions']);
         final current = versions.where((v) => v['version'] == policy['current_version']);
-        final params = current.isEmpty ? const <String, dynamic>{} : current.first['params'] as Map<String, dynamic>;
+        final params = current.isEmpty
+            ? const <String, dynamic>{}
+            : current.first['params'] as Map<String, dynamic>;
         final rate = params['purchase_rate_bps'] as int?;
         final fixed = params['purchase_fixed_paise'] as int?;
         return [
@@ -993,7 +1037,11 @@ class RewardsPage extends StatelessWidget {
                 value: fixed == null ? '-' : formatPaise(fixed),
                 icon: Icons.add_card_outlined,
               ),
-              SummaryCard(label: 'Current version', value: '${policy['current_version'] ?? '-'}', icon: Icons.tag),
+              SummaryCard(
+                label: 'Current version',
+                value: '${policy['current_version'] ?? '-'}',
+                icon: Icons.tag,
+              ),
             ],
           ),
           const SizedBox(height: Space.md),
@@ -1016,8 +1064,12 @@ class RewardsPage extends StatelessWidget {
                 child: RecordTable(
                   columns: const ['version', 'effective_from', 'approved_by', 'reason'],
                   rows: versions,
-                  onOpen: (row) =>
-                      showRecord(context, title: 'Version ${row['version']}', row: row, services: services),
+                  onOpen: (row) => showRecord(
+                    context,
+                    title: 'Version ${row['version']}',
+                    row: row,
+                    services: services,
+                  ),
                 ),
               ),
               for (final list in spec.lists)
@@ -1079,7 +1131,10 @@ class _MessagesPageState extends State<MessagesPage> {
         title: const Text('Choose a template'),
         children: [
           for (final item in templates)
-            SimpleDialogOption(onPressed: () => Navigator.pop(dialog, item), child: Text('${item['title']}')),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, item),
+              child: Text('${item['title']}'),
+            ),
         ],
       ),
     );
@@ -1087,7 +1142,11 @@ class _MessagesPageState extends State<MessagesPage> {
     final base = _spec.actions.firstWhere((a) => a.path.endsWith('/alerts'));
     final done = await openAction(
       context,
-      spec: ActionSpec(base.label, base.path, fields: [...base.fields, ..._templateFields(template)]),
+      spec: ActionSpec(
+        base.label,
+        base.path,
+        fields: [...base.fields, ..._templateFields(template)],
+      ),
       services: widget.services,
       prefill: {'template_code': template['code']},
       summary: [('Template', '${template['title']}'), ('Text', '${template['body']}')],
@@ -1095,7 +1154,11 @@ class _MessagesPageState extends State<MessagesPage> {
     if (done && mounted) setState(() => _generation += 1);
   }
 
-  Future<void> _revise(BuildContext sheet, Map<String, dynamic> alert, List<Map<String, dynamic>> templates) async {
+  Future<void> _revise(
+    BuildContext sheet,
+    Map<String, dynamic> alert,
+    List<Map<String, dynamic>> templates,
+  ) async {
     final template = templates.where((t) => t['code'] == alert['template_code']);
     final base = _spec.actions.firstWhere((a) => a.method == 'PATCH');
     final done = await openAction(
@@ -1123,7 +1186,10 @@ class _MessagesPageState extends State<MessagesPage> {
       services: services,
       path: spec.objects.single.path,
       actions: (data, reload) => [
-        OutlinedButton(onPressed: () => _sendAlert(rowsOf(data['alerts'])), child: const Text('Send a targeted alert')),
+        OutlinedButton(
+          onPressed: () => _sendAlert(rowsOf(data['alerts'])),
+          child: const Text('Send a targeted alert'),
+        ),
         OutlinedButton(
           onPressed: () async {
             final done = await openAction(
@@ -1169,7 +1235,10 @@ class _MessagesPageState extends State<MessagesPage> {
             (context) => ListCard(spec: spec.lists[1], services: services, params: const {}),
             (context) => Panel(
               padded: false,
-              child: RecordTable(columns: const ['title', 'code', 'body', 'required'], rows: rowsOf(data['alerts'])),
+              child: RecordTable(
+                columns: const ['title', 'code', 'body', 'required'],
+                rows: rowsOf(data['alerts']),
+              ),
             ),
           ],
         ),

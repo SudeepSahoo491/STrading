@@ -70,7 +70,8 @@ class SessionEnded implements Exception {
 }
 
 class SessionManager {
-  SessionManager(this._transport, this._security, {Random? random}) : _random = random ?? Random.secure();
+  SessionManager(this._transport, this._security, {Random? random})
+    : _random = random ?? Random.secure();
 
   final ApiTransport _transport;
   final PlatformSecurity _security;
@@ -128,7 +129,12 @@ class SessionManager {
     return _transport.send(
       'POST',
       '/v1/admin/auth/android/refresh',
-      body: {'session_id': current.sessionId, 'refresh_token': current.refreshToken, 'nonce': nonce, 'proof': proof},
+      body: {
+        'session_id': current.sessionId,
+        'refresh_token': current.refreshToken,
+        'nonce': nonce,
+        'proof': proof,
+      },
     );
   }
 
@@ -193,7 +199,12 @@ class SessionManager {
     Future<Map<String, dynamic>> attempt() {
       final access = _tokens?.accessToken;
       if (access == null) throw const SessionEnded();
-      return _transport.send(method, path, body: body, headers: {...headers, androidHeader: access});
+      return _transport.send(
+        method,
+        path,
+        body: body,
+        headers: {...headers, androidHeader: access},
+      );
     }
 
     if (_tokens != null && _tokens?.accessToken == null) await refresh();

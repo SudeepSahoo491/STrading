@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-Iterable<File> _files(String root, bool Function(String) keep) =>
-    Directory(root).listSync(recursive: true).whereType<File>().where((file) => keep(file.path.replaceAll(r'\', '/')));
+Iterable<File> _files(String root, bool Function(String) keep) => Directory(root)
+    .listSync(recursive: true)
+    .whereType<File>()
+    .where((file) => keep(file.path.replaceAll(r'\', '/')));
 
 String _sources(String root, String suffix) =>
     _files(root, (path) => path.endsWith(suffix)).map((f) => f.readAsStringSync()).join('\n');
@@ -94,7 +96,9 @@ void main() {
     });
 
     test('every screen is protected from the first frame', () {
-      final activity = File('android/app/src/main/kotlin/com/strading/superadmin/MainActivity.kt').readAsStringSync();
+      final activity = File(
+        'android/app/src/main/kotlin/com/strading/superadmin/MainActivity.kt',
+      ).readAsStringSync();
       final secure = activity.indexOf('FLAG_SECURE)');
       final create = activity.indexOf('super.onCreate');
       expect(secure, greaterThan(0));

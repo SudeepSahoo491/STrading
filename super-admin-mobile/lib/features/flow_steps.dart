@@ -18,7 +18,20 @@ class FlowState {
 
 String? nextStepOf(Map<String, dynamic> data) => data['next_step'] as String?;
 
-const List<String> _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const List<String> _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 /// A date and time as people read them, in the phone's own time: "3 Nov 2026, 2:55 PM".
 String readableMoment(DateTime moment) {
@@ -105,7 +118,9 @@ class _FactorStepState extends State<FactorStep> {
 
   Future<void> _send() => _run(() async {
     final number = _phone.text.trim();
-    final challenge = await widget.identity.sendPhoneCode(number.startsWith('+') ? number : '+91$number');
+    final challenge = await widget.identity.sendPhoneCode(
+      number.startsWith('+') ? number : '+91$number',
+    );
     if (mounted) setState(() => _challenge = challenge);
   });
 

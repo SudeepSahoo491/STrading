@@ -44,8 +44,10 @@ class AppServices {
   }
 }
 
-String fillPath(String path, Map<String, String> params) =>
-    path.replaceAllMapped(RegExp(r'\{(\w+)\}'), (match) => Uri.encodeComponent(params[match.group(1)] ?? ''));
+String fillPath(String path, Map<String, String> params) => path.replaceAllMapped(
+  RegExp(r'\{(\w+)\}'),
+  (match) => Uri.encodeComponent(params[match.group(1)] ?? ''),
+);
 
 /// A random version 4 UUID, as the API expects: one per form, so a retry cannot act twice.
 String newIdempotencyKey() {
@@ -89,7 +91,9 @@ Widget pageFor(String id, AppServices services, Map<String, String> params) => s
 };
 
 void openRecord(BuildContext context, String id, AppServices services, Map<String, String> params) {
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => pageFor(id, services, params)));
+  Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => pageFor(id, services, params)));
 }
 
 /// What a failed read means, with the next useful step. Step-up is a choice on the page: the
@@ -146,11 +150,18 @@ class VerifyPanel extends StatelessWidget {
 
 /// Loads one server record and rebuilds on [reload].
 class RecordLoader extends StatefulWidget {
-  const RecordLoader({required this.path, required this.services, required this.builder, this.rows = 6, super.key});
+  const RecordLoader({
+    required this.path,
+    required this.services,
+    required this.builder,
+    this.rows = 6,
+    super.key,
+  });
 
   final String path;
   final AppServices services;
-  final Widget Function(BuildContext context, Map<String, dynamic> data, VoidCallback reload) builder;
+  final Widget Function(BuildContext context, Map<String, dynamic> data, VoidCallback reload)
+  builder;
   final int rows;
 
   @override
@@ -199,8 +210,14 @@ Future<bool> openAction(
 }) async {
   final done = await showPanel<bool>(
     context,
-    (_) =>
-        ActionSheet(spec: spec, services: services, params: params, prefill: prefill, summary: summary, title: title),
+    (_) => ActionSheet(
+      spec: spec,
+      services: services,
+      params: params,
+      prefill: prefill,
+      summary: summary,
+      title: title,
+    ),
   );
   if (done != true) return false;
   if (context.mounted) showResult(context, '${title ?? spec.label}: done.');
@@ -230,7 +247,10 @@ class ActionBar extends StatelessWidget {
     if (await openAction(context, spec: action, services: services, params: params)) onDone();
   }
 
-  Future<void> _runExtra(BuildContext context, Future<bool> Function(BuildContext context) run) async {
+  Future<void> _runExtra(
+    BuildContext context,
+    Future<bool> Function(BuildContext context) run,
+  ) async {
     if (await run(context)) onDone();
   }
 
@@ -245,13 +265,17 @@ class ActionBar extends StatelessWidget {
       return Wrap(
         spacing: Space.sm,
         runSpacing: Space.sm,
-        children: [for (final (label, run) in items) OutlinedButton(onPressed: run, child: Text(label))],
+        children: [
+          for (final (label, run) in items) OutlinedButton(onPressed: run, child: Text(label)),
+        ],
       );
     }
     return PopupMenuButton<VoidCallback>(
       tooltip: 'Actions',
       onSelected: (run) => run(),
-      itemBuilder: (_) => [for (final (label, run) in items) PopupMenuItem(value: run, child: Text(label))],
+      itemBuilder: (_) => [
+        for (final (label, run) in items) PopupMenuItem(value: run, child: Text(label)),
+      ],
       child: const Padding(
         padding: EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
         child: Row(
@@ -297,7 +321,8 @@ class _ScreenPageState extends State<ScreenPage> {
 
   List<ActionSpec> get _headerActions => [
     for (final action in widget.spec.actions)
-      if (placeholders(action.path).every(widget.params.containsKey) && action.appliesTo(_record)) action,
+      if (placeholders(action.path).every(widget.params.containsKey) && action.appliesTo(_record))
+        action,
   ];
 
   Widget _list(ListSpec list) => ListCard(
@@ -314,7 +339,9 @@ class _ScreenPageState extends State<ScreenPage> {
   Widget build(BuildContext context) {
     final spec = widget.spec;
     final lists = spec.lists;
-    final objects = spec.objects.where((object) => placeholders(object.path).every(widget.params.containsKey));
+    final objects = spec.objects.where(
+      (object) => placeholders(object.path).every(widget.params.containsKey),
+    );
     final actions = _headerActions;
     final subtitle = [if (widget.params.isNotEmpty) widget.params.values.first, ?spec.note];
     return WorkspacePage(
@@ -323,7 +350,12 @@ class _ScreenPageState extends State<ScreenPage> {
       actions: [
         IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), tooltip: 'Refresh'),
         if (actions.isNotEmpty)
-          ActionBar(actions: actions, services: widget.services, params: widget.params, onDone: _reload),
+          ActionBar(
+            actions: actions,
+            services: widget.services,
+            params: widget.params,
+            onDone: _reload,
+          ),
       ],
       children: [
         for (final object in objects)
@@ -358,15 +390,24 @@ class _ScreenPageState extends State<ScreenPage> {
 
 /// The actions a chosen row can take, filled in from the row. Only IDs are copied: a row's own
 /// `reason` is history, not the reason for this new decision.
-List<ActionSpec> rowActionsFor(List<ActionSpec> actions, Map<String, dynamic> row, Map<String, String> params) {
+List<ActionSpec> rowActionsFor(
+  List<ActionSpec> actions,
+  Map<String, dynamic> row,
+  Map<String, String> params,
+) {
   bool known(String name) => row[name] != null || params.containsKey(name);
   return [
     for (final action in actions)
       if (action.appliesTo(row))
         if (placeholders(action.path).isNotEmpty
-            ? placeholders(action.path).every(known) && placeholders(action.path).any((name) => row[name] != null)
+            ? placeholders(action.path).every(known) &&
+                  placeholders(action.path).any((name) => row[name] != null)
             : action.fields.any(
-                (f) => f.required && f.name.endsWith('_id') && f.name != 'user_id' && row[f.name] != null,
+                (f) =>
+                    f.required &&
+                    f.name.endsWith('_id') &&
+                    f.name != 'user_id' &&
+                    row[f.name] != null,
               ))
           action,
   ];
@@ -418,8 +459,9 @@ class _ListCardState extends State<ListCard> {
   bool _busy = false;
   bool _loaded = false;
 
-  bool get _missingRequired =>
-      widget.spec.filters.any((filter) => filter.required && (_text[filter.name]?.text.trim().isEmpty ?? true));
+  bool get _missingRequired => widget.spec.filters.any(
+    (filter) => filter.required && (_text[filter.name]?.text.trim().isEmpty ?? true),
+  );
 
   @override
   void initState() {
@@ -509,13 +551,17 @@ class _ListCardState extends State<ListCard> {
     final fallback = spec.orOpen;
     if (target != null && row[spec.openKey] != null) {
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => pageFor(target, services, {spec.openParam!: '${row[spec.openKey]}'})),
+        MaterialPageRoute<void>(
+          builder: (_) => pageFor(target, services, {spec.openParam!: '${row[spec.openKey]}'}),
+        ),
       );
       return;
     }
     if (fallback != null && row[fallback.$3] != null) {
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => pageFor(fallback.$1, services, {fallback.$2: '${row[fallback.$3]}'})),
+        MaterialPageRoute<void>(
+          builder: (_) => pageFor(fallback.$1, services, {fallback.$2: '${row[fallback.$3]}'}),
+        ),
       );
       return;
     }
@@ -542,7 +588,8 @@ class _ListCardState extends State<ListCard> {
         decoration: InputDecoration(labelText: filter.label),
         items: [
           const DropdownMenuItem(child: Text('Any')),
-          for (final option in filter.options) DropdownMenuItem(value: option, child: Text(humanize(option))),
+          for (final option in filter.options)
+            DropdownMenuItem(value: option, child: Text(humanize(option))),
         ],
         onChanged: (value) {
           _chosen[filter.name] = value;
@@ -562,7 +609,10 @@ class _ListCardState extends State<ListCard> {
       _ => TextField(
         controller: _text[filter.name],
         textInputAction: TextInputAction.search,
-        decoration: InputDecoration(labelText: filter.label, prefixIcon: const Icon(Icons.search, size: 18)),
+        decoration: InputDecoration(
+          labelText: filter.label,
+          prefixIcon: const Icon(Icons.search, size: 18),
+        ),
         onSubmitted: (_) => _load(),
       ),
     },
@@ -585,7 +635,8 @@ class _ListCardState extends State<ListCard> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   for (final filter in spec.filters) _filter(filter),
-                  if (_text.isNotEmpty) OutlinedButton(onPressed: _load, child: const Text('Search')),
+                  if (_text.isNotEmpty)
+                    OutlinedButton(onPressed: _load, child: const Text('Search')),
                 ],
               ),
             ),
@@ -604,7 +655,10 @@ class _ListCardState extends State<ListCard> {
             Padding(
               padding: const EdgeInsets.all(Space.sm),
               child: Center(
-                child: TextButton(onPressed: () => _load(more: true), child: const Text('Load more')),
+                child: TextButton(
+                  onPressed: () => _load(more: true),
+                  child: const Text('Load more'),
+                ),
               ),
             ),
         ],
@@ -660,7 +714,12 @@ Future<void> showRecord(
 
 /// A payment screenshot, in memory only. The whole app is under FLAG_SECURE.
 class EvidencePage extends StatefulWidget {
-  const EvidencePage({required this.evidenceId, required this.services, this.attachment = false, super.key});
+  const EvidencePage({
+    required this.evidenceId,
+    required this.services,
+    this.attachment = false,
+    super.key,
+  });
 
   final String evidenceId;
   final AppServices services;
@@ -784,7 +843,10 @@ class _ActionSheetState extends State<ActionSheet> {
         items.add({'kind': kind});
         continue;
       }
-      final amount = parseRupees(_input('reversal.$kind').text, signed: _signedReversals.contains(kind));
+      final amount = parseRupees(
+        _input('reversal.$kind').text,
+        signed: _signedReversals.contains(kind),
+      );
       if (amount == null || amount == 0) {
         _fail('Enter an amount for ${_reversalLabels[kind]!.toLowerCase()}.');
         return null;
@@ -852,7 +914,10 @@ class _ActionSheetState extends State<ActionSheet> {
   }
 
   Future<void> _submit() async {
-    final path = {...widget.params, for (final name in _pathFields) name: _input('path.$name').text.trim()};
+    final path = {
+      ...widget.params,
+      for (final name in _pathFields) name: _input('path.$name').text.trim(),
+    };
     if (path.values.any((value) => value.isEmpty)) {
       _fail('Fill in every ID.');
       return;
@@ -861,7 +926,11 @@ class _ActionSheetState extends State<ActionSheet> {
     if (body == null) return;
     final confirm = widget.spec.confirm;
     if (confirm != null) {
-      final yes = await confirmAction(context, title: widget.title ?? widget.spec.label, message: confirm);
+      final yes = await confirmAction(
+        context,
+        title: widget.title ?? widget.spec.label,
+        message: confirm,
+      );
       if (!yes) return;
     }
     setState(() {
@@ -897,7 +966,11 @@ class _ActionSheetState extends State<ActionSheet> {
 
   Future<void> _pickDate(TextEditingController input) async {
     final now = DateTime.now();
-    final date = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 3650)));
+    final date = await showDatePicker(
+      context: context,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 3650)),
+    );
     if (date == null || !mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.now());
     if (time == null) return;
@@ -936,7 +1009,9 @@ class _ActionSheetState extends State<ActionSheet> {
                 controller: _input('reversal.${entry.key}'),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
                 decoration: InputDecoration(
-                  labelText: _signedReversals.contains(entry.key) ? 'Change (₹, + or -)' : 'Amount (₹)',
+                  labelText: _signedReversals.contains(entry.key)
+                      ? 'Change (₹, + or -)'
+                      : 'Amount (₹)',
                 ),
               ),
             ),
@@ -952,7 +1027,10 @@ class _ActionSheetState extends State<ActionSheet> {
       FieldKind.select => DropdownButtonFormField<String>(
         isExpanded: true,
         decoration: InputDecoration(labelText: field.label),
-        items: [for (final option in field.options) DropdownMenuItem(value: option, child: Text(humanize(option)))],
+        items: [
+          for (final option in field.options)
+            DropdownMenuItem(value: option, child: Text(humanize(option))),
+        ],
         onChanged: (value) => _values[field.name] = value,
       ),
       FieldKind.checkbox => StatefulBuilder(
@@ -972,7 +1050,10 @@ class _ActionSheetState extends State<ActionSheet> {
         minLines: field.kind == FieldKind.multiline ? 2 : 1,
         maxLines: field.kind == FieldKind.multiline ? 4 : 1,
         keyboardType: money
-            ? TextInputType.numberWithOptions(decimal: true, signed: field.kind == FieldKind.signedMoney)
+            ? TextInputType.numberWithOptions(
+                decimal: true,
+                signed: field.kind == FieldKind.signedMoney,
+              )
             : field.kind == FieldKind.number
             ? TextInputType.number
             : null,
@@ -1006,7 +1087,10 @@ class _ActionSheetState extends State<ActionSheet> {
             if (result != null) ...[
               ValueView(result),
               const SizedBox(height: Space.md),
-              FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Done')),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Done'),
+              ),
             ] else ...[
               for (final (label, value) in widget.summary)
                 Padding(

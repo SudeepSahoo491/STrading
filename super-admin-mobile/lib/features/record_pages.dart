@@ -18,9 +18,12 @@ Map<String, dynamic> pick(Map<String, dynamic> data, List<String> keys) => {
     if (data.containsKey(key)) key: data[key],
 };
 
-List<String> rowsOfIds(Object? value) => [for (final id in value as List<dynamic>? ?? const []) '$id'];
+List<String> rowsOfIds(Object? value) => [
+  for (final id in value as List<dynamic>? ?? const []) '$id',
+];
 
-List<Map<String, dynamic>> rowsOf(Object? value) => (value as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
+List<Map<String, dynamic>> rowsOf(Object? value) =>
+    (value as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
 
 /// A record page: the title stays on screen while the server answers.
 class RecordPage extends StatefulWidget {
@@ -173,7 +176,8 @@ class OrderSections extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => EvidencePage(evidenceId: '${item['evidence_id']}', services: services),
+                  builder: (_) =>
+                      EvidencePage(evidenceId: '${item['evidence_id']}', services: services),
                 ),
               ),
               icon: const Icon(Icons.image_outlined, size: 18),
@@ -234,7 +238,10 @@ class OrderSections extends StatelessWidget {
                       ),
                     ),
                   ),
-                ValueView(Map<String, dynamic>.from(order['item'] as Map), hide: const {'preview_url'}),
+                ValueView(
+                  Map<String, dynamic>.from(order['item'] as Map),
+                  hide: const {'preview_url'},
+                ),
               ],
             ),
           ),
@@ -252,18 +259,22 @@ class OrderSections extends StatelessWidget {
               RecordLink(
                 label: 'Buyer',
                 id: '${order['buyer_id']}',
-                onTap: () => openRecord(context, 'user', services, {'user_id': '${order['buyer_id']}'}),
+                onTap: () =>
+                    openRecord(context, 'user', services, {'user_id': '${order['buyer_id']}'}),
               ),
               RecordLink(
                 label: 'Seller',
                 id: '${order['seller_id']}',
-                onTap: () => openRecord(context, 'user', services, {'user_id': '${order['seller_id']}'}),
+                onTap: () =>
+                    openRecord(context, 'user', services, {'user_id': '${order['seller_id']}'}),
               ),
               if (order['product_id'] != null)
                 RecordLink(
                   label: 'Product',
                   id: '${order['product_id']}',
-                  onTap: () => openRecord(context, 'product', services, {'product_id': '${order['product_id']}'}),
+                  onTap: () => openRecord(context, 'product', services, {
+                    'product_id': '${order['product_id']}',
+                  }),
                 ),
             ],
           ),
@@ -317,7 +328,8 @@ class OrderSections extends StatelessWidget {
             child: RecordTable(
               columns: const ['case_id', 'status', 'reasons', 'opened_at', 'closed_at'],
               rows: cases,
-              onOpen: (row) => openRecord(context, 'case', services, {'case_id': '${row['case_id']}'}),
+              onOpen: (row) =>
+                  openRecord(context, 'case', services, {'case_id': '${row['case_id']}'}),
             ),
           ),
         if (history.isNotEmpty)
@@ -514,11 +526,15 @@ class ReportPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ValueView(pick(product, const ['title', 'status', 'moderation_status', 'product_type'])),
+                ValueView(
+                  pick(product, const ['title', 'status', 'moderation_status', 'product_type']),
+                ),
                 RecordLink(
                   label: 'Product',
                   id: '${product['product_id']}',
-                  onTap: () => openRecord(context, 'product', services, {'product_id': '${product['product_id']}'}),
+                  onTap: () => openRecord(context, 'product', services, {
+                    'product_id': '${product['product_id']}',
+                  }),
                 ),
                 _userLink(context, 'Creator', product['creator']),
               ],
@@ -553,7 +569,9 @@ class ReportPage extends StatelessWidget {
                       RecordLink(
                         label: 'Report',
                         id: '${other['report_id']}',
-                        onTap: () => openRecord(context, 'report', services, {'report_id': '${other['report_id']}'}),
+                        onTap: () => openRecord(context, 'report', services, {
+                          'report_id': '${other['report_id']}',
+                        }),
                       ),
                       ValueView(pick(other, const ['status', 'category', 'reason', 'created_at'])),
                       _userLink(context, 'Reported by', other['reporter']),
@@ -590,15 +608,26 @@ class ReportPage extends StatelessWidget {
   );
 
   Widget _file(BuildContext context, Map<String, dynamic> file) => _row(context, [
-    ValueView(pick(file, const ['attachment_id', 'content_type', 'size_bytes', 'status', 'rejection_reason'])),
+    ValueView(
+      pick(file, const [
+        'attachment_id',
+        'content_type',
+        'size_bytes',
+        'status',
+        'rejection_reason',
+      ]),
+    ),
     if (file['status'] == 'ACCEPTED')
       Align(
         alignment: Alignment.centerLeft,
         child: OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) =>
-                  EvidencePage(evidenceId: '${file['attachment_id']}', services: services, attachment: true),
+              builder: (_) => EvidencePage(
+                evidenceId: '${file['attachment_id']}',
+                services: services,
+                attachment: true,
+              ),
             ),
           ),
           icon: const Icon(Icons.image_outlined, size: 18),
@@ -608,7 +637,9 @@ class ReportPage extends StatelessWidget {
   ]);
 
   Widget _listing(BuildContext context, Map<String, dynamic> listing) => _row(context, [
-    ValueView(pick(listing, const ['listing_id', 'status', 'price', 'listing_type', 'published_at'])),
+    ValueView(
+      pick(listing, const ['listing_id', 'status', 'price', 'listing_type', 'published_at']),
+    ),
     _userLink(context, 'Seller', listing['seller']),
     const SizedBox(height: Space.sm),
     Text('Payment destinations', style: Theme.of(context).textTheme.titleSmall),
@@ -627,7 +658,16 @@ class ReportPage extends StatelessWidget {
       id: '${order['order_id']}',
       onTap: () => openRecord(context, 'order', services, {'order_id': '${order['order_id']}'}),
     ),
-    ValueView(pick(order, const ['status', 'amount', 'payment_route', 'destination_id', 'listing_id', 'created_at'])),
+    ValueView(
+      pick(order, const [
+        'status',
+        'amount',
+        'payment_route',
+        'destination_id',
+        'listing_id',
+        'created_at',
+      ]),
+    ),
     _userLink(context, 'Buyer', order['buyer']),
     _userLink(context, 'Seller', order['seller']),
   ]);
@@ -715,13 +755,16 @@ class RiskCasePage extends StatelessWidget {
                 ],
               ),
             ),
-          if (listing != null) Section(title: 'Held listing', child: report._listing(context, listing)),
+          if (listing != null)
+            Section(title: 'Held listing', child: report._listing(context, listing)),
           if (rowsOf(data['listings']).isNotEmpty)
             Section(
               title: 'Listings of this product',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (final item in rowsOf(data['listings'])) report._listing(context, item)],
+                children: [
+                  for (final item in rowsOf(data['listings'])) report._listing(context, item),
+                ],
               ),
             ),
           if (product != null)
@@ -730,11 +773,15 @@ class RiskCasePage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ValueView(pick(product, const ['title', 'status', 'moderation_status', 'product_type'])),
+                  ValueView(
+                    pick(product, const ['title', 'status', 'moderation_status', 'product_type']),
+                  ),
                   RecordLink(
                     label: 'Product',
                     id: '${product['product_id']}',
-                    onTap: () => openRecord(context, 'product', services, {'product_id': '${product['product_id']}'}),
+                    onTap: () => openRecord(context, 'product', services, {
+                      'product_id': '${product['product_id']}',
+                    }),
                   ),
                   report._userLink(context, 'Creator', product['creator']),
                 ],
@@ -754,8 +801,9 @@ class RiskCasePage extends StatelessWidget {
                             RecordLink(
                               label: 'Order · open for screenshots and UTRs',
                               id: '${signal['order_id']}',
-                              onTap: () =>
-                                  openRecord(context, 'order', services, {'order_id': '${signal['order_id']}'}),
+                              onTap: () => openRecord(context, 'order', services, {
+                                'order_id': '${signal['order_id']}',
+                              }),
                             ),
                         ]),
                     ],
@@ -763,7 +811,9 @@ class RiskCasePage extends StatelessWidget {
           ),
           if (orders.isNotEmpty)
             Section(
-              title: data['case']['subject_type'] == 'PRODUCT' ? 'Orders of this product' : 'Orders behind the signals',
+              title: data['case']['subject_type'] == 'PRODUCT'
+                  ? 'Orders of this product'
+                  : 'Orders behind the signals',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [for (final order in orders) report._order(context, order)],
@@ -790,8 +840,10 @@ class _TicketOrder extends StatefulWidget {
 class _TicketOrderState extends State<_TicketOrder> {
   late Future<Map<String, dynamic>> _order = _fetch();
 
-  Future<Map<String, dynamic>> _fetch() =>
-      widget.services.session.call('GET', '/v1/admin/orders/${Uri.encodeComponent(widget.orderId)}');
+  Future<Map<String, dynamic>> _fetch() => widget.services.session.call(
+    'GET',
+    '/v1/admin/orders/${Uri.encodeComponent(widget.orderId)}',
+  );
 
   @override
   Widget build(BuildContext context) => Section(
@@ -814,7 +866,8 @@ class _TicketOrderState extends State<_TicketOrder> {
             RecordLink(
               label: 'Open the order',
               id: widget.orderId,
-              onTap: () => openRecord(context, 'order', widget.services, {'order_id': widget.orderId}),
+              onTap: () =>
+                  openRecord(context, 'order', widget.services, {'order_id': widget.orderId}),
             ),
             const SizedBox(height: Space.sm),
             OrderSections(order: order, services: widget.services),
@@ -855,13 +908,21 @@ class TicketPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ValueView(
-                pick(ticket, const ['status', 'priority', 'category', 'source', 'created_at', 'last_message_at']),
+                pick(ticket, const [
+                  'status',
+                  'priority',
+                  'category',
+                  'source',
+                  'created_at',
+                  'last_message_at',
+                ]),
               ),
               const SizedBox(height: Space.sm),
               RecordLink(
                 label: 'Customer',
                 id: '${ticket['user_id']}',
-                onTap: () => openRecord(context, 'user', services, {'user_id': '${ticket['user_id']}'}),
+                onTap: () =>
+                    openRecord(context, 'user', services, {'user_id': '${ticket['user_id']}'}),
               ),
             ],
           ),
@@ -920,7 +981,10 @@ class _MessageBubble extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.only(bottom: Space.sm),
           padding: const EdgeInsets.all(Space.md),
-          decoration: BoxDecoration(color: staff ? Palette.cyprusTint : Palette.neutralTint, borderRadius: radius),
+          decoration: BoxDecoration(
+            color: staff ? Palette.cyprusTint : Palette.neutralTint,
+            borderRadius: radius,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -929,7 +993,10 @@ class _MessageBubble extends StatelessWidget {
               SelectableText('${current?['body'] ?? ''}'),
               const SizedBox(height: Space.xs),
               Text(
-                [displayValue(current?['created_at']), if (revisions.length > 1) 'Edited'].join(' · '),
+                [
+                  displayValue(current?['created_at']),
+                  if (revisions.length > 1) 'Edited',
+                ].join(' · '),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               for (final file in attachments)

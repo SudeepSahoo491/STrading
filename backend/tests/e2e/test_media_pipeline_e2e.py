@@ -251,7 +251,8 @@ async def test_clean_photo_is_processed_declared_and_submitted(seller: Client) -
     ).status_code == 200
     submitted = await seller.request("POST", f"/v1/products/{product_id}/submit", key=True)
     assert submitted.status_code == 200, submitted.text
-    assert submitted.json()["data"]["status"] == "PENDING_MODERATION"  # never sellable in P4
+    # D-118 item 4: an ORIGINAL product is approved at submit once its checks passed.
+    assert submitted.json()["data"]["status"] == "APPROVED"
 
 
 @pytest.mark.parametrize(

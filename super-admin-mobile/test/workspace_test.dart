@@ -20,14 +20,22 @@ const Size wide = Size(1400, 2000);
 const Size tablet = Size(900, 1400);
 const Size phone = Size(400, 1400);
 
-Map<String, dynamic> money(int paise, String display) => {'amount_paise': paise, 'display': display};
+Map<String, dynamic> money(int paise, String display) => {
+  'amount_paise': paise,
+  'display': display,
+};
 
 final Map<String, dynamic> _config = {
   'feature_flags': [
     {'key': 'FEATURE_FLAG_POOLED_RESALE_CAPACITY', 'value': false, 'version': 3},
   ],
   'remote_config': [
-    {'config_class': 'ECONOMIC', 'key': 'resale_capacity.model', 'value': 'ITEM_BOUND', 'version': 1},
+    {
+      'config_class': 'ECONOMIC',
+      'key': 'resale_capacity.model',
+      'value': 'ITEM_BOUND',
+      'version': 1,
+    },
   ],
   'policies': [
     {'policy_key': 'rewards.config', 'version': 2, 'effective_from': '2026-10-01T00:00:00Z'},
@@ -60,7 +68,11 @@ final Map<String, dynamic> _user = {
   'phone_last4': '4321',
   'created_at': '2026-10-01T00:00:00Z',
   'behaviour_points': '9.5 / 10',
-  'capacity': {'model': 'POOLED', 'note': 'Recorded events only.', 'recorded_total': money(215400, '₹2,154.00')},
+  'capacity': {
+    'model': 'POOLED',
+    'note': 'Recorded events only.',
+    'recorded_total': money(215400, '₹2,154.00'),
+  },
   'purchase_rewards_total': money(12900, '₹129.00'),
   'commission_total': money(2000, '₹20.00'),
   'direct_referrals': 2,
@@ -169,8 +181,9 @@ void main() {
       await pumpShell(tester, api());
       await tester.tap(find.text('Orders').first);
       await tester.pumpAndSettle();
-      Semantics item(String label) =>
-          tester.widget<Semantics>(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label));
+      Semantics item(String label) => tester.widget<Semantics>(
+        find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label),
+      );
       expect(item('Orders').properties.selected, isTrue);
       expect(item('Dashboard').properties.selected, isFalse);
     });
@@ -343,11 +356,15 @@ void main() {
       expect(find.text('user.freeze'), findsOneWidget);
     });
 
-    testWidgets('the action password is set first, then sent with the code (D-121)', (tester) async {
+    testWidgets('the action password is set first, then sent with the code (D-121)', (
+      tester,
+    ) async {
       final sent = <Map<String, dynamic>>[];
       var set = false;
       final session = await signedIn((request) async {
-        final body = request.body.isEmpty ? <String, dynamic>{} : jsonDecode(request.body) as Map<String, dynamic>;
+        final body = request.body.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(request.body) as Map<String, dynamic>;
         if (request.url.path.endsWith('/auth/action-password')) {
           sent.add(body);
           set = true;
@@ -378,19 +395,38 @@ void main() {
       expect(find.text('Action password'), findsOneWidget);
       expect(find.text('6-digit code from your authenticator app'), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, 'Action password'), 'not-set-yet-pass');
-      await tester.enterText(find.widgetWithText(TextField, '6-digit code from your authenticator app'), '123456');
+      await tester.enterText(
+        find.widgetWithText(TextField, '6-digit code from your authenticator app'),
+        '123456',
+      );
       await tester.tap(find.text('Verify'));
       await tester.pumpAndSettle();
       expect(find.text('Set your action password'), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, 'Sign-in password'), 'sign-in-pass');
-      await tester.enterText(find.widgetWithText(TextField, 'New action password'), 'Action-Pass-1234');
-      await tester.enterText(find.widgetWithText(TextField, 'New action password again'), 'Action-Pass-1234');
-      await tester.enterText(find.widgetWithText(TextField, '6-digit code from your authenticator app'), '234567');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'New action password'),
+        'Action-Pass-1234',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'New action password again'),
+        'Action-Pass-1234',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, '6-digit code from your authenticator app'),
+        '234567',
+      );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(sent[1], {'password': 'sign-in-pass', 'totp_code': '234567', 'action_password': 'Action-Pass-1234'});
+      expect(sent[1], {
+        'password': 'sign-in-pass',
+        'totp_code': '234567',
+        'action_password': 'Action-Pass-1234',
+      });
       await tester.enterText(find.widgetWithText(TextField, 'Action password'), 'Action-Pass-1234');
-      await tester.enterText(find.widgetWithText(TextField, '6-digit code from your authenticator app'), '345678');
+      await tester.enterText(
+        find.widgetWithText(TextField, '6-digit code from your authenticator app'),
+        '345678',
+      );
       await tester.tap(find.text('Verify'));
       await tester.pumpAndSettle();
       expect(sent.last, {'action_password': 'Action-Pass-1234', 'totp_code': '345678'});
@@ -443,7 +479,11 @@ void main() {
       });
       await pumpPage(
         tester,
-        CapacityPage(userId: 'USR-AAAAAAAAAAAA', username: 'asha_reads', services: AppServices(session)),
+        CapacityPage(
+          userId: 'USR-AAAAAAAAAAAA',
+          username: 'asha_reads',
+          services: AppServices(session),
+        ),
       );
       return posts;
     }
@@ -462,7 +502,9 @@ void main() {
       expect(find.byIcon(Icons.edit), findsNothing);
     });
 
-    testWidgets('nothing is sent until it is confirmed, and the reason is required', (tester) async {
+    testWidgets('nothing is sent until it is confirmed, and the reason is required', (
+      tester,
+    ) async {
       final posts = await open(tester, (_) async => envelope(<String, dynamic>{}));
       await tester.enterText(find.widgetWithText(TextField, 'Amount (₹)'), '100.50');
       await tester.tap(find.text('Review change'));
@@ -476,7 +518,9 @@ void main() {
       expect(posts, isEmpty);
     });
 
-    testWidgets('the private route gets a signed delta and the server result shows', (tester) async {
+    testWidgets('the private route gets a signed delta and the server result shows', (
+      tester,
+    ) async {
       final posts = await open(
         tester,
         (_) async => envelope({
@@ -573,7 +617,9 @@ void main() {
       expect(freezeActionsFor('LISTING', 'FROZEN'), isEmpty);
     });
 
-    testWidgets('a freeze shows target and effect, then needs reason and confirmation', (tester) async {
+    testWidgets('a freeze shows target and effect, then needs reason and confirmation', (
+      tester,
+    ) async {
       final posts = <http.Request>[];
       final session = await signedIn((request) async {
         if (request.method == 'POST') {
@@ -622,7 +668,9 @@ void main() {
   });
 
   group('records', () {
-    testWidgets('a case keeps verified facts, submissions and open questions apart', (tester) async {
+    testWidgets('a case keeps verified facts, submissions and open questions apart', (
+      tester,
+    ) async {
       final order = {
         'order_id': 'ORD-1',
         'status': 'UNDER_REVIEW',
@@ -733,7 +781,9 @@ void main() {
   });
 
   group('configuration and refunds', () {
-    testWidgets('configuration is readable, with no raw data and fixed items locked', (tester) async {
+    testWidgets('configuration is readable, with no raw data and fixed items locked', (
+      tester,
+    ) async {
       final session = await signedIn(api());
       await pumpPage(tester, ConfigPage(services: AppServices(session)));
       expect(find.text('Pooled resale capacity'), findsOneWidget);
@@ -747,7 +797,9 @@ void main() {
       expect(find.text('Change in Rewards'), findsOneWidget);
     });
 
-    testWidgets('a flag change shows previous and proposed values and sends the opposite', (tester) async {
+    testWidgets('a flag change shows previous and proposed values and sends the opposite', (
+      tester,
+    ) async {
       final posts = <http.Request>[];
       final inner = api();
       final session = await signedIn((request) async {
@@ -783,7 +835,11 @@ void main() {
       });
       await pumpPage(
         tester,
-        ScreenPage(spec: screenById('refund'), services: AppServices(session), params: const {'refund_id': 'RFD-1'}),
+        ScreenPage(
+          spec: screenById('refund'),
+          services: AppServices(session),
+          params: const {'refund_id': 'RFD-1'},
+        ),
       );
       await tester.tap(find.text('Complete with reversals'));
       await tester.pumpAndSettle();

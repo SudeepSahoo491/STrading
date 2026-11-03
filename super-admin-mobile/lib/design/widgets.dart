@@ -8,7 +8,14 @@ import 'theme.dart';
 
 // ---- formatting ---------------------------------------------------------------------------------
 String labelOf(String key) {
-  const special = {'id': 'ID', 'utr': 'UTR', 'ocr': 'OCR', 'bps': 'bps', 'url': 'URL', 'kyc': 'KYC'};
+  const special = {
+    'id': 'ID',
+    'utr': 'UTR',
+    'ocr': 'OCR',
+    'bps': 'bps',
+    'url': 'URL',
+    'kyc': 'KYC',
+  };
   final words = key.split('_').where((w) => w.isNotEmpty).map((w) => special[w] ?? w).toList();
   if (words.isEmpty) return key;
   final first = words.first;
@@ -47,7 +54,20 @@ bool isCodeKey(String key) =>
     key.endsWith('_code') ||
     key.endsWith('_class');
 
-const List<String> _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const List<String> _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 /// IST, as the consumer app shows dates: `4 Oct 2026, 12:59 pm`.
 String formatDate(DateTime value) {
@@ -96,7 +116,8 @@ int? parseRupees(String text, {bool signed = false}) {
   if (match == null) return null;
   final negative = match.group(1) == '-';
   if (negative && !signed) return null;
-  final paise = int.parse(match.group(2)!) * 100 + int.parse((match.group(3) ?? '').padRight(2, '0'));
+  final paise =
+      int.parse(match.group(2)!) * 100 + int.parse((match.group(3) ?? '').padRight(2, '0'));
   return negative ? -paise : paise;
 }
 
@@ -189,7 +210,10 @@ class StatusBadge extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: background, borderRadius: const BorderRadius.all(Radius.circular(6))),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
+      ),
       child: Text(
         humanize(status),
         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: foreground),
@@ -373,14 +397,19 @@ class ValueView extends StatelessWidget {
     for (final entry in data.entries) {
       if (hide.contains(entry.key) || entry.key == 'csrf_token') continue;
       final value = entry.value;
-      final complex = (value is Map && !isMoney(value)) || (value is List && value.isNotEmpty && value.first is Map);
+      final complex =
+          (value is Map && !isMoney(value)) ||
+          (value is List && value.isNotEmpty && value.first is Map);
       (complex ? nested : simple).add(entry);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (simple.isNotEmpty)
-          ResponsiveGrid(minCell: 200, children: [for (final entry in simple) _Field(entry.key, entry.value)]),
+          ResponsiveGrid(
+            minCell: 200,
+            children: [for (final entry in simple) _Field(entry.key, entry.value)],
+          ),
         for (final entry in nested) ...[
           const SizedBox(height: Space.lg),
           Text(labelOf(entry.key), style: Theme.of(context).textTheme.titleSmall),
@@ -429,7 +458,13 @@ class _Field extends StatelessWidget {
 
 /// One page of a workspace: back, title, actions, content. Keeps wide pages readable.
 class WorkspacePage extends StatelessWidget {
-  const WorkspacePage({required this.title, required this.children, this.subtitle, this.actions = const [], super.key});
+  const WorkspacePage({
+    required this.title,
+    required this.children,
+    this.subtitle,
+    this.actions = const [],
+    super.key,
+  });
 
   final String title;
   final String? subtitle;
@@ -482,7 +517,8 @@ class WorkspaceTabs extends StatefulWidget {
 }
 
 class _WorkspaceTabsState extends State<WorkspaceTabs> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: widget.labels.length, vsync: this)..addListener(_changed);
+  late final TabController _tabs = TabController(length: widget.labels.length, vsync: this)
+    ..addListener(_changed);
   final Set<int> _opened = {0};
 
   void _changed() => setState(() => _opened.add(_tabs.index));
@@ -663,7 +699,10 @@ class _RecordTableState extends State<RecordTable> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (index, row) in _rows.indexed) ...[if (index > 0) const Divider(height: 1), _card(row)],
+          for (final (index, row) in _rows.indexed) ...[
+            if (index > 0) const Divider(height: 1),
+            _card(row),
+          ],
         ],
       );
     },
@@ -676,7 +715,10 @@ Future<T?> showPanel<T>(BuildContext context, WidgetBuilder builder) {
     return showDialog<T>(
       context: context,
       builder: (dialog) => Dialog(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560, maxHeight: 680), child: builder(dialog)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 680),
+          child: builder(dialog),
+        ),
       ),
     );
   }

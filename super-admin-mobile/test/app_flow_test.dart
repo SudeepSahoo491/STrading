@@ -14,7 +14,12 @@ import 'package:strading_super_admin/features/recovery_page.dart';
 
 import 'support/fakes.dart';
 
-Future<void> pumpApp(WidgetTester tester, FakeSecurity security, Handler handler, {FakeIdentity? identity}) async {
+Future<void> pumpApp(
+  WidgetTester tester,
+  FakeSecurity security,
+  Handler handler, {
+  FakeIdentity? identity,
+}) async {
   final transport = transportWith(handler);
   await tester.pumpWidget(
     SuperAdminApp(
@@ -27,9 +32,10 @@ Future<void> pumpApp(WidgetTester tester, FakeSecurity security, Handler handler
   await tester.pumpAndSettle();
 }
 
-Widget screenUnderTest(ScreenSpec spec, SessionManager session, {Map<String, String>? params}) => MaterialApp(
-  home: ScreenPage(spec: spec, services: AppServices(session), params: params ?? const {}),
-);
+Widget screenUnderTest(ScreenSpec spec, SessionManager session, {Map<String, String>? params}) =>
+    MaterialApp(
+      home: ScreenPage(spec: spec, services: AppServices(session), params: params ?? const {}),
+    );
 
 void main() {
   group('the opening screen', () {
@@ -37,8 +43,9 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: BrandSplash()));
       expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, Palette.sand);
       expect(find.byType(BrandLogo), findsOneWidget);
-      AnimatedOpacity opacityOf(Type child) =>
-          tester.widget<AnimatedOpacity>(find.ancestor(of: find.byType(child), matching: find.byType(AnimatedOpacity)));
+      AnimatedOpacity opacityOf(Type child) => tester.widget<AnimatedOpacity>(
+        find.ancestor(of: find.byType(child), matching: find.byType(AnimatedOpacity)),
+      );
       expect(opacityOf(LinearProgressIndicator).opacity, 0, reason: 'nothing on a quick start');
       await tester.pump(const Duration(milliseconds: 1100));
       expect(opacityOf(LinearProgressIndicator).opacity, 1);
@@ -209,7 +216,11 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: RecoveryPage(transport: transport, identity: FakeIdentity(), security: FakeSecurity()),
+        home: RecoveryPage(
+          transport: transport,
+          identity: FakeIdentity(),
+          security: FakeSecurity(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -228,7 +239,9 @@ void main() {
     expect(find.text('Request recovery'), findsOneWidget);
   });
 
-  testWidgets('a forgotten password offers two ways, each ending with the authenticator (D-120)', (tester) async {
+  testWidgets('a forgotten password offers two ways, each ending with the authenticator (D-120)', (
+    tester,
+  ) async {
     final bodies = <String, Map<String, dynamic>>{};
     final transport = transportWith((request) async {
       bodies[request.url.path] = jsonDecode(request.body) as Map<String, dynamic>;
@@ -252,7 +265,11 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: RecoveryPage(transport: transport, identity: FakeIdentity(), security: FakeSecurity()),
+        home: RecoveryPage(
+          transport: transport,
+          identity: FakeIdentity(),
+          security: FakeSecurity(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -271,7 +288,10 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, '6-digit code'), '123456');
     await tester.tap(find.text('Verify'));
     await tester.pumpAndSettle();
-    expect(bodies['/v1/admin/auth/flow/authenticator-code'], {'flow_token': 'flow-1', 'totp_code': '123456'});
+    expect(bodies['/v1/admin/auth/flow/authenticator-code'], {
+      'flow_token': 'flow-1',
+      'totp_code': '123456',
+    });
     expect(find.widgetWithText(TextField, 'New password'), findsOneWidget);
   });
 
@@ -393,7 +413,9 @@ void main() {
         }
         return envelope({'order_id': 'ORD-1', 'status': 'VERIFYING'});
       });
-      await tester.pumpWidget(screenUnderTest(screenById('order'), session, params: {'order_id': 'ORD-1'}));
+      await tester.pumpWidget(
+        screenUnderTest(screenById('order'), session, params: {'order_id': 'ORD-1'}),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Actions'));
       await tester.pumpAndSettle();
@@ -416,7 +438,9 @@ void main() {
     testWidgets('a password change ends this session', (tester) async {
       var ended = 0;
       final session = await signedIn((request) async {
-        return request.method == 'POST' ? envelope({'sessions_revoked': 1}) : envelope({'items': <Object>[]});
+        return request.method == 'POST'
+            ? envelope({'sessions_revoked': 1})
+            : envelope({'items': <Object>[]});
       });
       session.onEnded = () => ended += 1;
       await tester.pumpWidget(screenUnderTest(screenById('account'), session));

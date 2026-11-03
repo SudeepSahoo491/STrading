@@ -26,7 +26,9 @@ void main() {
       await expectLater(
         transport.send('GET', '/v1/admin/users'),
         throwsA(
-          isA<ApiFailure>().having((f) => f.code, 'code', 'FORBIDDEN').having((f) => f.requestId, 'request', 'REQ-2'),
+          isA<ApiFailure>()
+              .having((f) => f.code, 'code', 'FORBIDDEN')
+              .having((f) => f.requestId, 'request', 'REQ-2'),
         ),
       );
     });
@@ -41,8 +43,17 @@ void main() {
   });
 
   group('configuration', () {
-    (AppConfig?, String?) parse(String env, String url, {String emulator = '', bool release = false}) =>
-        AppConfig.parse(environment: env, apiBaseUrl: url, emulator: emulator, releaseBuild: release);
+    (AppConfig?, String?) parse(
+      String env,
+      String url, {
+      String emulator = '',
+      bool release = false,
+    }) => AppConfig.parse(
+      environment: env,
+      apiBaseUrl: url,
+      emulator: emulator,
+      releaseBuild: release,
+    );
 
     test('a local debug build may use the local stack', () {
       final (config, _) = parse('local', 'http://127.0.0.1:8001', emulator: '127.0.0.1:9099');

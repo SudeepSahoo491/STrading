@@ -45,7 +45,8 @@ class ShellScope extends InheritedWidget {
 
   final void Function(String id, {Map<String, String> filters}) open;
 
-  static ShellScope? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ShellScope>();
+  static ShellScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellScope>();
 
   @override
   bool updateShouldNotify(ShellScope oldWidget) => false;
@@ -82,7 +83,8 @@ class _AdminShellState extends State<AdminShell> {
   String _current = 'dashboard';
   bool _collapsed = false;
 
-  GlobalKey<NavigatorState> _navigator(String id) => _navigators.putIfAbsent(id, GlobalKey<NavigatorState>.new);
+  GlobalKey<NavigatorState> _navigator(String id) =>
+      _navigators.putIfAbsent(id, GlobalKey<NavigatorState>.new);
 
   /// A link with filters starts that workspace afresh; the menu returns to it as it was left.
   void _open(String id, {Map<String, String> filters = const {}}) {
@@ -126,8 +128,9 @@ class _AdminShellState extends State<AdminShell> {
         for (final id in _opened)
           Navigator(
             key: _navigator(id),
-            onGenerateRoute: (_) =>
-                MaterialPageRoute<void>(builder: (_) => workspaceFor(id, widget.services, _filters[id] ?? const {})),
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => workspaceFor(id, widget.services, _filters[id] ?? const {}),
+            ),
           ),
       ],
     ),
@@ -239,7 +242,11 @@ class _Navigation extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(Space.sm, Space.md, 0, Space.xs),
                       child: Text(
                         entry.key,
-                        style: const TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   for (final screen in entry.value)
@@ -255,7 +262,14 @@ class _Navigation extends StatelessWidget {
             ),
           ),
           const Divider(color: Colors.white24, height: 1),
-          _Item(id: 'logout', title: 'Log out', active: false, compact: compact, icon: Icons.logout, onTap: onLogout),
+          _Item(
+            id: 'logout',
+            title: 'Log out',
+            active: false,
+            compact: compact,
+            icon: Icons.logout,
+            onTap: onLogout,
+          ),
         ],
       ),
     ),

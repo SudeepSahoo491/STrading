@@ -45,18 +45,24 @@ Set<String> _catalogued() => {
 };
 
 Set<String> _contract() {
-  final spec = jsonDecode(File('../backend/openapi/admin-api-v1.json').readAsStringSync()) as Map<String, dynamic>;
+  final spec =
+      jsonDecode(File('../backend/openapi/admin-api-v1.json').readAsStringSync())
+          as Map<String, dynamic>;
   final paths = spec['paths'] as Map<String, dynamic>;
   return {
     for (final entry in paths.entries)
       if (entry.key.startsWith('/v1/admin'))
-        for (final method in (entry.value as Map<String, dynamic>).keys) '${method.toUpperCase()} ${entry.key}',
+        for (final method in (entry.value as Map<String, dynamic>).keys)
+          '${method.toUpperCase()} ${entry.key}',
   };
 }
 
 void main() {
   test('every Admin API operation has a place in the app', () {
-    final missing = _contract().difference(_catalogued()).difference(_handledInCode).difference(_webOnly);
+    final missing = _contract()
+        .difference(_catalogued())
+        .difference(_handledInCode)
+        .difference(_webOnly);
     expect(missing, isEmpty);
   });
 
@@ -123,7 +129,9 @@ void main() {
   });
 
   group('the screens match the contract', () {
-    final spec = jsonDecode(File('../backend/openapi/admin-api-v1.json').readAsStringSync()) as Map<String, dynamic>;
+    final spec =
+        jsonDecode(File('../backend/openapi/admin-api-v1.json').readAsStringSync())
+            as Map<String, dynamic>;
     final schemas = (spec['components'] as Map)['schemas'] as Map<String, dynamic>;
 
     Map<String, dynamic> resolve(Map<String, dynamic> schema) {
@@ -198,7 +206,8 @@ void main() {
         expect(user, contains(key));
       }
       final capacity =
-          dataOf('/v1/admin/private-overrides/users/{user_id}/capacity')['properties'] as Map<String, dynamic>;
+          dataOf('/v1/admin/private-overrides/users/{user_id}/capacity')['properties']
+              as Map<String, dynamic>;
       for (final key in ['effective_total', 'recorded_total', 'private_overrides_total']) {
         expect(capacity, contains(key));
       }

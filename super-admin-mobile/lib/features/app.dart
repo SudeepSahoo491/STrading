@@ -150,7 +150,11 @@ class _SuperAdminAppState extends State<SuperAdminApp> with WidgetsBindingObserv
           children: [
             const BrandLogo(),
             const SizedBox(height: 32),
-            FilledButton.icon(onPressed: _unlock, icon: const Icon(Icons.lock_open), label: const Text('Unlock')),
+            FilledButton.icon(
+              onPressed: _unlock,
+              icon: const Icon(Icons.lock_open),
+              label: const Text('Unlock'),
+            ),
           ],
         ),
       ),
@@ -164,7 +168,10 @@ class _SuperAdminAppState extends State<SuperAdminApp> with WidgetsBindingObserv
             children: [
               const Icon(Icons.cloud_off_outlined, size: 32, color: Palette.muted),
               const SizedBox(height: 12),
-              const Text('The server cannot be reached. You are still signed in.', textAlign: TextAlign.center),
+              const Text(
+                'The server cannot be reached. You are still signed in.',
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 12),
               FilledButton(onPressed: _resume, child: const Text('Try again')),
             ],
@@ -276,7 +283,10 @@ class _BrandSplashState extends State<BrandSplash> {
                 AnimatedOpacity(
                   opacity: _showNote ? 1 : 0,
                   duration: const Duration(milliseconds: 240),
-                  child: const Text('Taking longer than usual', style: TextStyle(color: Palette.muted, fontSize: 13)),
+                  child: const Text(
+                    'Taking longer than usual',
+                    style: TextStyle(color: Palette.muted, fontSize: 13),
+                  ),
                 ),
               ],
             ),
@@ -337,12 +347,17 @@ class _StepUpDialogState extends State<StepUpDialog> {
         await widget.session.call(
           'POST',
           '/v1/admin/auth/action-password',
-          body: {'password': _signIn.text, 'totp_code': _code.text.trim(), 'action_password': _newAction.text},
+          body: {
+            'password': _signIn.text,
+            'totp_code': _code.text.trim(),
+            'action_password': _newAction.text,
+          },
         );
         if (mounted) {
           setState(() {
             _setting = false;
-            _note = 'Action password saved. Now enter it with the next code from your authenticator app.';
+            _note =
+                'Action password saved. Now enter it with the next code from your authenticator app.';
           });
         }
       } else {
@@ -410,9 +425,12 @@ class _StepUpDialogState extends State<StepUpDialog> {
             controller: _code,
             keyboardType: TextInputType.number,
             maxLength: 6,
-            decoration: const InputDecoration(labelText: '6-digit code from your authenticator app'),
+            decoration: const InputDecoration(
+              labelText: '6-digit code from your authenticator app',
+            ),
           ),
-          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (_error != null)
+            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if (!_setting)
             Align(
               alignment: Alignment.centerLeft,
@@ -431,7 +449,10 @@ class _StepUpDialogState extends State<StepUpDialog> {
       ),
     ),
     actions: [
-      TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+        child: const Text('Cancel'),
+      ),
       FilledButton(onPressed: _busy ? null : _submit, child: Text(_setting ? 'Save' : 'Verify')),
     ],
   );
