@@ -6,42 +6,74 @@ import '../helpers.dart';
 
 void main() {
   group('StBehaviourMeter', () {
-    testWidgets('shows the server display, the floor and reads as one node', (tester) async {
+    // The fill colour of the first filled segment (its glossy gradient's middle stop).
+    Color fillOf(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: find.byType(StBehaviourMeter), matching: find.byType(DecoratedBox)),
+        )
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>()
+        .map((d) => d.gradient)
+        .whereType<LinearGradient>()
+        .firstWhere((g) => g.colors.length == 3)
+        .colors[1];
+
+    testWidgets('shows the server display, "4.0" under the floor tick and reads as one node', (tester) async {
       await tester.pumpWidget(themed(const StBehaviourMeter(display: '8.0 / 10', points: 8, restricted: false)));
       expect(find.text('8.0 / 10'), findsOneWidget);
-      expect(find.text('Floor 4.0'), findsOneWidget);
+      expect(find.text('4.0'), findsOneWidget);
+      expect(find.text('Floor 4.0'), findsNothing, reason: 'owner D-124: the value only');
       expect(find.bySemanticsLabel('Behaviour points, 8.0 / 10'), findsOneWidget);
     });
 
-    testWidgets('takes the restricted colour only when the server reports restricted', (tester) async {
-      Color fillOf() => tester
-          .widgetList<ColoredBox>(find.descendant(of: find.byType(StBehaviourMeter), matching: find.byType(ColoredBox)))
-          .first
-          .color;
-      await tester.pumpWidget(themed(const StBehaviourMeter(display: '4.0 / 10', points: 4, restricted: false)));
-      final normal = fillOf();
-      await tester.pumpWidget(themed(const StBehaviourMeter(display: '4.0 / 10', points: 4, restricted: true)));
-      expect(fillOf(), isNot(normal));
-      expect(find.bySemanticsLabel('Behaviour points, 4.0 / 10, restricted'), findsOneWidget);
+    testWidgets('green when healthy, light orange around 6, red at the floor and while restricted', (tester) async {
+      await tester.pumpWidget(themed(const StBehaviourMeter(display: '8.0 / 10', points: 8, restricted: false)));
+      expect(fillOf(tester), Palette.meterGreen);
+      await tester.pumpWidget(themed(const StBehaviourMeter(display: '8.0 / 10', points: 8, restricted: true)));
+      expect(fillOf(tester), Palette.meterRed, reason: 'restricted is always red');
+      expect(find.bySemanticsLabel('Behaviour points, 8.0 / 10, restricted'), findsOneWidget);
+    });
+
+    test('the colour follows the points', () {
+      expect(MeterColors.forPoints(10), Palette.meterGreen);
+      expect(MeterColors.forPoints(7), Palette.meterGreen);
+      expect(MeterColors.forPoints(6), Palette.meterAmber);
+      expect(MeterColors.forPoints(5), Palette.meterOrange);
+      expect(MeterColors.forPoints(4), Palette.meterRed);
+      expect(MeterColors.forPoints(4.0), MeterColors.forPoints(3));
+      // A recovery step moves the colour towards green a little at a time.
+      final at = MeterColors.forPoints(6.1);
+      expect(at, isNot(Palette.meterAmber));
+      expect(at, isNot(Palette.meterGreen));
+    });
+
+    testWidgets('a recovery animates the fill and its green glow, then settles', (tester) async {
+      await tester.pumpWidget(themed(const StBehaviourMeter(display: '5.0 / 10', points: 5, restricted: false)));
+      await tester.pumpWidget(themed(const StBehaviourMeter(display: '5.5 / 10', points: 5.5, restricted: false)));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.descendant(of: find.byType(StBehaviourMeter), matching: find.byType(Opacity)), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(StBehaviourMeter), matching: find.byType(Opacity)), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an unreadable value hides the segments, never guesses them', (tester) async {
       await tester.pumpWidget(themed(const StBehaviourMeter(display: '— / 10', points: null, restricted: false)));
-      expect(find.text('Floor 4.0'), findsNothing);
+      expect(find.text('4.0'), findsNothing);
     });
   });
 
   group('StMilestoneBox', () {
-    testWidgets('locked: the server progress and the capacity-credit label; flat dashed credit', (tester) async {
+    testWidgets('locked: the server progress; flat dashed credit; no per-box credit line', (tester) async {
       await tester.pumpWidget(
-        themed(const StMilestoneBox(required: 50, completed: 32, reward: '₹3,500', state: MilestoneState.locked)),
+        themed(const StMilestoneBox(required: 4, completed: 3, reward: '₹400', state: MilestoneState.locked)),
       );
-      expect(find.text('32 / 50 referrals with a completed purchase'), findsOneWidget);
-      expect(find.text(StMilestoneBox.label), findsOneWidget);
+      expect(find.text('3 / 4 referrals with a completed purchase'), findsOneWidget);
+      expect(find.textContaining('not usable at checkout'), findsNothing, reason: 'removed by the owner, D-124');
       expect(find.byType(CeilingGlyph), findsOneWidget);
       expect(find.byType(CreditGlyph), findsNothing, reason: 'a milestone is a capacity credit, not a reward');
       expect(find.text('Claim'), findsNothing);
-      final amount = tester.widget<Text>(find.text('₹3,500'));
+      final amount = tester.widget<Text>(find.text('₹400'));
       expect(amount.style!.color, Palette.limitInk);
     });
 

@@ -35,6 +35,7 @@ flutter:
 
   assets:
     - assets/licenses/Inter-OFL.txt
+    - assets/brand/logo.png
 
   # Inter (SIL OFL 1.1), subset to Latin, punctuation, the rupee sign (U+20B9) and
   # the minus sign, with every OpenType feature kept (tabular figures, slashed zero).

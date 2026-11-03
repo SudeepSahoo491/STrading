@@ -28,15 +28,35 @@ class RequiredDocument {
   final String documentType;
   final String version;
 
-  /// A display name for the document code; the text itself is pending D-1.
+  /// A display name for the document code.
   String get displayName => switch (documentType) {
-    'TERMS' => 'Terms',
+    'TERMS' => 'Terms & Conditions',
     'PRIVACY' => 'Privacy Policy',
     'BEHAVIOUR_RULES' => 'Behaviour rules',
     'SELLER_TERMS' => 'Seller terms',
     'LICENCE_TERMS' => 'Licence terms',
     _ => 'Document',
   };
+}
+
+/// One legal text (`GET /v1/legal-documents/{type}`, D-109).
+class LegalDocument {
+  const LegalDocument({required this.documentType, required this.version, required this.title, required this.body});
+
+  factory LegalDocument.fromJson(Object? value) {
+    final json = _object(value);
+    return LegalDocument(
+      documentType: _string(json, 'document_type'),
+      version: _string(json, 'version'),
+      title: _string(json, 'title'),
+      body: _string(json, 'body'),
+    );
+  }
+
+  final String documentType;
+  final String version;
+  final String title;
+  final String body;
 }
 
 /// The signed-in account (`user` in a sign-in answer, or `GET /v1/me`).

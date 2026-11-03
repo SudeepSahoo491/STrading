@@ -96,10 +96,12 @@ void main() {
       expect(Routes.isKnown(location), isTrue, reason: location);
     }
     expect(Routes.isKnown('/sell/listings/a/b'), isFalse);
-    // TEAM and MY have no other sub-routes (refunds are a later gate).
+    // TEAM and MY have no other sub-routes.
     expect(Routes.isKnown('/my/owned/a/b'), isFalse);
     expect(Routes.isKnown('/my/support/ticket/a/b'), isFalse);
-    expect(Routes.isKnown('/my/refunds'), isFalse);
+    expect(Routes.isKnown(Routes.myRefunds), isTrue);
+    expect(Routes.isKnown(Routes.order('ORD-AAAAAAAAAAAA')), isTrue);
+    expect(Routes.isKnown(Routes.orderEvidence('ORD-AAAAAAAAAAAA')), isTrue);
     expect(Routes.isKnown('/team/level-b'), isFalse);
   });
 

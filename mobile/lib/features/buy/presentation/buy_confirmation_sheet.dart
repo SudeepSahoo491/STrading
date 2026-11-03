@@ -1,20 +1,27 @@
-/// The Buy confirmation sheet (screen spec §4.5), up to the checkout boundary only.
+/// The Buy confirmation sheet (screen spec §4.5).
 ///
-/// It shows the product, the actual price (money), the Purchase Reward as platform
-/// credit that stays pending until the purchase is verified, the mandatory disclaimer
-/// and the licence. "Lock order" goes through the [CheckoutGate]; while checkout and
-/// the payment-route decision (D-5) are pending, the gate stops there and nothing is
-/// sent to the server: no route radio cards, no payment instruction and no evidence.
-/// The licence terms version and the terms checkbox wait for the contract (the
-/// listing detail does not return a terms version) and for D-1.
+/// It shows the product, the actual price (money), the Purchase Reward as platform credit that
+/// stays pending until the purchase is verified, the mandatory disclaimer and the licence. The
+/// buyer chooses one of the methods the server offers for this listing, and "Continue to payment"
+/// sends only the listing and the route (D-110). The server locks the listing for one buyer, picks
+/// the healthy destination itself and freezes it. If it answers that the listing was just taken
+/// ("Order already locked.") or the route has gone, nothing is created, no other method is ever
+/// chosen on the buyer's behalf, and the choices are refreshed so the buyer decides again.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/network/api_failure.dart';
+import '../../../core/network/idempotency.dart';
 import '../../../design/design.dart';
-import '../application/checkout_gate.dart';
+import '../../orders/application/order_providers.dart';
+import '../../shared/active_order.dart';
+import '../../shared/status_display.dart';
+import '../application/buy_providers.dart';
 import '../data/buy_models.dart';
 import '../domain/product_type.dart';
 
@@ -24,6 +31,28 @@ Future<void> showBuyConfirmationSheet(BuildContext context, {required PublicList
       title: 'Confirm purchase',
       builder: (_) => BuyConfirmationContent(listing: listing),
     );
+
+/// A route's name for the buyer.
+String routeLabel(String route) => switch (route) {
+  'BANK' => 'Bank Transfer',
+  'UPI' => 'UPI ID',
+  'QR' => 'Scan QR Code',
+  _ => route,
+};
+
+String _routeHint(String route) => switch (route) {
+  'BANK' => "Pay to the seller's bank account from your banking app",
+  'UPI' => "Pay to the seller's UPI ID from any UPI app",
+  'QR' => "Scan the seller's QR code from any UPI app",
+  _ => '',
+};
+
+IconData _routeIcon(String route) => switch (route) {
+  'BANK' => Symbols.account_balance_rounded,
+  'UPI' => Symbols.alternate_email_rounded,
+  'QR' => Symbols.qr_code_2_rounded,
+  _ => Symbols.payments_rounded,
+};
 
 class BuyConfirmationContent extends ConsumerStatefulWidget {
   const BuyConfirmationContent({required this.listing, super.key});
@@ -35,16 +64,68 @@ class BuyConfirmationContent extends ConsumerStatefulWidget {
 }
 
 class _BuyConfirmationContentState extends ConsumerState<BuyConfirmationContent> {
-  CheckoutStart? _result;
+  late List<String> _routes = widget.listing.paymentRoutes;
+  late String? _route = _routes.length == 1 ? _routes.first : null;
+  bool _busy = false;
+  String? _error;
+  bool _locked = false;
+  String? _key;
 
-  void _lockOrder() =>
-      setState(() => _result = ref.read(checkoutGateProvider).start(BuyIntent(listingId: widget.listing.listingId)));
+  Future<void> _lockOrder() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    _key ??= newIdempotencyKey();
+    final router = GoRouter.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      final order = await ref
+          .read(orderRepositoryProvider)
+          .create(
+            listingId: widget.listing.listingId,
+            paymentRoute: _route!,
+            action: IdempotentAction(key: _key),
+          );
+      ref
+        ..invalidate(discoveryProvider)
+        ..invalidate(activeOrderProvider);
+      navigator.pop();
+      await router.push(Routes.order(order.orderId));
+    } on ApiFailure catch (failure) {
+      if (!failure.retryable) _key = null;
+      if (failure.code == orderAlreadyLockedCode) ref.invalidate(discoveryProvider);
+      if (failure.code == 'PAYMENT_ROUTE_UNAVAILABLE') await _refreshRoutes();
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _locked = failure.code == orderAlreadyLockedCode;
+          _error = FailureText.of(failure);
+        });
+      }
+    }
+  }
+
+  /// The chosen route has gone: show what is on offer now and let the buyer decide again.
+  Future<void> _refreshRoutes() async {
+    try {
+      final fresh = await ref.read(buyRepositoryProvider).listing(widget.listing.listingId);
+      if (fresh is PublicListing && mounted) {
+        setState(() {
+          _routes = fresh.paymentRoutes;
+          _route = null;
+        });
+      }
+    } on ApiFailure {
+      if (mounted) setState(() => _route = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final listing = widget.listing;
-    final stopped = _result is CheckoutNotAvailable;
+    final routes = _routes;
     return ClayScope(
       child: Flexible(
         child: SingleChildScrollView(
@@ -71,18 +152,44 @@ class _BuyConfirmationContentState extends ConsumerState<BuyConfirmationContent>
               Text(listing.rewardDisclaimer, style: AppType.bodyS.copyWith(color: colors.textSecondary)),
               const SizedBox(height: Space.s3),
               Text('Licence: ${listing.licence.typeName}', style: AppType.bodyM.copyWith(color: colors.textPrimary)),
-              if (stopped) ...[
-                const SizedBox(height: Space.s4),
-                const StBanner(
-                  family: StatusFamily.info,
-                  icon: Symbols.info_rounded,
-                  message: CheckoutNotAvailable.message,
+              const SizedBox(height: Space.s4),
+              Semantics(
+                header: true,
+                child: Text('Choose how to pay', style: AppType.titleS.copyWith(color: colors.textPrimary)),
+              ),
+              const SizedBox(height: Space.s2),
+              if (routes.isEmpty)
+                Text(
+                  'This seller has no way to pay right now.',
+                  style: AppType.bodyS.copyWith(color: colors.textSecondary),
                 ),
+              for (final route in routes)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.s2),
+                  child: StSelectCard(
+                    title: routeLabel(route),
+                    description: _routeHint(route),
+                    icon: _routeIcon(route),
+                    selected: _route == route,
+                    onTap: _busy || _locked ? null : () => setState(() => _route = route),
+                  ),
+                ),
+              if (_error != null) ...[
+                const SizedBox(height: Space.s4),
+                StBanner(family: StatusFamily.info, icon: Symbols.lock_clock_rounded, message: _error!),
               ],
               const SizedBox(height: Space.s5),
-              StButton(label: 'Lock order', expand: true, onPressed: stopped ? null : _lockOrder),
+              StButton(
+                label: 'Continue to payment',
+                expand: true,
+                loading: _busy,
+                onPressed: _route == null || _busy || _locked ? null : _lockOrder,
+              ),
               const SizedBox(height: Space.s2),
-              StButton.text(label: stopped ? 'Close' : 'Cancel', onPressed: () => Navigator.of(context).pop()),
+              StButton.text(
+                label: _locked ? 'Close' : 'Cancel',
+                onPressed: _busy ? null : () => Navigator.of(context).pop(),
+              ),
             ],
           ),
         ),

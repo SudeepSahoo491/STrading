@@ -144,7 +144,7 @@ void main() {
       expect(h.backend.to('/v1/referral/level-a').map((r) => r.url.queryParameters['cursor']), contains('c2'));
     });
 
-    testWidgets('the referral dashboard: counts, money volume, credit, reversed; pending only when reported', (
+    testWidgets('the referral dashboard: counts, money volume, credit; no reversed row; pending only when reported', (
       tester,
     ) async {
       teamMy(h.backend);
@@ -156,7 +156,7 @@ void main() {
       expect(tester.getSize(find.bySemanticsLabel('Active direct referrals, 9')).width, greaterThan(330));
       expect(find.bySemanticsLabel('Eligible transaction volume, ₹62,300'), findsOneWidget);
       expect(find.bySemanticsLabel('Commission earned, ₹311.50, platform credit'), findsOneWidget);
-      expect(find.bySemanticsLabel('Reversed commission, ₹10.00, platform credit, reversed'), findsOneWidget);
+      expect(find.textContaining('Reversed commission'), findsNothing, reason: 'removed by the owner, D-124');
       expect(find.textContaining('Commission pending'), findsNothing);
     });
 

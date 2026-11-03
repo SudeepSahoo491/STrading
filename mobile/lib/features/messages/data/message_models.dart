@@ -51,7 +51,10 @@ enum TargetType {
   report('REPORT'),
   caseFile('CASE'),
   refund('REFUND'),
-  review('REVIEW');
+  review('REVIEW'),
+
+  /// "You have claimed …" (owner D-124): opens the bonus rule book, not a screen.
+  bonusRules('BONUS_RULES');
 
   const TargetType(this.code);
 

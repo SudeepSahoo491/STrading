@@ -19,9 +19,9 @@ String? authRedirect(SessionState state, String location) {
     SessionUnavailable() => only(Routes.sessionUnavailable),
     OfflineLibrarySession() => only(Routes.offlineLibrary),
     IntegrityBlocked() => only(Routes.integrity),
-    SignedInSession(:final account, :final termsDeferred, :final restrictionSeen) =>
-      account.termsRequired.isNotEmpty && !termsDeferred
-          ? only(Routes.terms)
+    SignedInSession(:final account, :final restrictionSeen) =>
+      account.termsRequired.isNotEmpty
+          ? (location.startsWith('${Routes.terms}/') ? null : only(Routes.terms))
           : account.isRestricted && !restrictionSeen
           ? only(Routes.restricted)
           : (Routes.auth.contains(location) ? Routes.home : null),

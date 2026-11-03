@@ -1,8 +1,10 @@
-/// BUY discovery (UI_SPEC §5; screen spec §4.1): the three price bands the server
-/// serves (single select, no "All" chip, no search bar, D-049), the sort control and
-/// the product cards. The server filters and sorts; the app never filters locally.
+/// BUY discovery (UI_SPEC §5; screen spec §4.1): the search bar (product title, owner
+/// D-124), the three price bands the server serves (single select, no "All" chip,
+/// D-049), the sort control and the product cards. The server searches, filters and
+/// sorts; the app never filters locally.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -13,7 +15,6 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/connectivity.dart';
 import '../../../design/design.dart';
-import '../../auth/application/session_controller.dart';
 import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
 import '../../shared/screen_parts.dart';
@@ -56,6 +57,8 @@ class BuyPage extends ConsumerWidget {
                         else ...[
                           const ActiveOrderSlot(),
                           if (block != BuyBlock.none) _BuyBlockBanner(block: block),
+                          const DiscoverySearchBar(),
+                          const SizedBox(height: Space.s3),
                           const _DiscoveryControls(),
                           const SizedBox(height: Space.s3),
                           _DiscoveryResults(canBuy: block == BuyBlock.none),
@@ -89,8 +92,92 @@ class _BuyBlockBanner extends ConsumerWidget {
         icon: restricted ? Symbols.lock_rounded : Symbols.info_rounded,
         message: BuyBlockText.of(block)!,
         action: block == BuyBlock.termsRequired
-            ? StButton.text(label: 'Review terms', onPressed: ref.read(sessionControllerProvider.notifier).reviewTerms)
+            ? StButton.text(label: 'Review terms', onPressed: () => context.go(Routes.terms))
             : null,
+      ),
+    );
+  }
+}
+
+/// The search bar (owner D-124): searches product titles on the server after a short
+/// pause in typing, or at once on the keyboard's search key. Fewer than two letters show
+/// every product again.
+class DiscoverySearchBar extends ConsumerStatefulWidget {
+  const DiscoverySearchBar({super.key});
+
+  static const Duration debounce = Duration(milliseconds: 450);
+  static const String hint = 'Search products';
+
+  @override
+  ConsumerState<DiscoverySearchBar> createState() => _DiscoverySearchBarState();
+}
+
+class _DiscoverySearchBarState extends ConsumerState<DiscoverySearchBar> {
+  late final TextEditingController _controller = TextEditingController(
+    text: ref.read(discoveryQueryProvider).search ?? '',
+  );
+  Timer? _timer;
+
+  void _changed(String text) {
+    setState(() {}); // shows or hides the clear button
+    _timer?.cancel();
+    _timer = Timer(DiscoverySearchBar.debounce, () => _apply(text));
+  }
+
+  void _apply(String text) {
+    _timer?.cancel();
+    if (mounted) ref.read(discoveryQueryProvider.notifier).search(text);
+  }
+
+  void _clear() {
+    _controller.clear();
+    _apply('');
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final border = OutlineInputBorder(
+      borderRadius: Radii.pill,
+      borderSide: BorderSide(color: colors.hairline),
+    );
+    return TextField(
+      controller: _controller,
+      onChanged: _changed,
+      onSubmitted: _apply,
+      textInputAction: TextInputAction.search,
+      maxLength: DiscoveryQuery.maxSearch,
+      style: AppType.bodyL.copyWith(color: colors.textPrimary),
+      decoration: InputDecoration(
+        hintText: DiscoverySearchBar.hint,
+        hintStyle: AppType.bodyL.copyWith(color: colors.textTertiary),
+        counterText: '',
+        filled: true,
+        fillColor: colors.surface,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3),
+        prefixIcon: Icon(Symbols.search_rounded, color: colors.textSecondary),
+        suffixIcon: _controller.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear search',
+                onPressed: _clear,
+                icon: Icon(Symbols.close_rounded, color: colors.textSecondary),
+              ),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: Radii.pill,
+          borderSide: BorderSide(color: colors.focusRing, width: 1.5),
+        ),
       ),
     );
   }
@@ -178,7 +265,15 @@ class _DiscoveryResults extends ConsumerWidget {
       return const DelayedSkeleton(child: SkeletonRows(tileSize: 88));
     }
     if (state.isEmpty) {
-      final filtered = ref.watch(discoveryQueryProvider).bandId != null;
+      final query = ref.watch(discoveryQueryProvider);
+      final filtered = query.bandId != null;
+      if (query.search != null) {
+        return StStateBlock(
+          motif: SpotMotif.shelf,
+          title: 'No products match "${query.search}"',
+          message: filtered ? 'Try another name or price range.' : 'Try another product name.',
+        );
+      }
       return StStateBlock(
         motif: SpotMotif.shelf,
         title: filtered ? 'No products in this range' : 'No products yet',

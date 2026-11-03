@@ -51,6 +51,36 @@ abstract final class Palette {
   static const Color viewerSurface = Color(0xFF232323);
   static const Color viewerText = Color(0xFFEDEAE2);
   static const Color viewerTextSecondary = Color(0xFFA8A397);
+
+  // Behaviour meter (owner D-124): green when healthy, light orange around 6, glossy red at 4.
+  static const Color meterGreen = Color(0xFF11A36F);
+  static const Color meterAmber = Color(0xFFFFB04D);
+  static const Color meterOrange = Color(0xFFFF7426);
+  static const Color meterRed = truePink;
+}
+
+/// The behaviour meter's colour for the server's points (owner D-124): green from 7.0, a
+/// blend through light orange at 6.0 and deep orange at 5.0, and red at the 4.0 floor. It is
+/// display only: the server alone decides points and restriction.
+abstract final class MeterColors {
+  static const List<(double, Color)> stops = [
+    (4.0, Palette.meterRed),
+    (5.0, Palette.meterOrange),
+    (6.0, Palette.meterAmber),
+    (7.0, Palette.meterGreen),
+  ];
+
+  static Color forPoints(double points) {
+    if (points <= stops.first.$1) return stops.first.$2;
+    for (var i = 1; i < stops.length; i++) {
+      final (high, highColor) = stops[i];
+      if (points <= high) {
+        final (low, lowColor) = stops[i - 1];
+        return Color.lerp(lowColor, highColor, (points - low) / (high - low))!;
+      }
+    }
+    return stops.last.$2;
+  }
 }
 
 /// One status family: a foreground for text and icons, a container and the text

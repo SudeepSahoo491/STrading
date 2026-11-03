@@ -38,14 +38,14 @@ import 'viewers.dart';
 
 abstract final class OwnedText {
   static const String title = 'Owned Things';
-  static const String onDevice = 'On this device';
-  static const String notOnDevice = 'Not on this device yet';
+  static const String onDevice = 'In your phone';
+  static const String notOnDevice = 'Not in your phone';
   static const String needsInternet = 'Connect to the internet to get this item on this device';
   static const String deliveredElsewhere =
       "This item was already delivered to STrading and isn't on this device. Contact Customer Care.";
   static const String inactive = 'Licence no longer active';
   static const String suspended = 'Access suspended — contact support';
-  static const String getOnDevice = 'Get it on this device';
+  static const String getOnDevice = 'Get on your phone';
   static const String open = 'Open';
   static const String certificate = 'View certificate';
   static const String certificateOffline = 'Connect to the internet to view the certificate';
@@ -54,6 +54,10 @@ abstract final class OwnedText {
   static const String offlineBanner = "You're offline. Items on this device still open.";
   static const String resaleAllowed = 'Your licence permits resale';
   static const String resaleNotAllowed = "Your licence doesn't permit resale";
+  static const String resaleNotNow = "This item can't be resold right now";
+  static const String resaleListed = 'Listed for sale';
+  static const String sellThisItem = 'Sell this item';
+  static const String viewListing = 'View listing';
   static const String deliveryNote =
       'The file is checked against the purchased product and kept encrypted in STrading only. '
       'It opens here, also offline. It is not saved to your phone\'s files and cannot be shared.';
@@ -444,6 +448,25 @@ class _OwnedItemPageState extends ConsumerState<OwnedItemPage> {
               : const StStateBlock(motif: SpotMotif.error, title: FailureText.notAvailable, message: OwnedText.inactive)
         else ...[
           _Details(item: item, licence: _licence, licenceFailed: _licenceFailed),
+          if (_licence case final licence? when licence.activeListingId != null) ...[
+            const SizedBox(height: Space.s3),
+            StButton(
+              label: OwnedText.viewListing,
+              variant: StButtonVariant.secondary,
+              expand: true,
+              onPressed: () => unawaited(context.push(Routes.sellListing(licence.activeListingId!))),
+            ),
+          ] else if (_licence?.resaleEligible ?? false) ...[
+            const SizedBox(height: Space.s3),
+            StButton(
+              label: OwnedText.sellThisItem,
+              expand: true,
+              onPressed: () async {
+                await context.push<void>(Routes.sellResale(widget.licenceId));
+                if (mounted) await _sync();
+              },
+            ),
+          ],
           const SizedBox(height: Space.s4),
           if (library.isOnDevice(item))
             StButton(
@@ -514,9 +537,12 @@ class _Details extends StatelessWidget {
     final pill = licencePill(item);
     final resale = licence == null
         ? null
-        : (licence!.resaleAllowed && licence!.status == LicenceStatus.active
-              ? OwnedText.resaleAllowed
-              : OwnedText.resaleNotAllowed);
+        : switch (licence!) {
+            LicenceDetail(activeListingId: != null) => OwnedText.resaleListed,
+            LicenceDetail(resaleEligible: true) => OwnedText.resaleAllowed,
+            LicenceDetail(resaleAllowed: true, status: LicenceStatus.active) => OwnedText.resaleNotNow,
+            _ => OwnedText.resaleNotAllowed,
+          };
     Widget row(String label, String value, {bool mono = false, String? spoken}) => Semantics(
       container: true,
       label: '$label, ${spoken ?? value}',

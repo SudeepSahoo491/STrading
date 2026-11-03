@@ -241,6 +241,8 @@ class LicenceDetail {
     required this.issuedAt,
     required this.resaleAllowed,
     required this.transferAllowed,
+    required this.resaleEligible,
+    required this.activeListingId,
     required this.productVersionNo,
   });
 
@@ -253,6 +255,8 @@ class LicenceDetail {
       issuedAt: json.time('issued_at'),
       resaleAllowed: json.flag('resale_allowed'),
       transferAllowed: json.flag('transfer_allowed'),
+      resaleEligible: json.flag('resale_eligible'),
+      activeListingId: json.optStr('active_listing_id'),
       productVersionNo: json.integer('product_version_no'),
     );
   }
@@ -263,6 +267,12 @@ class LicenceDetail {
   final DateTime issuedAt;
   final bool resaleAllowed;
   final bool transferAllowed;
+
+  /// The server's answer for "Sell this item" now (UI_SPEC §7).
+  final bool resaleEligible;
+
+  /// The listing already open on this licence.
+  final String? activeListingId;
   final int productVersionNo;
 }
 

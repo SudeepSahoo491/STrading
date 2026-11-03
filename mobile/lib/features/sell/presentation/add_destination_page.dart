@@ -233,7 +233,7 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
               if (_error != null) ...[const SizedBox(height: Space.s3), InlineError(_error!)],
               const SizedBox(height: Space.s4),
               Para(
-                "Your details are encrypted on the server and shown masked. Confirm it's you before saving.",
+                "Your details are encrypted. Confirm it's you before saving.",
                 style: AppType.caption.copyWith(color: colors.textTertiary),
               ),
             ],

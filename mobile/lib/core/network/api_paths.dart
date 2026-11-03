@@ -56,6 +56,10 @@ abstract final class ApiPaths {
   static const String referralMilestones = '/v1/referral/milestones';
   static const String referralMilestoneClaim = '/v1/referral/milestones/{code}/claim';
 
+  // The promotional bonus the user claims over Home (owner D-124).
+  static const String promotionBonus = '/v1/promotions/bonus';
+  static const String promotionBonusClaim = '/v1/promotions/bonus/claim';
+
   // MY (UI_SPEC §9; screen spec §8).
   static const String rewardsHistory = '/v1/rewards/history';
   static const String behaviourSummary = '/v1/behaviour/summary';
@@ -65,7 +69,7 @@ abstract final class ApiPaths {
   static const String authSessions = '/v1/auth/sessions';
   static const String authSession = '/v1/auth/sessions/{session_id}';
 
-  /// Read only, for the review composer's product ID (the order screens are a later gate).
+  /// The order: its instruction, evidence status and next action.
   static const String orderDetail = '/v1/orders/{order_id}';
 
   // Owned Things (UI_SPEC §9; screen spec §8.4–§8.7; D-071 as amended by D-099).
@@ -86,6 +90,26 @@ abstract final class ApiPaths {
   static const String supportAttachmentUploads = '/v1/support/attachment-uploads';
   static const String supportReplyStatus = '/v1/support/replies/unread';
   static const String supportRepliesRead = '/v1/support/tickets/{ticket_id}/replies/read';
+
+  // Checkout and orders (UI_SPEC §6; screen spec §5).
+  static const String orderEvidenceUploadsPath = '/v1/orders/{order_id}/evidence-uploads';
+  static const String orderBuyerEvidencePath = '/v1/orders/{order_id}/buyer-payment-evidence';
+  static const String orderSellerEvidencePath = '/v1/orders/{order_id}/seller-payment-evidence';
+  static const String orderNotReceivedPath = '/v1/orders/{order_id}/payment-not-received';
+  static const String orderCancelPath = '/v1/orders/{order_id}/cancel';
+  static const String orderHelpPath = '/v1/orders/{order_id}/verification/request';
+  static const String reviewUploadsPath = '/v1/payment-review-cases/{case_id}/evidence-uploads';
+  static const String reviewEvidencePath = '/v1/payment-review-cases/{case_id}/additional-evidence';
+
+  // Refunds (UI_SPEC §9; screen spec §8.15).
+  static const String refunds = '/v1/refunds';
+  static const String refundDetail = '/v1/refunds/{refund_id}';
+  static const String refundUploadsPath = '/v1/refunds/{refund_id}/evidence-uploads';
+  static const String refundEvidencePath = '/v1/refunds/{refund_id}/evidence';
+
+  // Terms and Privacy Policy (D-109).
+  static const String consents = '/v1/consents';
+  static const String legalDocumentPath = '/v1/legal-documents/{document_type}';
 
   // Message Box (UI_SPEC §11; screen spec §2.2; D-078).
   static const String notifications = '/v1/notifications';
@@ -130,6 +154,8 @@ abstract final class ApiPaths {
     referralCommissions,
     referralMilestones,
     referralMilestoneClaim,
+    promotionBonus,
+    promotionBonusClaim,
     rewardsHistory,
     behaviourSummary,
     behaviourHistory,
@@ -155,6 +181,20 @@ abstract final class ApiPaths {
     supportRepliesRead,
     notifications,
     notificationReadPath,
+    orderEvidenceUploadsPath,
+    orderBuyerEvidencePath,
+    orderSellerEvidencePath,
+    orderNotReceivedPath,
+    orderCancelPath,
+    orderHelpPath,
+    reviewUploadsPath,
+    reviewEvidencePath,
+    refunds,
+    refundDetail,
+    refundUploadsPath,
+    refundEvidencePath,
+    consents,
+    legalDocumentPath,
   ];
 
   /// The backend's public ID format (`LST-…`, `PRD-…`), as in `OrderCreateIn`.
@@ -191,6 +231,36 @@ abstract final class ApiPaths {
   static String session(String sessionId) => _fill(authSession, 'session_id', sessionId);
 
   static String order(String orderId) => _fill(orderDetail, 'order_id', orderId);
+
+  static String orderEvidenceUploads(String orderId) => _fill(orderEvidenceUploadsPath, 'order_id', orderId);
+
+  static String orderBuyerEvidence(String orderId) => _fill(orderBuyerEvidencePath, 'order_id', orderId);
+
+  static String orderSellerEvidence(String orderId) => _fill(orderSellerEvidencePath, 'order_id', orderId);
+
+  static String orderPaymentNotReceived(String orderId) => _fill(orderNotReceivedPath, 'order_id', orderId);
+
+  static String orderCancel(String orderId) => _fill(orderCancelPath, 'order_id', orderId);
+
+  static String orderHelp(String orderId) => _fill(orderHelpPath, 'order_id', orderId);
+
+  static String reviewEvidenceUploads(String caseId) => _fill(reviewUploadsPath, 'case_id', caseId);
+
+  static String reviewAdditionalEvidence(String caseId) => _fill(reviewEvidencePath, 'case_id', caseId);
+
+  static String refund(String refundId) => _fill(refundDetail, 'refund_id', refundId);
+
+  static String refundEvidenceUploads(String refundId) => _fill(refundUploadsPath, 'refund_id', refundId);
+
+  static String refundEvidence(String refundId) => _fill(refundEvidencePath, 'refund_id', refundId);
+
+  /// `TERMS` or `PRIVACY`.
+  static String legalDocument(String documentType) {
+    if (!RegExp(r'^[A-Z_]{1,32}$').hasMatch(documentType)) {
+      throw ArgumentError.value(documentType, 'document_type', 'is not a document type');
+    }
+    return legalDocumentPath.replaceFirst('{document_type}', documentType);
+  }
 
   /// A milestone box code, as the contract's path pattern allows.
   static final RegExp milestoneCode = RegExp(r'^[A-Za-z]{1,4}$');

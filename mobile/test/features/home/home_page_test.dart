@@ -28,7 +28,14 @@ void main() {
       expect(find.text('Sunset over the ghats'), findsOneWidget);
       expect(find.text('₹2,129'), findsOneWidget);
       expect(find.text('Completed'), findsOneWidget);
-      expect(h.backend.to('/v1/orders').single.url.queryParameters['role'], 'BUYER');
+      expect(
+        h.backend
+            .to('/v1/orders')
+            .firstWhere((r) => r.url.queryParameters.containsKey('role'))
+            .url
+            .queryParameters['role'],
+        'BUYER',
+      );
     });
 
     testWidgets('the reward is platform credit: violet, with the glyph and the label; money stays neutral', (
@@ -79,7 +86,7 @@ void main() {
       await pumpSignedIn(tester, h);
       await tester.tap(find.bySemanticsLabel('Sold'));
       await settle(tester);
-      expect(find.text('Awaiting seller evidence'), findsOneWidget);
+      expect(find.text('Add your evidence'), findsOneWidget);
       expect(h.backend.to('/v1/orders').last.url.queryParameters['role'], 'SELLER');
 
       await tester.tap(find.bySemanticsLabel('Listed'));
@@ -122,10 +129,13 @@ void main() {
 
     testWidgets('a server error shows the error state, and Retry re-runs the request', (tester) async {
       marketplace(h.backend);
-      h.backend.routes['/v1/orders'] = [
-        (_) => err(500, 'INTERNAL_ERROR'),
-        (_) => ok(page([order()])),
-      ];
+      var failed = false;
+      h.backend.reset('/v1/orders', (request) {
+        if (!request.url.queryParameters.containsKey('role')) return ok(page(const []));
+        if (failed) return ok(page([order()]));
+        failed = true;
+        return err(500, 'INTERNAL_ERROR');
+      });
       await pumpSignedIn(tester, h);
       expect(find.text('Something went wrong'), findsOneWidget);
       expect(find.textContaining('Safe message'), findsNothing, reason: 'no server internals on a 500');

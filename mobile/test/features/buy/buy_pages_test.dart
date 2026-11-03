@@ -4,10 +4,11 @@ import 'dart:convert';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:strading/app/routes.dart';
 import 'package:strading/design/design.dart';
 import 'package:strading/features/auth/presentation/session_pages.dart';
-import 'package:strading/features/buy/application/checkout_gate.dart';
 import 'package:strading/features/buy/presentation/buy_confirmation_sheet.dart';
+import 'package:strading/features/buy/presentation/buy_page.dart';
 import 'package:strading/features/buy/presentation/product_detail_page.dart';
 import 'package:strading/features/buy/presentation/reviews_page.dart';
 import 'package:strading/features/home/presentation/home_page.dart';
@@ -36,7 +37,7 @@ void main() {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.text('All'), findsNothing, reason: 'no "All" chip (D-049)');
-      expect(find.byType(TextField), findsNothing, reason: 'no search bar (D-049 item 3)');
+      expect(find.byType(DiscoverySearchBar), findsOneWidget, reason: 'the title search (owner D-124)');
       expect(find.bySemanticsLabel('Sort: Newest'), findsOneWidget);
 
       expect(find.text('Sunset over the ghats'), findsOneWidget);
@@ -65,6 +66,34 @@ void main() {
       expect(h.backend.to('/v1/listings').last.url.queryParameters['price_band'], '50000_199900');
       await tapLabel(tester, '₹500–₹1,999');
       expect(h.backend.to('/v1/listings').last.url.queryParameters.containsKey('price_band'), isFalse);
+    });
+
+    testWidgets('the search bar sends the title search to the server after a pause; clear drops it', (tester) async {
+      marketplace(h.backend);
+      await pumpSignedIn(tester, h);
+      await openBuy(tester);
+      await tester.enterText(find.byType(DiscoverySearchBar), '  sunset   ghats ');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(h.backend.to('/v1/listings').last.url.queryParameters.containsKey('q'), isFalse, reason: 'debounced');
+      await tester.pump(DiscoverySearchBar.debounce);
+      await settle(tester);
+      expect(h.backend.to('/v1/listings').last.url.queryParameters['q'], 'sunset ghats');
+      // The band and sort travel with the search.
+      await tapLabel(tester, '₹500–₹1,999');
+      final both = h.backend.to('/v1/listings').last.url.queryParameters;
+      expect((both['q'], both['price_band']), ('sunset ghats', '50000_199900'));
+      // One letter is too short to search: every product again.
+      await tester.enterText(find.byType(DiscoverySearchBar), 's');
+      await tester.pump(DiscoverySearchBar.debounce);
+      await settle(tester);
+      expect(h.backend.to('/v1/listings').last.url.queryParameters.containsKey('q'), isFalse);
+      await tester.enterText(find.byType(DiscoverySearchBar), 'ghats');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      expect(h.backend.to('/v1/listings').last.url.queryParameters['q'], 'ghats');
+      await tester.tap(find.byTooltip('Clear search'));
+      await settle(tester);
+      expect(h.backend.to('/v1/listings').last.url.queryParameters.containsKey('q'), isFalse);
     });
 
     testWidgets('the sort sheet offers the three server orders', (tester) async {
@@ -296,7 +325,7 @@ void main() {
       expect(find.text('Published'), findsOneWidget);
     });
 
-    testWidgets('terms not accepted: the reason and "Review terms", which opens the terms gate', (tester) async {
+    testWidgets('terms not accepted: the gate stands, with no way around it', (tester) async {
       marketplace(
         h.backend,
         account: user(
@@ -306,12 +335,9 @@ void main() {
         ),
       );
       await pumpSignedIn(tester, h);
-      await tapLabel(tester, 'Not now');
-      await openDetail(tester);
-      expect(find.text('Accept the buyer terms to buy.'), findsOneWidget);
-      expect(tester.widget<StButton>(find.widgetWithText(StButton, 'Buy now')).onPressed, isNull);
-      await tapLabel(tester, 'Review terms');
       expect(find.byType(TermsGatePage), findsOneWidget);
+      expect(find.text('Not now'), findsNothing);
+      expect(find.byType(StNavBar), findsNothing);
     });
 
     testWidgets('detail accessibility guidelines and 200 % text', (tester) async {
@@ -340,27 +366,85 @@ void main() {
       expect(find.text('Pending until verified'), findsOneWidget);
       expect(find.text('Platform credit, not cash'), findsOneWidget);
       expect(find.text('Licence: Personal use, resellable'), findsOneWidget);
-      expect(find.text('UPI'), findsNothing, reason: 'no payment-route choice while D-5 is open');
+      expect(find.text('UPI ID'), findsOneWidget, reason: 'the method is chosen at Buy (D-110)');
 
       await tapLabel(tester, 'Cancel');
       expect(find.byType(BuyConfirmationContent), findsNothing);
     });
 
-    testWidgets('"Lock order" stops at the boundary: no order request, nothing reserved', (tester) async {
+    testWidgets('"Continue to payment" locks on the server with the listing and route only', (tester) async {
       marketplace(h.backend);
+      h.backend.reset('/v1/orders', (request) {
+        if (request.method == 'POST') {
+          return ok(orderJson());
+        }
+        return ok(page(const []));
+      });
+      h.backend.on('/v1/orders/$orderA', (_) => ok(orderJson()));
       await pumpSignedIn(tester, h);
       await openDetail(tester);
       await tapLabel(tester, 'Buy now, Sunset over the ghats');
-      await tapLabel(tester, 'Lock order');
+      await tapLabel(tester, 'Continue to payment');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
 
-      expect(find.text(CheckoutNotAvailable.message), findsOneWidget);
-      expect(tester.widget<StButton>(find.widgetWithText(StButton, 'Lock order')).onPressed, isNull);
-      expect(h.backend.requests.where((r) => r.method == 'POST' && r.url.path.startsWith('/v1/orders')), isEmpty);
-      expect(h.backend.requests.where((r) => r.headers.containsKey('Idempotency-Key')), isEmpty);
+      final posted = h.backend.requests.singleWhere((r) => r.method == 'POST' && r.url.path == '/v1/orders');
+      expect(jsonDecode(posted.body), {'listing_id': listingA, 'payment_route': 'UPI'});
+      expect(posted.headers['Idempotency-Key'], isNotEmpty);
+      expect(posted.headers['X-Integrity-Token'], isNotEmpty, reason: 'the server refuses an order without it');
+      expect(find.text('Order locked for you'), findsOneWidget);
+      expect(find.text('I have paid'), findsOneWidget);
     });
 
-    test('the pending gate never starts checkout', () {
-      expect(const PendingCheckoutGate().start(const BuyIntent(listingId: listingA)), isA<CheckoutNotAvailable>());
+    testWidgets('a buyer who loses the race is told "Order already locked."', (tester) async {
+      marketplace(h.backend);
+      h.backend.reset('/v1/orders', (request) {
+        if (request.method == 'POST') {
+          return err(409, 'ORDER_ALREADY_LOCKED', extra: const {'message': 'Order already locked.'});
+        }
+        return ok(page(const []));
+      });
+      await pumpSignedIn(tester, h);
+      await openDetail(tester);
+      await tapLabel(tester, 'Buy now, Sunset over the ghats');
+      await tapLabel(tester, 'Continue to payment');
+
+      expect(find.text('Order already locked.'), findsOneWidget);
+      expect(tester.widget<StButton>(find.widgetWithText(StButton, 'Continue to payment')).onPressed, isNull);
+    });
+
+    testWidgets('a route that has gone is never swapped: the buyer decides again', (tester) async {
+      marketplace(h.backend);
+      h.backend.reset('/v1/orders', (request) {
+        if (request.method == 'POST') {
+          return err(409, 'PAYMENT_ROUTE_UNAVAILABLE', extra: const {'message': 'That payment method is unavailable.'});
+        }
+        return ok(page(const []));
+      });
+      await pumpSignedIn(tester, h);
+      await openDetail(tester);
+      await tapLabel(tester, 'Buy now, Sunset over the ghats');
+      await tapLabel(tester, 'Continue to payment');
+
+      expect(find.text('That payment method is unavailable.'), findsOneWidget);
+      expect(h.backend.requests.where((r) => r.method == 'POST' && r.url.path == '/v1/orders'), hasLength(1));
+      expect(
+        tester.widget<StButton>(find.widgetWithText(StButton, 'Continue to payment')).onPressed,
+        isNull,
+        reason: 'nothing is chosen until the buyer chooses again',
+      );
+    });
+
+    testWidgets('a stale page shows "Order already locked." when it is opened', (tester) async {
+      marketplace(h.backend);
+      h.backend.reset(
+        '/v1/listings/$listingA',
+        (_) => err(409, 'ORDER_ALREADY_LOCKED', extra: const {'message': 'Order already locked.'}),
+      );
+      await pumpSignedIn(tester, h);
+      await go(tester, Routes.listing(listingA));
+      expect(find.text('Order already locked.'), findsOneWidget);
+      expect(find.text('Back to Buy'), findsOneWidget);
     });
   });
 

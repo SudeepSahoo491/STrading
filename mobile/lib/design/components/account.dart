@@ -7,6 +7,8 @@
 /// boundary with the ceiling glyph, never a balance and never tactile (design system §4).
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -41,10 +43,17 @@ class StAvatarTile extends StatelessWidget {
   }
 }
 
-/// Behaviour points (state spec §3): ten segments filled to the server's points, the
-/// 4.0 floor marked, and the server's display ("8.0 / 10"). Cyprus fill; the restricted
-/// colour only when the server reports `restricted`. No other colour thresholds.
-class StBehaviourMeter extends StatelessWidget {
+/// Behaviour points (state spec §3; owner D-124): ten glossy segments filled to the
+/// server's points, the 4.0 floor marked with "4.0" under its tick, and the server's
+/// display ("8.0 / 10").
+///
+/// The colour follows the points ([MeterColors]): green when healthy, turning light orange
+/// around 6.0 and glossy red at the 4.0 floor (always red while the server reports
+/// `restricted`). A change animates: the fill slides to the new value while the colour
+/// shifts with it, and a recovery (+0.1 or more) lights the newly filled part with a short
+/// green glow, so every restored step is visible. Reduced motion shows the new state at once.
+/// The meter draws only the server's values and never decides a state.
+class StBehaviourMeter extends StatefulWidget {
   const StBehaviourMeter({required this.display, required this.points, required this.restricted, super.key});
 
   /// The server's display, for example "8.0 / 10".
@@ -56,15 +65,53 @@ class StBehaviourMeter extends StatelessWidget {
 
   static const double floor = 4;
   static const int segments = 10;
+  static const String floorLabel = '4.0';
+  static const Duration fillDuration = Duration(milliseconds: 900);
+  static const Duration glowDuration = Duration(milliseconds: 1400);
+
+  @override
+  State<StBehaviourMeter> createState() => _StBehaviourMeterState();
+}
+
+class _StBehaviourMeterState extends State<StBehaviourMeter> with SingleTickerProviderStateMixin {
+  late final AnimationController _glow;
+  double? _glowFrom;
+  double? _glowTo;
+
+  @override
+  void initState() {
+    super.initState();
+    // Created here, never lazily: a lazy controller would first be built inside dispose().
+    _glow = AnimationController(vsync: this, duration: StBehaviourMeter.glowDuration);
+  }
+
+  @override
+  void didUpdateWidget(StBehaviourMeter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.points;
+    final after = widget.points;
+    if (before != null && after != null && after > before && !_reducedMotion) {
+      _glowFrom = before;
+      _glowTo = after;
+      _glow.forward(from: 0);
+    }
+  }
+
+  bool get _reducedMotion => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  @override
+  void dispose() {
+    _glow.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final fill = restricted ? colors.status(StatusFamily.restricted).foreground : colors.primary;
-    final value = points;
+    final value = widget.points;
     return Semantics(
       container: true,
-      label: 'Behaviour points, $display${restricted ? ', restricted' : ''}',
+      label: 'Behaviour points, ${widget.display}${widget.restricted ? ', restricted' : ''}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,39 +124,23 @@ class StBehaviourMeter extends StatelessWidget {
               Expanded(
                 child: Text('Behaviour points', style: AppType.labelM.copyWith(color: colors.textSecondary)),
               ),
-              Text(display, style: AppType.amountM.copyWith(color: colors.textPrimary)),
+              Text(widget.display, style: AppType.amountM.copyWith(color: colors.textPrimary)),
             ],
           ),
           if (value != null) ...[
             const SizedBox(height: Space.s2),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = 3.0;
-                final width = (constraints.maxWidth - gap * (segments - 1)) / segments;
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Row(
-                      children: [
-                        for (var i = 0; i < segments; i++) ...[
-                          if (i > 0) const SizedBox(width: gap),
-                          _Segment(width: width, fraction: (value - i).clamp(0.0, 1.0), fill: fill),
-                        ],
-                      ],
-                    ),
-                    // The floor marker: a 2 dp tick after the fourth segment.
-                    Positioned(
-                      left: (width + gap) * floor - gap / 2 - 1,
-                      top: -3,
-                      bottom: -3,
-                      child: Container(width: 2, color: colors.textPrimary),
-                    ),
-                  ],
-                );
-              },
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: value.clamp(0.0, StBehaviourMeter.segments.toDouble())),
+              duration: _reducedMotion ? Duration.zero : StBehaviourMeter.fillDuration,
+              curve: Curves.easeOutCubic,
+              builder: (context, shown, _) => _MeterBar(
+                points: shown,
+                fill: widget.restricted ? Palette.meterRed : MeterColors.forPoints(shown),
+                glow: _glow,
+                glowFrom: _glowFrom,
+                glowTo: _glowTo,
+              ),
             ),
-            const SizedBox(height: Space.s1),
-            Text('Floor 4.0', style: AppType.caption.copyWith(color: colors.textTertiary)),
           ],
         ],
       ),
@@ -117,26 +148,182 @@ class StBehaviourMeter extends StatelessWidget {
   }
 }
 
-class _Segment extends StatelessWidget {
-  const _Segment({required this.width, required this.fraction, required this.fill});
+/// The segmented bar, its floor tick with "4.0" beneath, and the recovery glow.
+class _MeterBar extends StatelessWidget {
+  const _MeterBar({
+    required this.points,
+    required this.fill,
+    required this.glow,
+    required this.glowFrom,
+    required this.glowTo,
+  });
 
-  final double width;
-  final double fraction;
+  final double points;
   final Color fill;
+  final Animation<double> glow;
+  final double? glowFrom;
+  final double? glowTo;
+
+  static const double _gap = 3;
+  static const double _height = 10;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const segments = StBehaviourMeter.segments;
+        final width = (constraints.maxWidth - _gap * (segments - 1)) / segments;
+        // The x position of a points value on the segmented bar.
+        double x(double v) {
+          final clamped = v.clamp(0.0, segments.toDouble());
+          final whole = clamped.floor().clamp(0, segments - 1);
+          return whole * (width + _gap) + (clamped - whole).clamp(0.0, 1.0) * width;
+        }
+
+        final tick = (width + _gap) * StBehaviourMeter.floor - _gap / 2;
+        final atFloor = points <= StBehaviourMeter.floor + 0.05;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Row(
+                  children: [
+                    for (var i = 0; i < segments; i++) ...[
+                      if (i > 0) const SizedBox(width: _gap),
+                      _Segment(
+                        width: width,
+                        height: _height,
+                        fraction: (points - i).clamp(0.0, 1.0),
+                        fill: fill,
+                        glowing: atFloor,
+                      ),
+                    ],
+                  ],
+                ),
+                if (glowFrom != null && glowTo != null)
+                  AnimatedBuilder(
+                    animation: glow,
+                    builder: (context, _) {
+                      final t = glow.value;
+                      if (t <= 0 || t >= 1) return const SizedBox.shrink();
+                      final left = x(glowFrom!);
+                      final right = x(glowTo!).clamp(left + 4, constraints.maxWidth);
+                      return Positioned(
+                        left: left,
+                        width: right - left,
+                        top: -2,
+                        height: _height + 4,
+                        child: IgnorePointer(
+                          child: Opacity(
+                            opacity: math.sin(math.pi * t),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Palette.meterGreen.withValues(alpha: 0.15),
+                                    Palette.tiffany.withValues(alpha: 0.85),
+                                    Palette.meterGreen.withValues(alpha: 0.15),
+                                  ],
+                                  stops: [0, (0.2 + 0.6 * t).clamp(0.0, 1.0), 1],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(color: Palette.meterGreen.withValues(alpha: 0.45), blurRadius: 10),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                // The floor marker: a 2 dp tick after the fourth segment.
+                Positioned(
+                  left: tick - 1,
+                  top: -3,
+                  bottom: -3,
+                  child: Container(width: 2, color: colors.textPrimary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            // "4.0" centred under the tick (owner D-124: the value only, no word).
+            SizedBox(
+              height: 16,
+              width: constraints.maxWidth,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: tick - 16,
+                    width: 32,
+                    child: Text(
+                      StBehaviourMeter.floorLabel,
+                      textAlign: TextAlign.center,
+                      style: AppType.caption.copyWith(color: colors.textTertiary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One glossy segment: the track, and the fill with a light top highlight and a darker
+/// base; at the floor the red fill also glows softly.
+class _Segment extends StatelessWidget {
+  const _Segment({
+    required this.width,
+    required this.height,
+    required this.fraction,
+    required this.fill,
+    required this.glowing,
+  });
+
+  final double width;
+  final double height;
+  final double fraction;
+  final Color fill;
+  final bool glowing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final radius = BorderRadius.circular(height / 2);
     return Container(
       width: width,
-      height: 8,
-      decoration: BoxDecoration(color: colors.surfaceInset, borderRadius: BorderRadius.circular(4)),
+      height: height,
+      decoration: BoxDecoration(
+        color: colors.surfaceInset,
+        borderRadius: radius,
+        boxShadow: glowing && fraction > 0
+            ? [BoxShadow(color: fill.withValues(alpha: 0.45), blurRadius: 8, spreadRadius: 0.5)]
+            : null,
+      ),
       clipBehavior: Clip.antiAlias,
       alignment: Alignment.centerLeft,
       child: FractionallySizedBox(
         widthFactor: fraction,
         heightFactor: 1,
-        child: ColoredBox(color: fill),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color.lerp(fill, Colors.white, 0.5)!, fill, Color.lerp(fill, Colors.black, 0.18)!],
+              stops: const [0, 0.5, 1],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -171,8 +358,6 @@ class StMilestoneBox extends StatelessWidget {
   final VoidCallback? onClaim;
   final bool claiming;
   final String? error;
-
-  static const String label = 'Listing capacity credit: not cash, not withdrawable, not usable at checkout.';
 
   String get progressText => '$completed / $required referrals with a completed purchase';
 
@@ -243,13 +428,7 @@ class StMilestoneBox extends StatelessWidget {
               child: Text(error!, style: AppType.bodyS.copyWith(color: colors.errorText)),
             ),
           ],
-          const SizedBox(height: Space.s2),
-          // Its own node, read after the box (found on the device: the three labels merged
-          // into one node spanning all boxes, D-098).
-          Semantics(
-            container: true,
-            child: Text(label, style: AppType.caption.copyWith(color: colors.textTertiary)),
-          ),
+          // The per-box credit line was removed (owner D-124); the server's note stays once.
         ],
       ),
     );

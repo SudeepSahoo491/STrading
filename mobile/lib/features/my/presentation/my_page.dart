@@ -1,11 +1,12 @@
 /// The MY tab root (UI_SPEC §9; screen spec §8.1): the account header, the rewards panel,
-/// behaviour points, the promotional bonus line, the referral milestone boxes and the
-/// list groups (Records, Account, Legal) with Log out.
+/// behaviour points, the referral milestone boxes and the list groups (Records, Account,
+/// Legal) with Log out. The promotional bonus is claimed from the welcome bonus screen
+/// over Home (owner D-124), not shown here.
 ///
 /// * Every amount, state and count is the server's. Total Reward and its two components
-///   come from `GET /v1/rewards/summary` (C-014, D-072) and are labelled rewards; the
-///   promotional bonus and milestone credits are capacity credits on a flat dashed
-///   boundary, never part of Total Reward and never cash (D-070, D-080).
+///   come from `GET /v1/rewards/summary` (C-014, D-072) and are labelled rewards; milestone
+///   credits are capacity credits on a flat dashed boundary, never part of Total Reward
+///   and never cash (D-070, D-080).
 /// * Restricted: a banner; history, rewards and commission stay available (D-076).
 /// * Offline: only the Owned Things entry stays (D-071, D-099); items already on this device
 ///   open there.
@@ -140,7 +141,7 @@ class _MyPageState extends ConsumerState<MyPage> {
                     const RewardsPanel(),
                     const SizedBox(height: Space.s4),
                     const _BehaviourCard(),
-                    const _BonusLine(),
+                    // The promotional bonus is claimed from its own screen over Home (D-124).
                     const SectionHeading('Referral milestones'),
                     const MilestoneBoxes(),
                     const SectionHeading('Library'),
@@ -151,6 +152,7 @@ class _MyPageState extends ConsumerState<MyPage> {
                         _Link(Symbols.receipt_long_rounded, 'Balance Record', Routes.myBalanceRecord),
                         _Link(Symbols.shopping_bag_rounded, 'Purchases', Routes.myPurchases),
                         _Link(Symbols.sell_rounded, 'Sales', Routes.mySales),
+                        _Link(null, 'Refunds', Routes.myRefunds),
                         _Link(null, 'Reward history', Routes.myRewards),
                         _Link(null, 'Commission history', Routes.myCommissions),
                       ],
@@ -239,8 +241,9 @@ class AccountHeader extends StatelessWidget {
   }
 }
 
-/// "Total Reward Earned Today" and "Total Reward", each with Purchase Rewards and
-/// Confirmed Referral Commission beneath (C-014, D-072). A subtle card, never elevated.
+/// "Total Reward Earned Today" and "Total Reward", each with Purchase Rewards and the
+/// referral commission beneath ("Today's" on the left, "Total" on the right; C-014, D-072,
+/// owner wording D-124). A subtle card, never elevated.
 class RewardsPanel extends ConsumerWidget {
   const RewardsPanel({super.key});
 
@@ -265,8 +268,12 @@ class RewardsPanel extends ConsumerWidget {
       return const DelayedSkeleton(child: SkeletonRows(count: 2));
     }
     final columns = [
-      _RewardColumn(title: 'Total Reward Earned Today', totals: value.today),
-      _RewardColumn(title: 'Total Reward', totals: value.total),
+      _RewardColumn(
+        title: 'Total Reward Earned Today',
+        commissionLabel: "Today's Referral Commission",
+        totals: value.today,
+      ),
+      _RewardColumn(title: 'Total Reward', commissionLabel: 'Total Referral Commission', totals: value.total),
     ];
     return StCard(
       child: Column(
@@ -296,9 +303,12 @@ class RewardsPanel extends ConsumerWidget {
 }
 
 class _RewardColumn extends StatelessWidget {
-  const _RewardColumn({required this.title, required this.totals});
+  const _RewardColumn({required this.title, required this.commissionLabel, required this.totals});
 
   final String title;
+
+  /// "Today's Referral Commission" or "Total Referral Commission" (owner wording, D-124).
+  final String commissionLabel;
   final RewardTotals totals;
 
   @override
@@ -318,7 +328,7 @@ class _RewardColumn extends StatelessWidget {
       container: true,
       label:
           '$title, ${totals.totalReward.display}, platform credit. Purchase Rewards ${totals.purchaseRewards.display}. '
-          'Confirmed Referral Commission ${totals.confirmedCommission.display}.',
+          '$commissionLabel ${totals.confirmedCommission.display}.',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,7 +345,7 @@ class _RewardColumn extends StatelessWidget {
             ],
           ),
           part('Purchase Rewards', totals.purchaseRewards.display),
-          part('Confirmed Referral Commission', totals.confirmedCommission.display),
+          part(commissionLabel, totals.confirmedCommission.display),
         ],
       ),
     );
@@ -374,22 +384,8 @@ class _BehaviourCard extends ConsumerWidget {
   }
 }
 
-/// The promotional bonus line (D-070, D-073), only when the server reports one: a flat
-/// dashed capacity-credit line with the server's state.
-class _BonusLine extends ConsumerWidget {
-  const _BonusLine();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final bonus = ref.watch(rewardHistoryProvider).meta?.bonus;
-    if (bonus == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: Space.s4),
-      child: BonusLine(bonus: bonus),
-    );
-  }
-}
-
+/// The promotional bonus line (D-070, D-073) on the reward history: a flat dashed
+/// capacity-credit line with the server's state. MY no longer shows it (D-124).
 class BonusLine extends StatelessWidget {
   const BonusLine({required this.bonus, super.key});
 

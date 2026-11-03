@@ -116,6 +116,20 @@ class AuthRepository {
 
   Future<Account> me() async => Account.fromJson((await _api.get(ApiPaths.me)).data);
 
+  /// Records acceptance of the current version; the server answers the updated account.
+  Future<Account> acceptDocument({required String documentType, required String version}) async {
+    final response = await _api.send(
+      'POST',
+      ApiPaths.consents,
+      body: {'document_type': documentType, 'version': version},
+    );
+    return Account.fromJson(response.data);
+  }
+
+  /// One legal text with its version (D-109).
+  Future<LegalDocument> legalDocument(String documentType) async =>
+      LegalDocument.fromJson((await _api.get(ApiPaths.legalDocument(documentType))).data);
+
   /// Step-up (PDF §48; state spec §2 STEP-UP REQUIRED): proves a fresh phone OTP on this
   /// session before a sensitive action (payment destinations, listings at ₹5,000 or
   /// more). Returns when the step-up stays valid; the action is then retried.

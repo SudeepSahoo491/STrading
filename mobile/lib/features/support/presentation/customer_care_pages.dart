@@ -182,7 +182,10 @@ class TicketRow extends StatelessWidget {
 // ---------------------------------------------------------------------------------------
 
 class NewTicketPage extends ConsumerStatefulWidget {
-  const NewTicketPage({super.key});
+  const NewTicketPage({this.relatedOrderId, super.key});
+
+  /// The order this ticket is about, when it was opened from one.
+  final String? relatedOrderId;
 
   @override
   ConsumerState<NewTicketPage> createState() => _NewTicketPageState();
@@ -193,7 +196,7 @@ class _NewTicketPageState extends ConsumerState<NewTicketPage> {
   final TextEditingController _message = TextEditingController();
   final ActionKey _key = ActionKey();
   late final AttachmentTray _tray;
-  TicketCategory? _category;
+  late TicketCategory? _category = widget.relatedOrderId == null ? null : TicketCategory.payment;
   bool _checked = false;
   bool _sending = false;
   String? _error;
@@ -260,6 +263,7 @@ class _NewTicketPageState extends ConsumerState<NewTicketPage> {
             subject: subject,
             message: message,
             uploadIds: _tray.uploadIds,
+            relatedOrderId: widget.relatedOrderId,
             action: _key.next(),
           );
       _key.settle();

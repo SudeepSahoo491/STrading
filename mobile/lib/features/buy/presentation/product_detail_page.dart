@@ -19,9 +19,9 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/format/display_format.dart';
+import '../../../core/network/api_failure.dart';
 import '../../../core/network/api_paths.dart';
 import '../../../design/design.dart';
-import '../../auth/application/session_controller.dart';
 import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
 import '../../shared/screen_parts.dart';
@@ -77,6 +77,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
         _ when FailureText.isOffline(failure) => StOfflineState(
           onRetry: ref.read(listingDetailProvider(widget.listingId).notifier).refresh,
         ),
+        _ when failure.code == orderAlreadyLockedCode => _locked(failure),
         _ when FailureText.of(failure) == FailureText.notAvailable => _unavailable(),
         _ => StErrorState(
           onRetry: ref.read(listingDetailProvider(widget.listingId).notifier).refresh,
@@ -126,6 +127,19 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
       ),
     );
   }
+
+  Widget _locked(ApiFailure failure) => StStateBlock(
+    motif: SpotMotif.error,
+    title: failure.message ?? 'Order already locked.',
+    message: 'Another buyer is paying for this item right now.',
+    action: StButton.secondary(
+      label: 'Back to Buy',
+      onPressed: () {
+        ref.invalidate(discoveryProvider);
+        context.go(Routes.buy);
+      },
+    ),
+  );
 
   Widget _unavailable() => StStateBlock(
     motif: SpotMotif.error,
@@ -462,10 +476,7 @@ class _ReasonRow extends ConsumerWidget {
       ],
     );
     if (!showReviewTerms) return text;
-    final action = StButton.text(
-      label: 'Review terms',
-      onPressed: ref.read(sessionControllerProvider.notifier).reviewTerms,
-    );
+    final action = StButton.text(label: 'Review terms', onPressed: () => context.go(Routes.terms));
     if (stacksAtTextScale(context)) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [text, action]);
     }

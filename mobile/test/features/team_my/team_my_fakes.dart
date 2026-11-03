@@ -85,8 +85,7 @@ Map<String, Object?> milestones({String first = 'LOCKED', int completed = 32}) =
     milestone('B', 80, '₹6,000', completed: completed),
     milestone('C', 150, '₹10,000', completed: completed),
   ],
-  'note':
-      'Resale-capacity credit only: not cash, not withdrawable, not usable at checkout and not part of Total Reward.',
+  'note': 'Resale-capacity credit only: not cash, not withdrawable.',
 };
 
 Map<String, Object?> myRewardSummary() {

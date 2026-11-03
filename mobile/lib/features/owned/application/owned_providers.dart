@@ -33,6 +33,20 @@ final ownedAccountProvider = Provider<String?>((ref) {
   };
 });
 
+/// Where the library comes from: the confirmed session's account from the server, or the
+/// offline library's account from the device record. The library is rebuilt when either part
+/// changes, so returning online from the offline library loads the server's list.
+typedef OwnedLibraryScope = ({String account, bool offline});
+
+final ownedLibraryScopeProvider = Provider<OwnedLibraryScope?>((ref) {
+  final state = ref.watch(sessionControllerProvider);
+  return switch (state) {
+    SignedInSession(:final account) => (account: account.publicId, offline: false),
+    OfflineLibrarySession(:final account) => (account: account.publicId, offline: true),
+    _ => null,
+  };
+});
+
 enum LibrarySource { server, device }
 
 class OwnedLibrary {
@@ -66,18 +80,19 @@ class OwnedLibraryNotifier extends Notifier<OwnedLibraryState> {
 
   @override
   OwnedLibraryState build() {
-    final account = ref.watch(ownedAccountProvider);
+    final scope = ref.watch(ownedLibraryScopeProvider);
     _generation++;
-    if (account == null) return const OwnedLibraryState(loading: false);
+    if (scope == null) return const OwnedLibraryState(loading: false);
     Future.microtask(refresh);
     return const OwnedLibraryState();
   }
 
   Future<void> refresh() async {
-    final account = ref.read(ownedAccountProvider);
-    if (account == null) return;
+    final scope = ref.read(ownedLibraryScopeProvider);
+    if (scope == null) return;
+    final account = scope.account;
     final generation = ++_generation;
-    final offlineMode = ref.read(sessionControllerProvider) is OfflineLibrarySession;
+    final offlineMode = scope.offline;
     if (state.library == null) state = OwnedLibraryState(library: state.library);
     if (offlineMode) {
       await _fromDevice(account, generation, null);

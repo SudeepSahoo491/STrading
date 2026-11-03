@@ -9,7 +9,6 @@ import 'package:strading/features/auth/data/auth_models.dart';
 import 'package:strading/features/buy/data/buy_models.dart';
 import 'package:strading/features/home/data/home_models.dart';
 import 'package:strading/features/shared/account_scope.dart';
-import 'package:strading/features/shared/active_order.dart';
 import 'package:strading/features/shared/status_display.dart';
 
 import '../auth/auth_fakes.dart';
@@ -115,11 +114,14 @@ void main() {
 
   group('status words', () {
     test('order and listing pills follow the state spec; unknown codes stay neutral', () {
-      expect(orderStatusPill('AWAITING_BUYER_EVIDENCE').label, 'Order locked');
-      expect(orderStatusPill('REJECTED').family, StatusFamily.error);
-      expect(orderStatusPill('FROZEN').label, 'On hold');
-      expect(orderStatusPill('SOMETHING_NEW').label, 'Something new');
-      expect(orderStatusPill('SOMETHING_NEW').family, StatusFamily.neutral);
+      expect(orderStatusPill('AWAITING_BUYER_EVIDENCE', buyer: true).label, 'Order locked');
+      expect(orderStatusPill('REJECTED', buyer: true).family, StatusFamily.error);
+      expect(orderStatusPill('FROZEN', buyer: true).label, 'On hold');
+      expect(orderStatusPill('SOMETHING_NEW', buyer: true).label, 'Something new');
+      expect(orderStatusPill('SOMETHING_NEW', buyer: true).family, StatusFamily.neutral);
+      // Owner, D-121: the buyer never sees the seller's evidence.
+      expect(orderStatusPill('AWAITING_SELLER_EVIDENCE', buyer: true).label, 'Payment being checked');
+      expect(orderStatusPill('AWAITING_SELLER_EVIDENCE', buyer: false).label, 'Add your evidence');
       expect(listingStatusPill('PENDING_CONTROLS').label, 'Awaiting checks');
       expect(listingStatusPill('LOCKED').label, 'Order locked');
     });
@@ -158,12 +160,6 @@ void main() {
         ..['capabilities'] = {'can_buy': false, 'can_sell': false, 'can_create': false};
       expect(buyBlockFor(Account.fromJson(off)), BuyBlock.unavailable);
       expect(buyBlockFor(null), BuyBlock.unavailable);
-    });
-  });
-
-  group('active-order strip (D-4)', () {
-    test('no order is reported until the order summary carries next_action', () async {
-      expect(await const AwaitingContractActiveOrderSource().current(), isNull);
     });
   });
 }

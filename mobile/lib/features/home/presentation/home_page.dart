@@ -3,9 +3,8 @@
 ///
 /// * Remaining selling capacity never appears here (D-065); no endpoint used here
 ///   returns it.
-/// * The resale-eligibility badge and the licence pill on Bought rows, and the
-///   settlement status on Sold rows, wait for contract fields (D-4); the rows show the
-///   order status the server returns instead of guessing them.
+/// * Bought rows show the licence and the server's resale answer; Sold rows show the
+///   settlement status. "Sell this item" itself lives in Owned Things (UI_SPEC §7).
 /// * The active-order strip appears only from the server's `next_action` (D-4).
 library;
 
@@ -21,6 +20,7 @@ import '../../../app/routes.dart';
 import '../../../core/format/display_format.dart';
 import '../../../core/network/connectivity.dart';
 import '../../../design/design.dart';
+import '../../sell/data/sell_models.dart' show OfferedLicence;
 import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
 import '../../shared/screen_parts.dart';
@@ -200,7 +200,9 @@ class _OrdersSection extends ConsumerWidget {
             amount: order.amount.display,
             amountLabel: bought ? 'Purchase price' : 'Sale price',
             date: formatDate(order.createdAt),
-            status: orderStatusPill(order.status, reducedMotion: reducedMotion),
+            status: orderStatusPill(order.status, buyer: bought, reducedMotion: reducedMotion),
+            detail: bought ? boughtDetail(order) : soldDetail(order),
+            onTap: () => context.push(Routes.order(order.orderId)),
           ),
       ],
     );
@@ -287,6 +289,20 @@ class _SectionBody extends StatelessWidget {
 
 /// A flat record row: neutral tile, title, date and status pill, and the amount (money)
 /// on the right; under large text the amount moves under the title.
+/// "Personal use, resellable · Resale eligible": both from the server's order row.
+String? boughtDetail(OrderSummary order) {
+  final code = order.licenceTypeCode;
+  if (code == null) return null;
+  final licence = OfferedLicence.of(code)?.label ?? code;
+  return order.resaleEligible == true ? '$licence · Resale eligible' : licence;
+}
+
+String? soldDetail(OrderSummary order) {
+  final status = order.settlementStatus;
+  if (status == null) return null;
+  return 'Settlement: ${status.replaceAll('_', ' ').toLowerCase()}';
+}
+
 class HomeRecordRow extends StatelessWidget {
   const HomeRecordRow({
     required this.icon,
@@ -295,6 +311,8 @@ class HomeRecordRow extends StatelessWidget {
     required this.amountLabel,
     required this.date,
     required this.status,
+    this.detail,
+    this.onTap,
     super.key,
   });
 
@@ -307,6 +325,12 @@ class HomeRecordRow extends StatelessWidget {
   final String date;
   final PillSpec status;
 
+  /// One more line under the date: the licence, or the settlement status.
+  final String? detail;
+
+  /// Opens the record, when it has a page of its own.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -318,6 +342,7 @@ class HomeRecordRow extends StatelessWidget {
         Text(title, style: AppType.titleS.copyWith(color: colors.textPrimary)),
         const SizedBox(height: 2),
         Text(date, style: AppType.caption.copyWith(color: colors.textTertiary)),
+        if (detail != null) Text(detail!, style: AppType.caption.copyWith(color: colors.textTertiary)),
         const SizedBox(height: Space.s1),
         status.pill(),
         if (stack) ...[const SizedBox(height: Space.s2), money],
@@ -325,18 +350,23 @@ class HomeRecordRow extends StatelessWidget {
     );
     return Semantics(
       container: true,
-      label: '$title, $amountLabel $amount, $date, ${status.label}',
+      button: onTap != null,
+      label: '$title, $amountLabel $amount, $date, ${detail == null ? '' : '$detail, '}${status.label}',
+      onTap: onTap,
       excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            StIconTile(icon: icon),
-            const SizedBox(width: Space.s3),
-            Expanded(child: details),
-            if (!stack) ...[const SizedBox(width: Space.s3), money],
-          ],
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              StIconTile(icon: icon),
+              const SizedBox(width: Space.s3),
+              Expanded(child: details),
+              if (!stack) ...[const SizedBox(width: Space.s3), money],
+            ],
+          ),
         ),
       ),
     );

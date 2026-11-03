@@ -159,21 +159,17 @@ class SellRepository {
     return ListingLimit.fromJson(response.data);
   }
 
+  /// A resale carries no licence type: the buyer receives the type of the seller's licence.
   Future<SellerListing> createListing({
-    required String productId,
-    required OfferedLicence licence,
+    required ListingSubject subject,
+    required OfferedLicence? licence,
     required int pricePaise,
     required IdempotentAction action,
   }) async {
     final response = await _api.send(
       'POST',
       ApiPaths.listings,
-      body: {
-        'listing_type': 'ORIGINAL',
-        'product_id': productId,
-        'licence_type_code': licence.code,
-        'price_paise': pricePaise,
-      },
+      body: {...subject.toJson(), 'licence_type_code': ?licence?.code, 'price_paise': pricePaise},
       action: action,
     );
     return SellerListing.fromJson(response.data);

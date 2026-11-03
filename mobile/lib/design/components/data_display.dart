@@ -350,12 +350,15 @@ class StRadioRow extends StatelessWidget {
 /// title, the next action in words and a chevron. It is fed only by the backend's
 /// `next_action`; nothing here decides whether an order needs action.
 class StActiveOrderStrip extends StatelessWidget {
-  const StActiveOrderStrip({required this.title, required this.action, required this.onTap, super.key});
+  const StActiveOrderStrip({required this.title, required this.action, required this.onTap, this.amount, super.key});
 
   final String title;
 
   /// The next action in words, from the server's `next_action`.
   final String action;
+
+  /// The order amount as the server displays it.
+  final String? amount;
   final VoidCallback onTap;
 
   @override
@@ -365,7 +368,7 @@ class StActiveOrderStrip extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: '$title, $action',
+      label: amount == null ? '$title, $action' : '$title, $amount, $action',
       onTap: onTap,
       excludeSemantics: true,
       child: Material(
@@ -399,6 +402,11 @@ class StActiveOrderStrip extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (amount != null) ...[
+                    const SizedBox(width: 10),
+                    Text(amount!, style: AppType.titleS.copyWith(color: colors.textPrimary)),
+                  ],
+                  const SizedBox(width: 4),
                   Icon(Symbols.chevron_right_rounded, color: colors.primary),
                 ],
               ),

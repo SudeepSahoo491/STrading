@@ -1,5 +1,6 @@
-/// BUY requests (screen spec §4). Discovery filters and sorting are applied by the
-/// server (D-049 item 3): the app sends the band and sort and never filters locally.
+/// BUY requests (screen spec §4). Discovery filters, the title search (owner D-124) and
+/// sorting are applied by the server (D-049 item 3): the app sends the band, the search
+/// and the sort and never filters locally.
 /// A report is not a money, entitlement or evidence mutation, so it carries no
 /// idempotency key; the server returns the same open report when it is repeated.
 library;
@@ -21,6 +22,7 @@ class BuyRepository {
     required String? bandId,
     required DiscoverySort sort,
     required String? cursor,
+    String? search,
   }) async {
     final response = await _api.get(
       ApiPaths.listings,
@@ -28,6 +30,7 @@ class BuyRepository {
         'sort': sort.query,
         'limit': '$pageSize',
         if (bandId != null) 'price_band': bandId,
+        if (search != null) 'q': search,
         if (cursor != null) 'cursor': cursor,
       },
     );
@@ -60,11 +63,17 @@ class BuyRepository {
     required String listingId,
     required ReportCategory category,
     required String reason,
+    List<String> uploadIds = const [],
   }) async {
     final response = await _api.send(
       'POST',
       ApiPaths.report(productId),
-      body: {'category': category.code, 'reason': reason, 'listing_id': listingId},
+      body: {
+        'category': category.code,
+        'reason': reason,
+        'listing_id': listingId,
+        if (uploadIds.isNotEmpty) 'attachment_upload_ids': uploadIds,
+      },
     );
     return ReportReceipt.fromJson(response.data);
   }

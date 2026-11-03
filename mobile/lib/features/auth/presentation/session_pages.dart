@@ -6,8 +6,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../design/design.dart';
 import '../application/auth_providers.dart';
@@ -15,9 +17,11 @@ import '../application/session_controller.dart';
 import '../application/sign_in_controller.dart';
 import '../data/auth_models.dart';
 import 'auth_widgets.dart';
+import 'legal_pages.dart';
 
-/// Cyprus with the Sand wordmark while the stored session is checked; a small
-/// progress indicator appears only if the check takes longer than a second.
+/// The light opening screen while the stored session is checked: the official logo at once,
+/// a soft shadow rising under it, a slim progress bar only after a second and a plain note if
+/// the check is slow. There is no artificial delay: the session state decides when it ends.
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
@@ -25,21 +29,39 @@ class SplashPage extends StatefulWidget {
   State<SplashPage> createState() => _SplashPageState();
 }
 
-class _SplashPageState extends State<SplashPage> {
-  Timer? _timer;
-  bool _slow = false;
+class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateMixin {
+  late final AnimationController _rise = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+  Timer? _progressTimer;
+  Timer? _noteTimer;
+  bool _showProgress = false;
+  bool _showNote = false;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer(const Duration(seconds: 1), () {
-      if (mounted) setState(() => _slow = true);
+    _progressTimer = Timer(const Duration(seconds: 1), () {
+      if (mounted) setState(() => _showProgress = true);
+    });
+    _noteTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _showNote = true);
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _rise.value = 1;
+    } else if (!_rise.isAnimating && _rise.value == 0) {
+      unawaited(_rise.forward());
+    }
+  }
+
+  @override
   void dispose() {
-    _timer?.cancel();
+    _progressTimer?.cancel();
+    _noteTimer?.cancel();
+    _rise.dispose();
     super.dispose();
   }
 
@@ -47,24 +69,48 @@ class _SplashPageState extends State<SplashPage> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Scaffold(
-      backgroundColor: colors.primary,
+      backgroundColor: colors.background,
       body: Semantics(
         label: 'STrading, checking your session',
         container: true,
-        // One announcement; the wordmark's own label is not read a second time.
+        // One announcement; the logo and the note are not read a second time.
         excludeSemantics: true,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const StWordmark(size: 32, onPrimary: true),
-              const SizedBox(height: Space.s6),
-              SizedBox.square(
-                dimension: Sizes.iconSm,
-                child: _slow ? CircularProgressIndicator(strokeWidth: 2, color: colors.onPrimary) : null,
+        child: Stack(
+          children: [
+            Center(
+              child: AnimatedBuilder(
+                animation: _rise,
+                builder: (context, _) => StBrandLogo(lift: Curves.easeOutCubic.transform(_rise.value)),
               ),
-            ],
-          ),
+            ),
+            Align(
+              alignment: const Alignment(0, 0.42),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 96,
+                    height: 3,
+                    child: _showProgress
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              color: colors.primary,
+                              backgroundColor: colors.primary.withValues(alpha: 0.12),
+                            ),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: Space.s3),
+                  AnimatedOpacity(
+                    opacity: _showNote ? 1 : 0,
+                    duration: const Duration(milliseconds: 240),
+                    child: Text('Taking longer than usual', style: AppType.bodyS.copyWith(color: colors.textSecondary)),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -201,16 +247,39 @@ class RestrictedAccountPage extends ConsumerWidget {
   }
 }
 
-/// The terms gate (screen spec §1.6). The document text has no API yet (D-1), so no
-/// document can be read or accepted here and nothing is ever marked accepted by the
-/// app; "Not now" continues with marketplace features blocked by the server (§0A).
-class TermsGatePage extends ConsumerWidget {
+/// The terms gate (screen spec §1.6, D-109). Every document is read to the end, then "Accept &
+/// Continue" records the versions shown. There is no way past it without accepting (owner).
+class TermsGatePage extends ConsumerStatefulWidget {
   const TermsGatePage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TermsGatePage> createState() => _TermsGatePageState();
+}
+
+class _TermsGatePageState extends ConsumerState<TermsGatePage> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _accept(List<RequiredDocument> documents) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final error = await acceptDocuments(ref, documents);
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _error = error;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(sessionControllerProvider);
     final documents = state is SignedInSession ? state.account.termsRequired : const <RequiredDocument>[];
+    final read = ref.watch(readDocumentsProvider);
+    final allRead = documents.isNotEmpty && documents.every((d) => read.contains('${d.documentType}:${d.version}'));
     final colors = AppColors.of(context);
     return AuthScaffold(
       content: [
@@ -221,7 +290,7 @@ class TermsGatePage extends ConsumerWidget {
         ),
         const SizedBox(height: Space.s2),
         Text(
-          'These documents need your acceptance before you can buy or sell.',
+          'Read each document to the end, then accept to buy or sell.',
           style: AppType.bodyM.copyWith(color: colors.textSecondary),
         ),
         const SizedBox(height: Space.s5),
@@ -231,56 +300,77 @@ class TermsGatePage extends ConsumerWidget {
             children: [
               for (var i = 0; i < documents.length; i++) ...[
                 if (i > 0) const Divider(indent: Space.s4, endIndent: Space.s4),
-                _DocumentRow(document: documents[i]),
+                _DocumentRow(
+                  document: documents[i],
+                  read: read.contains('${documents[i].documentType}:${documents[i].version}'),
+                  onOpen: _busy ? null : () => context.push(Routes.termsReader(documents[i].documentType)),
+                ),
               ],
             ],
           ),
         ),
         const SizedBox(height: Space.s4),
-        const StBanner(
-          family: StatusFamily.info,
-          icon: Symbols.info_rounded,
-          message: "The documents can't be opened in the app yet, so they can't be accepted here.",
-        ),
+        const BehaviourRulesCard(),
+        if (_error != null) ...[
+          const SizedBox(height: Space.s4),
+          StBanner(family: StatusFamily.error, icon: Symbols.error_rounded, message: _error!),
+        ],
       ],
       actions: [
-        const StButton(label: 'Accept and continue', expand: true, onPressed: null),
-        StButton.text(label: 'Not now', onPressed: ref.read(sessionControllerProvider.notifier).deferTerms),
+        StButton(
+          label: 'Accept & Continue',
+          expand: true,
+          loading: _busy,
+          onPressed: allRead && !_busy ? () => _accept(documents) : null,
+        ),
       ],
     );
   }
 }
 
 class _DocumentRow extends StatelessWidget {
-  const _DocumentRow({required this.document});
+  const _DocumentRow({required this.document, required this.read, required this.onOpen});
 
   final RequiredDocument document;
+  final bool read;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return Semantics(
       container: true,
-      label: '${document.displayName}, version ${document.version}, not accepted',
+      button: true,
+      label: '${document.displayName}, version ${document.version}, ${read ? 'read' : 'not read'}',
+      onTap: onOpen,
       excludeSemantics: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s2),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(document.displayName, style: AppType.titleS.copyWith(color: colors.textPrimary)),
-                    Text('Version ${document.version}', style: AppType.bodyS.copyWith(color: colors.textSecondary)),
-                  ],
+      child: InkWell(
+        onTap: onOpen,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(document.displayName, style: AppType.titleS.copyWith(color: colors.textPrimary)),
+                      Text('Version ${document.version}', style: AppType.bodyS.copyWith(color: colors.textSecondary)),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: Space.s2),
-              const StStatusPill(family: StatusFamily.neutral, label: 'Not accepted', icon: Symbols.schedule_rounded),
-            ],
+                const SizedBox(width: Space.s2),
+                read
+                    ? const StStatusPill(family: StatusFamily.verified, label: 'Read', icon: Symbols.check_rounded)
+                    : const StStatusPill(
+                        family: StatusFamily.neutral,
+                        label: 'Read now',
+                        icon: Symbols.article_rounded,
+                      ),
+              ],
+            ),
           ),
         ),
       ),

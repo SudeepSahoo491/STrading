@@ -2,9 +2,8 @@
 /// My listings, My products (drafts and products in moderation), Payment destinations
 /// and a short "How selling works".
 ///
-/// The seller's orders that need action (ActiveOrders) wait for the Orders gate and for
-/// the order summary to carry `next_action` and the seller deadline (D-3, D-4); nothing
-/// is derived from order statuses here.
+/// The seller's order that needs action appears from the server's `next_action`; nothing is
+/// derived from order statuses here.
 library;
 
 import 'package:flutter/material.dart';
@@ -57,6 +56,7 @@ class SellHubPage extends ConsumerWidget {
               padding: EdgeInsets.fromLTRB(side, Space.s2, side, Space.s8),
               children: [
                 const OfflineBanner(),
+                const ActiveOrderSlot(),
                 if (offline)
                   StOfflineState(onRetry: () => _refresh(ref))
                 else ...[
@@ -83,6 +83,14 @@ class SellHubPage extends ConsumerWidget {
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
+                        StListRow(
+                          title: 'Sales and orders',
+                          subtitle: 'Orders waiting for your evidence, and past sales',
+                          leading: const StIconTile(icon: Symbols.receipt_long_rounded),
+                          trailing: const Icon(Symbols.chevron_right_rounded),
+                          onTap: () => context.go(Routes.mySales),
+                        ),
+                        const Divider(height: 1),
                         StListRow(
                           title: 'My listings',
                           subtitle: 'Prices, statuses, edits and cancellations',

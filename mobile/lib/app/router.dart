@@ -11,6 +11,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/auth/presentation/legal_pages.dart';
 import '../features/auth/presentation/session_pages.dart';
 import '../features/auth/presentation/sign_in_page.dart';
 import '../features/buy/presentation/buy_page.dart';
@@ -18,6 +19,7 @@ import '../features/buy/presentation/product_detail_page.dart';
 import '../features/buy/presentation/reviews_page.dart';
 import '../features/home/data/home_models.dart';
 import '../features/home/presentation/home_page.dart';
+import '../features/maintenance/maintenance.dart';
 import '../features/messages/presentation/message_box_page.dart';
 import '../features/my/presentation/account_pages.dart';
 import '../features/my/presentation/balance_record_page.dart';
@@ -25,6 +27,9 @@ import '../features/my/presentation/behaviour_page.dart';
 import '../features/my/presentation/history_pages.dart';
 import '../features/my/presentation/milestones.dart';
 import '../features/my/presentation/my_page.dart';
+import '../features/orders/presentation/evidence_pages.dart';
+import '../features/orders/presentation/order_page.dart';
+import '../features/orders/presentation/refund_pages.dart';
 import '../features/owned/presentation/owned_pages.dart';
 import '../features/sell/presentation/add_destination_page.dart';
 import '../features/sell/presentation/destinations_page.dart';
@@ -74,7 +79,10 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
     },
     routes: [
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
+        builder: (context, state, navigationShell) => MaintenanceGate(
+          location: state.uri.path,
+          child: AppShell(navigationShell: navigationShell),
+        ),
         branches: [
           branch(Routes.home, const HomePage()),
           branch(
@@ -121,6 +129,11 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
                 parentNavigatorKey: root,
                 builder: (context, state) => ListingWizardPage(productId: state.pathParameters['productId']!),
               ),
+              GoRoute(
+                path: 'resale/:licenceId',
+                parentNavigatorKey: root,
+                builder: (context, state) => ListingWizardPage.resale(licenceId: state.pathParameters['licenceId']!),
+              ),
               GoRoute(path: 'destinations', builder: (context, state) => const DestinationsPage()),
               GoRoute(
                 path: 'destinations/new',
@@ -158,7 +171,7 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
               GoRoute(
                 path: 'support/new',
                 parentNavigatorKey: root,
-                builder: (context, state) => const NewTicketPage(),
+                builder: (context, state) => NewTicketPage(relatedOrderId: state.uri.queryParameters['order']),
               ),
               GoRoute(
                 path: 'support/ticket/:ticketId',
@@ -175,6 +188,16 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
               GoRoute(
                 path: 'sales',
                 builder: (context, state) => const OrderHistoryPage(role: OrderRole.seller),
+              ),
+              GoRoute(
+                path: 'refunds',
+                builder: (context, state) => const RefundsPage(),
+                routes: [
+                  GoRoute(
+                    path: ':refundId',
+                    builder: (context, state) => RefundPage(refundId: state.pathParameters['refundId']!),
+                  ),
+                ],
               ),
               GoRoute(path: 'rewards', builder: (context, state) => const RewardHistoryPage()),
               GoRoute(
@@ -197,6 +220,27 @@ GoRouter createRouter({String? initialLocation, RouteGuard? guard}) {
         ],
       ),
       GoRoute(path: Routes.messageBox, builder: (context, state) => const MessageBoxPage()),
+      GoRoute(
+        path: '${Routes.orders}/:orderId',
+        builder: (context, state) => OrderPage(orderId: state.pathParameters['orderId']!),
+        routes: [
+          GoRoute(
+            path: 'evidence',
+            builder: (context, state) => OrderEvidencePage(orderId: state.pathParameters['orderId']!),
+          ),
+          GoRoute(
+            path: 'additional/:caseId',
+            builder: (context, state) => AdditionalEvidencePage(
+              orderId: state.pathParameters['orderId']!,
+              caseId: state.pathParameters['caseId']!,
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '${Routes.terms}/:documentType',
+        builder: (context, state) => TermsReaderPage(documentType: state.pathParameters['documentType']!),
+      ),
       GoRoute(path: Routes.splash, builder: (context, state) => const SplashPage()),
       GoRoute(path: Routes.signIn, builder: (context, state) => const SignInPage()),
       GoRoute(path: Routes.terms, builder: (context, state) => const TermsGatePage()),

@@ -173,12 +173,35 @@ bool nearEnd(ScrollNotification notification, VoidCallback onEnd) {
 }
 
 /// The active-order strip slot on HOME and BUY: shown only when the server reports an
-/// order that needs the user's action (C-12). The live source waits for D-4.
-class ActiveOrderSlot extends ConsumerWidget {
+/// order that needs the user's action (C-12).
+class ActiveOrderSlot extends ConsumerStatefulWidget {
   const ActiveOrderSlot({super.key});
 
+  /// How often an open tab looks for an order that needs the user, so a seller sees a buyer's
+  /// evidence without pulling to refresh. Within the D-086 read limit.
+  static const Duration checkEvery = Duration(seconds: 30);
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ActiveOrderSlot> createState() => _ActiveOrderSlotState();
+}
+
+class _ActiveOrderSlotState extends ConsumerState<ActiveOrderSlot> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(ActiveOrderSlot.checkEvery, (_) => ref.invalidate(activeOrderProvider));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final order = ref.watch(activeOrderProvider).value;
     if (order == null) return const SizedBox.shrink();
     return Padding(
@@ -186,8 +209,8 @@ class ActiveOrderSlot extends ConsumerWidget {
       child: StActiveOrderStrip(
         title: order.title,
         action: nextActionText(order.nextAction),
-        // The order screen arrives with the checkout feature gate.
-        onTap: () {},
+        amount: order.amount,
+        onTap: () => context.push(Routes.order(order.orderId)),
       ),
     );
   }

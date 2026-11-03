@@ -308,8 +308,11 @@ void main() {
         'issued_at',
         'resale_allowed',
         'transfer_allowed',
+        'resale_eligible',
+        'active_listing_id',
         'product_version_no',
       ],
+      'OrderSummaryOut': ['settlement_status', 'license_id', 'licence_type_code', 'resale_eligible'],
       'CertificateGrantOut': ['certificate_url', 'expires_at'],
     };
     for (final entry in used.entries) {
@@ -516,11 +519,11 @@ void main() {
     }
   });
 
-  test('checkout is not built yet: the app never creates an order (D-5, later gate)', () {
-    for (final file in sources('lib', {'.dart'})) {
-      final text = file.readAsStringSync();
-      expect(RegExp(r"send\(\s*'POST',\s*ApiPaths\.orders").hasMatch(text), isFalse, reason: file.path);
-      expect(text.contains('payment_route'), isFalse, reason: '${file.path} chooses a payment route');
+  test('an order is created from the listing and route only: no client price or status', () {
+    final text = File('lib/features/orders/data/order_repository.dart').readAsStringSync();
+    expect(text, contains("body: {'listing_id': listingId, 'payment_route': paymentRoute}"));
+    for (final forbidden in ['price', 'verified', 'purchase_reward', 'status']) {
+      expect(text.contains("'$forbidden'"), isFalse, reason: forbidden);
     }
   });
 

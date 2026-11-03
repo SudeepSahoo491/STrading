@@ -1,6 +1,8 @@
 /// The listing wizard, listing part (UI_SPEC §7 steps 7–9 and 11; screen spec §6.2):
 /// licence and price → payment destination → preview → publish, for a product that
-/// moderation approved.
+/// moderation approved, or for an owned item whose licence the server says may be resold.
+/// A resale needs no moderation (D-049 item 6) and its buyer receives the seller's licence
+/// type, so the licence is shown, not chosen.
 ///
 /// * Price: the server's limit is asked as the seller types (`resale-preview`); the app
 ///   never computes it. "Continue" creates the DRAFT listing (`POST /v1/listings`), or
@@ -28,6 +30,7 @@ import '../../auth/presentation/auth_widgets.dart';
 import '../../auth/presentation/step_up_sheet.dart';
 import '../../buy/domain/product_type.dart';
 import '../../buy/presentation/listing_preview.dart';
+import '../../owned/application/owned_providers.dart';
 import '../../shared/loading.dart';
 import '../../shared/status_display.dart';
 import '../application/sell_providers.dart';
@@ -53,6 +56,11 @@ enum _Step {
 abstract final class ListingText {
   static const String buyersSeeOne = 'Buyers see only the destination chosen for their order.';
   static const String licenceFixed = "The licence can't change after the listing is created.";
+  static const String resaleLicence = 'Buyers receive the same licence type as yours.';
+  static const String banned =
+      "Sell only what is yours or what you have the right to sell. Copyrighted content you don't own, "
+      'sexual content, and illegal or harmful products are banned. If a report is upheld, the listing '
+      'is cancelled.';
   static const String rewardNote = 'Buyers also see the Purchase Reward that STrading calculates for this price.';
   static const String published = 'Published';
   static const String publishedText = 'Buyers can find it in BUY now.';
@@ -61,9 +69,12 @@ abstract final class ListingText {
 }
 
 class ListingWizardPage extends ConsumerStatefulWidget {
-  const ListingWizardPage({required this.productId, super.key});
+  const ListingWizardPage({required String this.productId, super.key}) : licenceId = null;
 
-  final String productId;
+  const ListingWizardPage.resale({required String this.licenceId, super.key}) : productId = null;
+
+  final String? productId;
+  final String? licenceId;
 
   @override
   ConsumerState<ListingWizardPage> createState() => _ListingWizardPageState();
@@ -71,7 +82,8 @@ class ListingWizardPage extends ConsumerStatefulWidget {
 
 class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
   _Step _step = _Step.price;
-  SellerProduct? _product;
+  String? _productType;
+  String? _previewUrl;
   ApiFailure? _loadFailure;
   OfferedLicence? _licence;
   final TextEditingController _price = TextEditingController();
@@ -88,6 +100,13 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
 
   SellRepository get _repo => ref.read(sellRepositoryProvider);
 
+  bool get _isResale => widget.licenceId != null;
+
+  ListingSubject get _subject {
+    final licence = widget.licenceId;
+    return licence != null ? ListingSubject.resale(licence) : ListingSubject.original(widget.productId!);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -103,8 +122,26 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
   Future<void> _load() async {
     setState(() => _loadFailure = null);
     try {
-      final product = await _repo.product(widget.productId);
-      if (mounted) setState(() => _product = product);
+      final licenceId = widget.licenceId;
+      if (licenceId != null) {
+        final owned = ref.read(ownedRepositoryProvider);
+        final item = await owned.item(licenceId);
+        final licence = await owned.licence(licenceId);
+        if (mounted) {
+          setState(() {
+            _productType = item.productType;
+            _licence = OfferedLicence.of(licence.licenceTypeCode);
+          });
+        }
+        return;
+      }
+      final product = await _repo.product(widget.productId!);
+      if (mounted) {
+        setState(() {
+          _productType = product.productType;
+          _previewUrl = product.currentVersion?.previewUrl;
+        });
+      }
     } on ApiFailure catch (failure) {
       if (mounted) setState(() => _loadFailure = failure);
     }
@@ -131,7 +168,7 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
   Future<void> _savePrice() async {
     final price = _pricePaise;
     final licence = _licence;
-    if (price == null || licence == null) return;
+    if (price == null || (licence == null && !_isResale)) return;
     final existing = _listing;
     setState(() {
       _busy = true;
@@ -142,8 +179,8 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
       final listing = await runWithStepUp(context, () {
         if (existing == null) {
           return _repo.createListing(
-            productId: widget.productId,
-            licence: licence,
+            subject: _subject,
+            licence: _isResale ? null : licence,
             pricePaise: price,
             action: _saveKey.next(),
           );
@@ -248,8 +285,8 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
   // ---- build -------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
-    final product = _product;
-    if (product == null) {
+    final productType = _productType;
+    if (productType == null) {
       return ClayScope(
         child: Scaffold(
           appBar: StSubPageTopBar(
@@ -279,7 +316,7 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
       onClose: _close,
       onBack: _busy ? null : _back,
       primary: _primary,
-      child: _content(context, product),
+      child: _content(context, productType),
     );
   }
 
@@ -289,7 +326,7 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
     Widget button(String label, Future<void> Function()? onPressed) =>
         StButton(label: label, expand: true, loading: _busy, onPressed: _busy || onPressed == null ? null : onPressed);
     return switch (_step) {
-      _Step.price => button('Continue', _licence == null || _pricePaise == null ? null : _savePrice),
+      _Step.price => button('Continue', (_licence == null && !_isResale) || _pricePaise == null ? null : _savePrice),
       _Step.destination => button('Continue', _selected.isEmpty ? null : _saveDestinations),
       _Step.preview => button('Continue', () async => _go(_Step.publish)),
       _Step.publish => button('Publish', _publish),
@@ -301,7 +338,7 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
     };
   }
 
-  Widget _content(BuildContext context, SellerProduct product) {
+  Widget _content(BuildContext context, String productType) {
     final colors = AppColors.of(context);
     final error = _error == null
         ? null
@@ -315,26 +352,30 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const StBanner(family: StatusFamily.warning, icon: Symbols.gavel_rounded, message: ListingText.banned),
+            const SizedBox(height: Space.s4),
             Semantics(
               container: true,
               header: true,
               child: Text('Licence buyers receive', style: AppType.titleM.copyWith(color: colors.textPrimary)),
             ),
             const SizedBox(height: Space.s2),
-            for (final licence in OfferedLicence.values) ...[
+            for (final licence in _isResale ? [?_licence] : OfferedLicence.values) ...[
               StSelectCard(
                 title: licence.label,
                 description: licence.summary,
                 selected: _licence == licence,
-                onTap: listing != null || _busy ? null : () => setState(() => _licence = licence),
+                onTap: listing != null || _busy || _isResale ? null : () => setState(() => _licence = licence),
               ),
               const SizedBox(height: Space.s2),
             ],
-            if (listing != null)
+            if (_isResale)
+              Para(ListingText.resaleLicence, style: AppType.caption.copyWith(color: colors.textTertiary))
+            else if (listing != null)
               Para(ListingText.licenceFixed, style: AppType.caption.copyWith(color: colors.textTertiary)),
             const SizedBox(height: Space.s5),
             PriceSection(
-              subject: ListingSubject.original(widget.productId),
+              subject: _subject,
               controller: _price,
               enabled: !_busy,
               errorText: _priceError,
@@ -354,7 +395,7 @@ class _ListingWizardPageState extends ConsumerState<ListingWizardPage> {
           error: error,
         );
       case _Step.preview:
-        return ListingPreviewCard(listing: listing!, product: product);
+        return ListingPreviewCard(listing: listing!, productType: productType, previewUrl: _previewUrl);
       case _Step.publish:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -469,15 +510,16 @@ class _DestinationChoice extends ConsumerWidget {
 /// values, with a "Preview" ribbon. The Purchase Reward is calculated by the server
 /// for buyers and is not part of the seller's listing response, so it is not shown.
 class ListingPreviewCard extends StatelessWidget {
-  const ListingPreviewCard({required this.listing, required this.product, super.key});
+  const ListingPreviewCard({required this.listing, required this.productType, this.previewUrl, super.key});
 
   final SellerListing listing;
-  final SellerProduct product;
+  final String productType;
+  final String? previewUrl;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final type = productTypeDisplay(product.productType);
+    final type = productTypeDisplay(productType);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -500,7 +542,7 @@ class ListingPreviewCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(Radii.sm),
                   child: SizedBox.square(
                     dimension: 88,
-                    child: ListingPreview(url: product.currentVersion?.previewUrl, productType: product.productType),
+                    child: ListingPreview(url: previewUrl, productType: productType),
                   ),
                 ),
                 const SizedBox(width: Space.s3),

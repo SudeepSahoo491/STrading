@@ -229,7 +229,7 @@ void main() {
       expect(store.calls.where((c) => c == 'begin' || c == 'commit'), isEmpty);
     });
 
-    testWidgets('resale shows only what the licence permits; there is no sell action', (tester) async {
+    testWidgets('Sell this item appears only when the server says the item can be resold', (tester) async {
       for (final resale in [false, true]) {
         final harness = AuthHarness(overrides: [protectedMediaStoreProvider.overrideWithValue(FakeProtectedStore())]);
         teamMy(harness.backend);
@@ -238,11 +238,31 @@ void main() {
         GoRouter.of(tester.element(find.byType(StNavBar))).go(Routes.myOwnedItem(licenceA));
         await settle(tester);
         expect(find.text(resale ? OwnedText.resaleAllowed : OwnedText.resaleNotAllowed), findsOneWidget);
-        expect(find.descendant(of: find.byType(OwnedItemPage), matching: find.textContaining('Sell')), findsNothing);
-        expect(find.descendant(of: find.byType(OwnedItemPage), matching: find.textContaining('Resell')), findsNothing);
+        expect(
+          find.descendant(of: find.byType(OwnedItemPage), matching: find.text(OwnedText.sellThisItem)),
+          resale ? findsOneWidget : findsNothing,
+        );
         await tester.pumpWidget(const SizedBox());
         harness.dispose();
       }
+    });
+
+    testWidgets('a licence the server closes, or one already listed, offers no Sell button', (tester) async {
+      Future<void> open(Map<String, Object?> licence) async {
+        final harness = AuthHarness(overrides: [protectedMediaStoreProvider.overrideWithValue(FakeProtectedStore())]);
+        teamMy(harness.backend);
+        owned(harness.backend, resale: true);
+        harness.backend.reset('/v1/licenses/$licenceA', (_) => ok(licence));
+        await pumpSignedIn(tester, harness);
+        GoRouter.of(tester.element(find.byType(StNavBar))).go(Routes.myOwnedItem(licenceA));
+        await settle(tester);
+        expect(find.text(OwnedText.sellThisItem), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        harness.dispose();
+      }
+
+      await open(licenceDetail(resale: true, eligible: false));
+      await open(licenceDetail(resale: true, listing: 'LST-AAAAAAAAAAAA'));
     });
   });
 
@@ -263,6 +283,48 @@ void main() {
       await tester.tap(find.text('Sunset over the ghats'));
       await settle(tester);
       expect(find.byType(PhotoViewerPage), findsOneWidget);
+    });
+
+    testWidgets('leaving and re-entering the offline library never updates state during a build', (tester) async {
+      teamMy(h.backend);
+      owned(h.backend);
+      await pumpSignedIn(tester, h);
+      await go(tester, Routes.myOwned);
+      h.backend.offline = true;
+      await h.container.read(sessionControllerProvider.notifier).restore();
+      await settle(tester);
+      expect(find.byType(OfflineLibraryPage), findsOneWidget);
+      // Still unreachable: the session check runs again and returns to the offline library.
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      expect(find.byType(OfflineLibraryPage), findsOneWidget);
+      // Reachable again: signed in, then Owned Things opens from the server.
+      h.backend.offline = false;
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      await go(tester, Routes.myOwned);
+      expect(find.byType(OwnedThingsPage), findsOneWidget);
+      expect(find.text('Sunset over the ghats'), findsOneWidget);
+    });
+
+    testWidgets('Owned Things opens cleanly after the app started in the offline library', (tester) async {
+      teamMy(h.backend);
+      owned(h.backend);
+      await pumpSignedIn(tester, h);
+      // As at a start without the server: the library is first built on the offline page.
+      h.backend.offline = true;
+      await h.container.read(sessionControllerProvider.notifier).restore();
+      await settle(tester);
+      expect(find.byType(OfflineLibraryPage), findsOneWidget);
+      h.backend.offline = false;
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      await go(tester, Routes.myOwned);
+      expect(find.byType(OwnedThingsPage), findsOneWidget);
+      // The server's list, not the device record of the offline library.
+      expect(find.text('Sunset over the ghats'), findsOneWidget);
+      expect(find.text(OwnedText.offlineBanner), findsNothing);
+      expect(h.backend.to('/v1/owned-items'), hasLength(1));
     });
 
     testWidgets('with no snapshot, an unreachable server is still "session unavailable"', (tester) async {

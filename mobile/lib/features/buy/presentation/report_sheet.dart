@@ -4,8 +4,8 @@
 /// repeated report returns the same open report, a concurrent duplicate or one's own
 /// product answers 409 with a safe message, and the hourly limit answers 429.
 ///
-/// Optional attachments (up to five) need the upload pipeline, which arrives with the
-/// first upload feature gate; the report is complete without them.
+/// Optional attachments (up to five) use the Customer Care upload, which the server also
+/// accepts for a report; the report is complete without them.
 library;
 
 import 'package:flutter/material.dart';
@@ -14,9 +14,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/network/api_failure.dart';
+import '../../../core/providers.dart';
 import '../../../design/design.dart';
 import '../../auth/presentation/auth_widgets.dart';
 import '../../shared/status_display.dart';
+import '../../support/application/support_attachments.dart';
+import '../../support/application/support_providers.dart';
+import '../../support/presentation/customer_care_pages.dart' show AttachmentTrayView;
 import '../application/buy_providers.dart';
 import '../data/buy_models.dart';
 
@@ -52,14 +56,33 @@ class _ReportContentState extends ConsumerState<ReportContent> {
   _Stage _stage = _Stage.editing;
   String? _error;
   String? _serverMessage;
+  late final AttachmentTray _tray;
+
+  @override
+  void initState() {
+    super.initState();
+    _tray = AttachmentTray(
+      picker: ref.read(documentPickerProvider),
+      uploader: ref.read(fileUploaderProvider),
+      repository: ref.read(supportRepositoryProvider),
+    )..addListener(_trayChanged);
+  }
+
+  void _trayChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    _tray
+      ..removeListener(_trayChanged)
+      ..dispose();
     _reason.dispose();
     super.dispose();
   }
 
-  bool get _ready => _category != null && _reason.text.trim().isNotEmpty && _stage == _Stage.editing;
+  bool get _ready =>
+      _category != null && _reason.text.trim().isNotEmpty && _stage == _Stage.editing && _tray.readyToSend;
 
   Future<void> _send() async {
     setState(() {
@@ -74,6 +97,7 @@ class _ReportContentState extends ConsumerState<ReportContent> {
             listingId: widget.listing.listingId,
             category: _category!,
             reason: _reason.text.trim(),
+            uploadIds: _tray.uploadIds,
           );
       if (!mounted) return;
       setState(() {
@@ -158,6 +182,8 @@ class _ReportContentState extends ConsumerState<ReportContent> {
                 helper: 'Tell us what you noticed.',
                 onChanged: (_) => setState(() {}),
               ),
+              const SizedBox(height: Space.s4),
+              AttachmentTrayView(tray: _tray, enabled: _stage == _Stage.editing),
               if (_error != null) ...[const SizedBox(height: Space.s3), InlineError(_error!)],
               const SizedBox(height: Space.s5),
               StButton(

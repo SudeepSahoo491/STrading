@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../design/design.dart';
+import '../features/promotions/presentation/welcome_bonus_overlay.dart';
 
 const List<StNavDestination> kTabDestinations = [
   StNavDestination(label: 'Home', icon: Symbols.home_rounded),
@@ -29,22 +30,31 @@ class AppShell extends StatelessWidget {
     final wide = widthClassOf(width) != WidthClass.compact;
     // Each tab root owns its ClayScope (the elevated budget is per screen).
     final Widget body = navigationShell;
+    // The welcome bonus claim screen covers the whole shell while one is claimable (D-124).
     if (wide) {
-      return Scaffold(
-        body: Row(
-          children: [
-            StNavRail(destinations: kTabDestinations, selectedIndex: navigationShell.currentIndex, onSelected: _select),
-            Expanded(child: body),
-          ],
+      return WelcomeBonusGate(
+        child: Scaffold(
+          body: Row(
+            children: [
+              StNavRail(
+                destinations: kTabDestinations,
+                selectedIndex: navigationShell.currentIndex,
+                onSelected: _select,
+              ),
+              Expanded(child: body),
+            ],
+          ),
         ),
       );
     }
-    return Scaffold(
-      body: body,
-      bottomNavigationBar: StNavBar(
-        destinations: kTabDestinations,
-        selectedIndex: navigationShell.currentIndex,
-        onSelected: _select,
+    return WelcomeBonusGate(
+      child: Scaffold(
+        body: body,
+        bottomNavigationBar: StNavBar(
+          destinations: kTabDestinations,
+          selectedIndex: navigationShell.currentIndex,
+          onSelected: _select,
+        ),
       ),
     );
   }

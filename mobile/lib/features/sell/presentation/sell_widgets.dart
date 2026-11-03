@@ -10,11 +10,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../design/design.dart';
-import '../../auth/application/session_controller.dart';
 import '../../auth/presentation/auth_widgets.dart';
 import '../../shared/status_display.dart';
 import '../application/sell_providers.dart';
@@ -89,7 +90,7 @@ class SellBlockBanner extends ConsumerWidget {
         icon: restricted ? Symbols.lock_rounded : Symbols.info_rounded,
         message: SellBlockText.of(block)!,
         action: block == SellBlock.termsRequired
-            ? StButton.text(label: 'Review terms', onPressed: ref.read(sessionControllerProvider.notifier).reviewTerms)
+            ? StButton.text(label: 'Review terms', onPressed: () => context.go(Routes.terms))
             : null,
       ),
     );

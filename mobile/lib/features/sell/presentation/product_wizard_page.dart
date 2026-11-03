@@ -91,8 +91,8 @@ enum _Step {
   upload(4, 'Upload', 'Upload the file'),
   rights(5, 'Rights declaration', 'Your rights to sell it'),
   evidence(6, 'Licence and rights evidence', 'Your licence to resell it'),
-  submit(7, 'Submit for moderation', 'Submit for moderation'),
-  submitted(7, 'Submit for moderation', 'Submitted');
+  submit(7, 'Submit', 'Submit your product'),
+  submitted(7, 'Submit', 'Submitted');
 
   const _Step(this.number, this.label, this.title);
 
@@ -519,6 +519,11 @@ class _ProductWizardPageState extends ConsumerState<ProductWizardPage> {
       _submitKey.settle();
       ref.invalidate(myProductsProvider);
       if (!mounted) return;
+      // D-118: only a claimed licence waits for review; anything else goes straight to its price.
+      if (submitted.status == 'APPROVED') {
+        context.pushReplacement(Routes.sellCreateListing(submitted.productId));
+        return;
+      }
       setState(() {
         _product = submitted;
         _submittedHere = true;

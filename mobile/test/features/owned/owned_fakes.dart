@@ -72,7 +72,7 @@ Map<String, Object?> contentSession(List<int> bytes, {String mime = 'image/png',
   'viewer': viewerPolicy(),
 };
 
-Map<String, Object?> licenceDetail({bool resale = false}) => {
+Map<String, Object?> licenceDetail({bool resale = false, bool? eligible, String? listing}) => {
   'license_id': licenceA,
   'licence_type_code': resale ? 'PERSONAL_RESALE' : 'PERSONAL_NO_RESALE',
   'licence_version': 1,
@@ -80,6 +80,8 @@ Map<String, Object?> licenceDetail({bool resale = false}) => {
   'issued_at': '2026-10-04T07:29:50Z',
   'resale_allowed': resale,
   'transfer_allowed': resale,
+  'resale_eligible': eligible ?? (resale && listing == null),
+  'active_listing_id': listing,
   'permitted_actions': ['VIEW'],
   'product_id': 'PRD-AAAAAAAAAAAA',
   'product_title': 'Sunset over the ghats',

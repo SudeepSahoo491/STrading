@@ -317,6 +317,13 @@ enum OfferedLicence {
   final String code;
   final String label;
   final String summary;
+
+  static OfferedLicence? of(String code) {
+    for (final licence in values) {
+      if (licence.code == code) return licence;
+    }
+    return null;
+  }
 }
 
 /// `ListingLimitOut`: the server's limit for one listing (D-049 items 1 and 12). The

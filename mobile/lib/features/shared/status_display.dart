@@ -26,14 +26,16 @@ String _humanize(String code) {
 }
 
 /// The order status pill (state spec §4.1). [reducedMotion] swaps the verifying icon
-/// for its static form.
-PillSpec orderStatusPill(String status, {bool reducedMotion = false}) => switch (status) {
+/// for its static form. A buyer never sees the seller's evidence (owner, D-121): for them
+/// the seller's step reads as the payment being checked.
+PillSpec orderStatusPill(String status, {required bool buyer, bool reducedMotion = false}) => switch (status) {
   'AWAITING_BUYER_EVIDENCE' => const PillSpec('Order locked', StatusFamily.info, Symbols.lock_clock_rounded),
-  'AWAITING_SELLER_EVIDENCE' => const PillSpec(
-    'Awaiting seller evidence',
-    StatusFamily.warning,
-    Symbols.schedule_rounded,
+  'AWAITING_SELLER_EVIDENCE' when buyer => const PillSpec(
+    'Payment being checked',
+    StatusFamily.info,
+    Symbols.hourglass_top_rounded,
   ),
+  'AWAITING_SELLER_EVIDENCE' => const PillSpec('Add your evidence', StatusFamily.warning, Symbols.schedule_rounded),
   'VERIFYING' => PillSpec(
     'Verifying',
     StatusFamily.info,
@@ -62,12 +64,16 @@ PillSpec listingStatusPill(String status) => switch (status) {
   _ => PillSpec(_humanize(status), StatusFamily.neutral, Symbols.info_rounded),
 };
 
+/// The server's answer for a listing another buyer has locked (owner, D-109).
+const String orderAlreadyLockedCode = 'ORDER_ALREADY_LOCKED';
+
 /// User-facing texts shared by HOME and BUY (UI_SPEC §2; state spec §2, §12).
 abstract final class FailureText {
   static const String offline = "You're offline. Check your connection and try again.";
   static const String generic = 'Something went wrong. Try again.';
   static const String notAvailable = "This item isn't available";
   static const String tooManyLater = 'Too many attempts, try again later.';
+  static const String maintenance = 'STrading is under maintenance. Please try again later.';
 
   /// "Too many attempts, try again in N min" (UI_SPEC §2), rounded up to a minute.
   static String tooManyIn(Duration remaining) {
@@ -85,6 +91,8 @@ abstract final class FailureText {
     ApiFailureKind.rateLimited => failure.retryAfter == null ? tooManyLater : tooManyIn(failure.retryAfter!),
     ApiFailureKind.notFound || ApiFailureKind.forbidden => notAvailable,
     ApiFailureKind.business || ApiFailureKind.conflict => failure.message ?? generic,
+    // D-119: the SUPER_ADMIN's maintenance text.
+    ApiFailureKind.maintenance => failure.message ?? maintenance,
     _ => generic,
   };
 }

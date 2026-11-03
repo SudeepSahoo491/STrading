@@ -84,7 +84,7 @@ void main() {
       expect(start.onPressed, isNull);
     });
 
-    testWidgets('missing terms: the reason with Review terms, and no listing can start', (tester) async {
+    testWidgets('missing terms: the gate stands, so no listing can start', (tester) async {
       sellMarket(
         h.backend,
         account: user(
@@ -94,11 +94,9 @@ void main() {
         ),
       );
       await pumpSignedIn(tester, h);
-      await tapLabel(tester, 'Not now');
-      await openSell(tester);
-      expect(find.text('Accept the seller terms to sell.'), findsOneWidget);
-      expect(find.text('Review terms'), findsOneWidget);
-      expect(tester.widget<StButton>(find.widgetWithText(StButton, 'Start a new listing')).onPressed, isNull);
+      expect(find.text('Not now'), findsNothing);
+      expect(find.text('Before you continue'), findsOneWidget);
+      expect(find.text('Start a new listing'), findsNothing);
     });
 
     testWidgets('offline shows the offline state', (tester) async {
@@ -252,7 +250,7 @@ void main() {
         'declaration_version': 1,
       });
 
-      expect(find.bySemanticsLabel('Step 7 of 11, Submit for moderation'), findsOneWidget);
+      expect(find.bySemanticsLabel('Step 7 of 11, Submit'), findsOneWidget);
       await tapText(tester, 'Submit');
       expect(h.backend.to('/v1/products/$productS/submit').single.headers['Idempotency-Key'], isNotNull);
       expect(find.text("Submitted — you'll be notified when approved"), findsOneWidget);
@@ -473,7 +471,7 @@ void main() {
       await typeInto(tester, 'Price', '200');
       await tapText(tester, 'Continue');
       expect(find.text('Price exceeds your maximum of ₹0'), findsOneWidget);
-      expect(find.bySemanticsLabel('Step 8 of 11, Price'), findsOneWidget);
+      expect(find.bySemanticsLabel('Step 8 of 11, Price', skipOffstage: false), findsOneWidget);
     });
 
     testWidgets('step-up: a fresh code, then the same request again with the same key', (tester) async {

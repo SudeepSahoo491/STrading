@@ -14,12 +14,26 @@ import '../data/buy_repository.dart';
 final buyRepositoryProvider = Provider<BuyRepository>((ref) => BuyRepository(ref.watch(apiClientProvider)));
 
 /// What discovery asks the server for: at most one price band (no "All" chip; tapping
-/// the selected band clears it) and one sort order (D-049 item 3).
+/// the selected band clears it), one sort order (D-049 item 3) and an optional search by
+/// product title (owner D-124). The server searches; the app never filters locally.
 class DiscoveryQuery {
-  const DiscoveryQuery({this.bandId, this.sort = DiscoverySort.newest});
+  const DiscoveryQuery({this.bandId, this.sort = DiscoverySort.newest, this.search});
 
   final String? bandId;
   final DiscoverySort sort;
+
+  /// The title search the server applies; null without one (fewer than [minSearch] letters).
+  final String? search;
+
+  static const int minSearch = 2;
+  static const int maxSearch = 60;
+
+  /// Spaces collapsed, at most [maxSearch] characters; null when too short to search.
+  static String? normalize(String text) {
+    final words = text.trim().split(RegExp(r'\s+')).join(' ');
+    final cut = words.length > maxSearch ? words.substring(0, maxSearch).trimRight() : words;
+    return cut.length < minSearch ? null : cut;
+  }
 }
 
 class DiscoveryQueryNotifier extends Notifier<DiscoveryQuery> {
@@ -30,10 +44,16 @@ class DiscoveryQueryNotifier extends Notifier<DiscoveryQuery> {
   }
 
   void toggleBand(String bandId) =>
-      state = DiscoveryQuery(bandId: state.bandId == bandId ? null : bandId, sort: state.sort);
+      state = DiscoveryQuery(bandId: state.bandId == bandId ? null : bandId, sort: state.sort, search: state.search);
 
   void sortBy(DiscoverySort sort) {
-    if (sort != state.sort) state = DiscoveryQuery(bandId: state.bandId, sort: sort);
+    if (sort != state.sort) state = DiscoveryQuery(bandId: state.bandId, sort: sort, search: state.search);
+  }
+
+  /// Searches by product title; text too short to search clears the search.
+  void search(String text) {
+    final search = DiscoveryQuery.normalize(text);
+    if (search != state.search) state = DiscoveryQuery(bandId: state.bandId, sort: state.sort, search: search);
   }
 }
 
@@ -52,8 +72,9 @@ class DiscoveryNotifier extends PagedNotifier<ListingCard, DiscoveryMeta> {
   }
 
   @override
-  Future<PageOf<ListingCard, DiscoveryMeta>> fetchPage(String? cursor) =>
-      ref.read(buyRepositoryProvider).discover(bandId: _query.bandId, sort: _query.sort, cursor: cursor);
+  Future<PageOf<ListingCard, DiscoveryMeta>> fetchPage(String? cursor) => ref
+      .read(buyRepositoryProvider)
+      .discover(bandId: _query.bandId, sort: _query.sort, search: _query.search, cursor: cursor);
 }
 
 final discoveryProvider = NotifierProvider<DiscoveryNotifier, PagedState<ListingCard, DiscoveryMeta>>(

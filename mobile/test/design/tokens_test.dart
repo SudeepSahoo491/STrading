@@ -158,4 +158,24 @@ void main() {
       expect(ClayShadows.forLevel(ClayLevel.inset), isEmpty);
     });
   });
+
+  group('the clay highlight stays a thin band', () {
+    test('cards up to 200 dp keep the proportional bands', () {
+      expect(ClayBands.stopsFor(160), [0, 0.05, 0.94, 1]);
+      expect(ClayBands.stopsFor(200), [0, 0.05, 0.94, 1]);
+      expect(ClayBands.stopsFor(240)[1], 0.05);
+    });
+
+    test('a tall surface never gets a band deeper than 12 dp', () {
+      final stops = ClayBands.stopsFor(4000);
+      expect(stops[1] * 4000, closeTo(ClayBands.maxBand, 1e-9));
+      expect((1 - stops[2]) * 4000, closeTo(ClayBands.maxBand, 1e-9));
+    });
+
+    test('the highlight keeps its bands while a press fades it', () {
+      final highlight = clayHighlight(onPrimary: false);
+      expect(highlight, isA<ClayBands>());
+      expect(highlight.scale(0.5), isA<ClayBands>());
+    });
+  });
 }

@@ -1,10 +1,7 @@
 /// Purchases, Sales and Reward history (screen spec §8.9, §8.10).
 ///
 /// * Purchases and Sales: `GET /v1/orders?role=BUYER|SELLER`, with the server's title,
-///   amount (money), date and order status pill. The order screens (payment, proof of payment,
-///   the seller's active order) are a later gate, so rows do not open them; settlement
-///   status, deadlines and `next_action` are not part of the order list (D-3, D-4) and
-///   are never derived from the status.
+///   amount (money), date and order status pill. A row opens the order.
 /// * A completed purchase offers "Rate this product" (the review composer). The list has
 ///   no review-eligibility field, so the server decides when the review is posted
 ///   (refunded, already reviewed, own product) and its answer is shown.
@@ -14,6 +11,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app/routes.dart';
@@ -83,7 +81,8 @@ class _OrderHistoryPageState extends ConsumerState<OrderHistoryPage> {
               amount: order.amount.display,
               amountLabel: bought ? 'Purchase price' : 'Sale price',
               date: formatDate(order.createdAt),
-              status: orderStatusPill(order.status, reducedMotion: reducedMotion),
+              status: orderStatusPill(order.status, buyer: bought, reducedMotion: reducedMotion),
+              onTap: () => context.push(Routes.order(order.orderId)),
             );
             if (!bought || order.status != 'COMPLETED' || _reviewed.contains(order.orderId)) return row;
             return Column(

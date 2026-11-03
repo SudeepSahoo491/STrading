@@ -34,7 +34,7 @@ import '../data/team_models.dart';
 enum TeamLevel { a, b }
 
 abstract final class TeamText {
-  static const String commissionLabel = 'Referral commission (platform credit)';
+  static const String commissionLabel = 'Referral commission';
   static const String levelBCommission = 'Commission: ₹0 from Level B';
   static const String shareUnavailable = 'Share link not available yet';
   static const String codePaused = "Your referral code is paused. New sign-ups can't use it right now.";
@@ -417,7 +417,7 @@ class _LevelBList extends ConsumerWidget {
           empty: const StStateBlock(
             motif: SpotMotif.team,
             title: 'No Level B yet',
-            message: 'People your Level A invite appear here, by masked name only.',
+            message: 'People your Level A invite appear here.',
           ),
           row: (item) => Semantics(
             container: true,
@@ -435,7 +435,7 @@ class _LevelBList extends ConsumerWidget {
 }
 
 /// The referral dashboard group (UI_SPEC §8): counts, the eligible volume (money) and
-/// commission (credit); reversed commission is neutral with an undo mark.
+/// commission (credit). No reversed-commission row (owner D-124).
 class _DashboardGroup extends StatelessWidget {
   const _DashboardGroup({required this.dashboard});
 
@@ -454,11 +454,6 @@ class _DashboardGroup extends StatelessWidget {
           value: dashboard.commissionPending.display,
           kind: _ValueKind.pending,
         ),
-      _DashboardRow(
-        label: 'Reversed commission',
-        value: dashboard.commissionReversed.display,
-        kind: _ValueKind.reversed,
-      ),
     ];
     // Stretched rows: each label sits at the start and its value at the end (found on the
     // device: the rows were centred, D-098).
@@ -477,7 +472,7 @@ class _DashboardGroup extends StatelessWidget {
   }
 }
 
-enum _ValueKind { plain, credit, pending, reversed }
+enum _ValueKind { plain, credit, pending }
 
 class _DashboardRow extends StatelessWidget {
   const _DashboardRow({required this.label, required this.value, this.kind = _ValueKind.plain});
@@ -493,13 +488,11 @@ class _DashboardRow extends StatelessWidget {
       _ValueKind.plain => '$label, $value',
       _ValueKind.credit => '$label, $value, platform credit',
       _ValueKind.pending => '$label, $value, platform credit, pending',
-      _ValueKind.reversed => '$label, $value, platform credit, reversed',
     };
     final Widget? mark = switch (kind) {
       _ValueKind.plain => null,
       _ValueKind.credit => CreditGlyph(color: colors.credit, size: 16),
       _ValueKind.pending => Icon(Symbols.schedule_rounded, size: Sizes.iconXs, color: colors.warningText),
-      _ValueKind.reversed => Icon(Symbols.undo_rounded, size: Sizes.iconXs, color: colors.textSecondary),
     };
     final amount = Text(
       value,

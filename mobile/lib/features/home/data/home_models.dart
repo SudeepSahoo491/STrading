@@ -23,8 +23,7 @@ extension OrderRoleQuery on OrderRole {
   String get query => this == OrderRole.buyer ? 'BUYER' : 'SELLER';
 }
 
-/// One row of `GET /v1/orders` (`OrderSummaryOut`). It has no `next_action`,
-/// `lock_expires_at`, settlement status, licence or resale eligibility (D-4).
+/// One row of `GET /v1/orders` (`OrderSummaryOut`).
 class OrderSummary {
   const OrderSummary({
     required this.orderId,
@@ -32,6 +31,9 @@ class OrderSummary {
     required this.amount,
     required this.createdAt,
     required this.status,
+    this.settlementStatus,
+    this.licenceTypeCode,
+    this.resaleEligible,
   });
 
   factory OrderSummary.fromJson(Object? value) {
@@ -42,6 +44,9 @@ class OrderSummary {
       amount: Money.fromJson(json['amount']),
       createdAt: json.time('created_at'),
       status: json.str('status'),
+      settlementStatus: json.optStr('settlement_status'),
+      licenceTypeCode: json.optStr('licence_type_code'),
+      resaleEligible: json['resale_eligible'] as bool?,
     );
   }
 
@@ -50,6 +55,13 @@ class OrderSummary {
   final Money amount;
   final DateTime createdAt;
   final String status;
+
+  /// Sold rows: the seller's settlement state.
+  final String? settlementStatus;
+
+  /// Bought rows: the licence a completed order gave, and the server's resale answer.
+  final String? licenceTypeCode;
+  final bool? resaleEligible;
 }
 
 /// One row of `GET /v1/listings/my` (`ListingSummaryOut`).

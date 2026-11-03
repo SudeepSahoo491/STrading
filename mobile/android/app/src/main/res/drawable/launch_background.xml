@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launch window (API 24-30): Cyprus, as the design system splash (D-088 section 2).
-     The brand mark is added at the brand stage (C-5); Flutter then shows the Sand wordmark. -->
+<!-- Launch window (API 24-30): the light Sand background with the official logo, the same
+     size and place as the Flutter opening screen, so the hand-over does not jump. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/strading_cyprus" />
+    <item android:drawable="@color/strading_sand" />
+    <item>
+        <bitmap android:gravity="center" android:src="@drawable/splash_logo" />
+    </item>
 </layer-list>

@@ -64,21 +64,15 @@ class IntegrityBlocked extends SessionState {
 }
 
 class SignedInSession extends SessionState {
-  const SignedInSession(this.account, {this.restrictionSeen = false, this.termsDeferred = false});
+  const SignedInSession(this.account, {this.restrictionSeen = false});
 
   final Account account;
 
   /// The account status interstitial is shown once per session (state spec §3).
   final bool restrictionSeen;
 
-  /// "Not now" on the terms gate: marketplace features stay blocked by the server.
-  final bool termsDeferred;
-
-  SignedInSession copyWith({Account? account, bool? restrictionSeen, bool? termsDeferred}) => SignedInSession(
-    account ?? this.account,
-    restrictionSeen: restrictionSeen ?? this.restrictionSeen,
-    termsDeferred: termsDeferred ?? this.termsDeferred,
-  );
+  SignedInSession copyWith({Account? account, bool? restrictionSeen}) =>
+      SignedInSession(account ?? this.account, restrictionSeen: restrictionSeen ?? this.restrictionSeen);
 }
 
 class SessionController extends Notifier<SessionState> {
@@ -157,22 +151,9 @@ class SessionController extends Notifier<SessionState> {
     }
   }
 
-  /// From a "review the terms" link: the terms gate opens again (it was deferred).
-  void reviewTerms() {
-    final current = state;
-    if (current is SignedInSession && current.account.termsRequired.isNotEmpty) {
-      state = current.copyWith(termsDeferred: false);
-    }
-  }
-
   void acknowledgeRestriction() {
     final current = state;
     if (current is SignedInSession) state = current.copyWith(restrictionSeen: true);
-  }
-
-  void deferTerms() {
-    final current = state;
-    if (current is SignedInSession) state = current.copyWith(termsDeferred: true);
   }
 
   Future<void> signOut() => _manager.signOut();

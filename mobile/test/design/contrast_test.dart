@@ -30,6 +30,10 @@ void main() {
     pair('label on primary', c.onPrimary, c.primary, text);
     pair('label on pressed primary', c.onPrimary, c.primaryPressed, text);
     pair('primary on its container', c.primary, c.primaryContainer, text);
+    pair('announcement title', c.textPrimary, c.primaryContainer, text);
+    pair('announcement body', c.textSecondary, c.primaryContainer, text);
+    pair('announcement time', c.textTertiary, c.primaryContainer, text);
+    pair('alert title', c.textPrimary, c.surfaceInset, text);
     pair('credit on credit tint', c.credit, c.creditContainer, text);
     pair('badge numerals', c.badgeText, c.badgeBackground, text);
     pair('white on True Pink Deep', const Color(0xFFFFFFFF), c.errorText, text);

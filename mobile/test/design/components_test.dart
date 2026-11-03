@@ -226,10 +226,8 @@ void main() {
     });
 
     testWidgets('timeline items announce their state in words', (tester) async {
-      await tester.pumpWidget(
-        themed(const StTimelineItem(title: "Seller's evidence", state: TimelineNodeState.current)),
-      );
-      expect(find.bySemanticsLabel("Seller's evidence, current step"), findsOneWidget);
+      await tester.pumpWidget(themed(const StTimelineItem(title: 'Your evidence', state: TimelineNodeState.current)));
+      expect(find.bySemanticsLabel('Your evidence, current step'), findsOneWidget);
     });
   });
 

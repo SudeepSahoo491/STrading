@@ -26,6 +26,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../../app/routes.dart';
 import '../../../core/format/display_format.dart';
 import '../../../design/design.dart';
+import '../../promotions/presentation/bonus_rules.dart';
 import '../../shared/record_list.dart';
 import '../application/message_providers.dart';
 import '../data/message_models.dart';
@@ -37,11 +38,15 @@ abstract final class MessageText {
       'Updates about your orders, rewards, reports and Customer Care replies appear here.';
   static const String unread = 'Unread';
   static const String edited = 'Edited';
+  static const String ruleBook = 'Rule book';
+  static const String ruleBookHint = 'Opens the bonus rule book';
 }
 
 final RegExp _ticketId = RegExp(r'^TKT-[0-9A-Za-z]{12}$');
 final RegExp _productId = RegExp(r'^PRD-[0-9A-Za-z]{12}$');
 final RegExp _listingId = RegExp(r'^LST-[0-9A-Za-z]{12}$');
+final RegExp _orderId = RegExp(r'^ORD-[0-9A-Za-z]{12}$');
+final RegExp _refundId = RegExp(r'^RFD-[0-9A-Za-z]{12}$');
 
 /// Where a message may lead: only to an existing screen, only with an ID in its exact
 /// public-ID form. Anything else (no target, a target without a screen, a malformed ID)
@@ -52,16 +57,25 @@ String? messageDestination(NotificationTarget? target) {
     TargetType.ticket when _ticketId.hasMatch(target.id) => Routes.mySupportTicket(target.id),
     TargetType.product when _productId.hasMatch(target.id) => Routes.sellProduct(target.id),
     TargetType.listing when _listingId.hasMatch(target.id) => Routes.sellListing(target.id),
+    TargetType.order when _orderId.hasMatch(target.id) => Routes.order(target.id),
+    TargetType.refund when _refundId.hasMatch(target.id) => Routes.myRefund(target.id),
     _ => null,
   };
 }
 
+/// A message that opens the bonus rule book in place (owner D-124).
+bool opensBonusRules(NotificationTarget? target) => target?.type == TargetType.bonusRules;
+
 /// Words for the destination, read after the message by assistive technology.
-String? _destinationHint(NotificationTarget? target) => messageDestination(target) == null
+String? _destinationHint(NotificationTarget? target) => opensBonusRules(target)
+    ? MessageText.ruleBookHint
+    : messageDestination(target) == null
     ? null
     : switch (target!.type) {
         TargetType.ticket => 'Opens the Customer Care ticket',
         TargetType.product => 'Opens the product',
+        TargetType.order => 'Opens the order',
+        TargetType.refund => 'Opens the refund',
         _ => 'Opens the listing',
       };
 
@@ -87,7 +101,11 @@ class MessageBoxPage extends ConsumerWidget {
     final destination = messageDestination(item.target);
     // Marking read runs alongside the navigation; the message stays in the list either way.
     final reading = markMessageRead(ref, item);
-    if (destination != null) await context.push(destination);
+    if (opensBonusRules(item.target)) {
+      await showBonusRules(context);
+    } else if (destination != null) {
+      await context.push(destination);
+    }
     await reading;
   }
 
@@ -127,7 +145,7 @@ class MessageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final time = formatDateTime(item.createdAt);
-    final navigates = messageDestination(item.target) != null;
+    final navigates = messageDestination(item.target) != null || opensBonusRules(item.target);
     final hint = _destinationHint(item.target);
     final card = item.kind != NotificationKind.system;
     final label = [
@@ -173,6 +191,7 @@ class MessageRow extends StatelessWidget {
                 overflow: card ? null : TextOverflow.ellipsis,
                 style: AppType.bodyS.copyWith(color: colors.textSecondary),
               ),
+              if (opensBonusRules(item.target)) ...[const SizedBox(height: Space.s2), const _RuleBookLink()],
               const SizedBox(height: Space.s1),
               Text(
                 item.edited ? '$time · ${MessageText.edited}' : time,
@@ -218,6 +237,35 @@ class MessageRow extends StatelessWidget {
                 )
               : content,
         ),
+      ),
+    );
+  }
+}
+
+/// The visible "Rule book" link with its dot on the bonus message (owner D-124). The whole
+/// row opens the rule book; this marks where.
+class _RuleBookLink extends StatelessWidget {
+  const _RuleBookLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Space.s3, vertical: Space.s1),
+      decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: Radii.pill),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: colors.primary, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: Space.s2),
+          Icon(Symbols.menu_book_rounded, size: Sizes.iconXs, color: colors.primary),
+          const SizedBox(width: Space.s1),
+          Text(MessageText.ruleBook, style: AppType.labelM.copyWith(color: colors.primary)),
+        ],
       ),
     );
   }

@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:strading/app/app.dart';
+import 'package:strading/design/design.dart';
 
 import '../auth/auth_fakes.dart';
 
@@ -26,6 +28,65 @@ Map<String, Object?> reward([String display = '₹136.99']) => {
 
 const String listingA = 'LST-AAAAAAAAAAAA';
 const String productA = 'PRD-AAAAAAAAAAAA';
+const String orderA = 'ORD-AAAAAAAAAAAA';
+
+/// `OrderOut` for a buyer who has just locked the order.
+Map<String, Object?> orderJson({
+  String status = 'AWAITING_BUYER_EVIDENCE',
+  String nextAction = 'PAY_AND_SUBMIT_EVIDENCE',
+  String role = 'BUYER',
+  String message = 'Pay the seller, then submit your evidence.',
+  Map<String, Object?>? instruction = const {
+    'route': 'UPI',
+    'amount': {'amount_paise': 212900, 'display': '₹2,129'},
+    'order_id': 'ORD-AAAAAAAAAAAA',
+    'beneficiary_name': 'Asha',
+    'account_number': null,
+    'account_last4': null,
+    'ifsc': null,
+    'upi_vpa': 'seller@upi',
+    'upi_vpa_masked': 'se***@upi',
+    'qr_url': null,
+    'expires_at': '2099-01-01T00:29:00Z',
+    'note': 'Pay exactly this amount.',
+  },
+  String? reviewCaseId,
+  String? deadline,
+  Map<String, Object?>? shortfall,
+  String sellerEvidence = 'NONE',
+  String buyerEvidence = 'NONE',
+  Map<String, Object?>? lateWindow,
+}) => {
+  'order_id': orderA,
+  'role': role,
+  'status': status,
+  'message': message,
+  'next_action': nextAction,
+  'listing_id': listingA,
+  'product_id': productA,
+  'title': 'Sunset over the ghats',
+  'amount': money(212900, '₹2,129'),
+  'payment_route': 'UPI',
+  'purchase_reward': role == 'BUYER' ? money(13699, '₹136.99') : null,
+  'seller_bonus': role == 'SELLER' ? money(500, '₹5') : null,
+  'outstanding_penalty': null,
+  'payment_shortfall': shortfall,
+  'pending': const {'product_access': true, 'licence': true, 'reward': true, 'resale_capacity': true},
+  'buyer_evidence_status': buyerEvidence,
+  'seller_evidence_status': sellerEvidence,
+  'lock_expires_at': '2099-01-01T00:29:00Z',
+  'instruction': instruction,
+  'review_request': reviewCaseId == null ? null : 'Please send the additional evidence requested for this order.',
+  'review_case_id': reviewCaseId,
+  'seller_evidence_deadline': deadline,
+  'seller_late_window': lateWindow,
+  'settlement_status': role == 'SELLER' ? 'PENDING_SELLER_EVIDENCE' : null,
+  'created_at': '2099-01-01T00:00:00Z',
+  'completed_at': null,
+  'cancelled_at': null,
+  'expired_at': null,
+  'rejected_at': null,
+};
 
 Map<String, Object?> card({
   String id = listingA,
@@ -178,6 +239,11 @@ final List<int> pngBytes = base64Decode(
 http.Response pngResponse() => http.Response.bytes(pngBytes, 200, headers: {'content-type': 'image/png'});
 
 /// A signed-in account with HOME and BUY answering like the local stack.
+Future<void> go(WidgetTester tester, String location) async {
+  GoRouter.of(tester.element(find.byType(StNavBar))).go(location);
+  await settle(tester);
+}
+
 void marketplace(
   FakeBackend backend, {
   Map<String, Object?>? account,

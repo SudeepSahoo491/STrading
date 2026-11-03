@@ -4,6 +4,8 @@
 /// tint under Cyprus fills.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/painting.dart';
 
 import 'colors.dart';
@@ -78,12 +80,37 @@ abstract final class ClayShadows {
 Gradient clayHighlight({required bool onPrimary, bool strong = false}) {
   final top = onPrimary ? const Color(0x2EFFFFFF) : Color(strong ? 0xCCFFFFFF : 0xBFFFFFFF);
   final bottom = onPrimary ? const Color(0x40000000) : Color(strong ? 0x0F171717 : 0x0A171717);
-  return LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [top, const Color(0x00FFFFFF), const Color(0x00FFFFFF), bottom],
-    stops: const [0, 0.05, 0.94, 1],
-  );
+  return ClayBands(colors: [top, const Color(0x00FFFFFF), const Color(0x00FFFFFF), bottom]);
+}
+
+/// The highlight's bands: 5 % at the top and 6 % at the bottom of the surface, but never deeper
+/// than [maxBand]. The gradient is painted over the content, so on a tall surface (a long
+/// grouped list) a proportional band would wash out the first row's text.
+class ClayBands extends LinearGradient {
+  const ClayBands({required super.colors})
+    : super(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, 0.05, 0.94, 1]);
+
+  /// The deepest a band may reach, in logical pixels.
+  static const double maxBand = 12;
+
+  /// The stops for a surface of [height]: the proportional ones up to 200 dp (top band up to
+  /// 240 dp), then fixed 12 dp bands.
+  static List<double> stopsFor(double height) {
+    if (height <= 0) return const [0, 0.05, 0.94, 1];
+    return [0, math.min(0.05, maxBand / height), math.max(0.94, 1 - maxBand / height), 1];
+  }
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) => LinearGradient(
+    begin: begin,
+    end: end,
+    colors: colors,
+    stops: stopsFor(rect.height),
+  ).createShader(rect, textDirection: textDirection);
+
+  /// Keeps the fixed bands while a press animation fades the highlight.
+  @override
+  ClayBands scale(double factor) => ClayBands(colors: [for (final c in colors) Color.lerp(null, c, factor)!]);
 }
 
 /// The recessed look of an inset well.

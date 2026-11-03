@@ -170,6 +170,43 @@ void main() {
       }
     });
 
+    testWidgets('an announcement at the top of a long list is not washed out by the card highlight', (tester) async {
+      messages(
+        h.backend,
+        items: [
+          notificationBody(
+            1,
+            kind: 'ANNOUNCEMENT',
+            category: 'ANNOUNCEMENT',
+            template: 'ANNOUNCEMENT',
+            title: 'Local announcement',
+            body: 'Maintenance tonight.',
+            target: null,
+          ),
+          for (var i = 2; i <= 20; i++) notificationBody(i, target: null),
+        ],
+      );
+      await pumpSignedIn(tester, h, size: const Size(390, 2400));
+      await go(tester, Routes.messageBox);
+      final title = find.text('Local announcement');
+      // The grouped list card paints its clay highlight over the rows (a foreground gradient).
+      final card = find.ancestor(of: title, matching: find.byType(ClaySurface)).first;
+      final surface = tester.widget<AnimatedContainer>(
+        find.descendant(of: card, matching: find.byType(AnimatedContainer)).first,
+      );
+      final gradient = (surface.foregroundDecoration! as BoxDecoration).gradient! as LinearGradient;
+      final rect = tester.getRect(card);
+      final stops = gradient is ClayBands ? ClayBands.stopsFor(rect.height) : gradient.stops!;
+      final band = stops[1] * rect.height;
+      expect(rect.height, greaterThan(1000));
+      expect(band, lessThanOrEqualTo(ClayBands.maxBand));
+      expect(tester.getTopLeft(title).dy - rect.top, greaterThan(band), reason: 'the highlight ends above the text');
+      // The announcement's own colours are the readable text tokens on the Cyprus container.
+      const colors = AppColors.light;
+      expect(tester.widget<Text>(title).style!.color, colors.textPrimary);
+      expect(tester.widget<Text>(find.text('Maintenance tonight.')).style!.color, colors.textSecondary);
+    });
+
     testWidgets('empty, error with retry, and offline are distinct', (tester) async {
       messages(h.backend, items: []);
       await pumpSignedIn(tester, h);
@@ -299,7 +336,7 @@ void main() {
             category: 'ORDER',
             template: 'PAYMENT_VERIFIED',
             title: 'Payment verified',
-            target: {'type': 'ORDER', 'id': 'ORD-AAAAAAAAAAAA'},
+            target: {'type': 'REPORT', 'id': 'RPT-AAAAAAAAAAAA'},
           ),
           notificationBody(2, title: 'Injected', target: {'type': 'TICKET', 'id': '../../admin'}),
           notificationBody(3, title: 'Web link', target: {'type': 'TICKET', 'id': 'https://evil.example'}),
@@ -355,13 +392,16 @@ void main() {
       messageDestination(const NotificationTarget(type: TargetType.product, id: 'PRD-AAAAAAAAAAAA')),
       Routes.sellProduct('PRD-AAAAAAAAAAAA'),
     );
-    for (final type in [
-      TargetType.order,
-      TargetType.refund,
-      TargetType.report,
-      TargetType.caseFile,
-      TargetType.review,
-    ]) {
+    expect(
+      messageDestination(const NotificationTarget(type: TargetType.order, id: 'ORD-AAAAAAAAAAAA')),
+      Routes.order('ORD-AAAAAAAAAAAA'),
+    );
+    expect(
+      messageDestination(const NotificationTarget(type: TargetType.refund, id: 'RFD-AAAAAAAAAAAA')),
+      Routes.myRefund('RFD-AAAAAAAAAAAA'),
+    );
+    expect(messageDestination(const NotificationTarget(type: TargetType.order, id: '../../admin')), isNull);
+    for (final type in [TargetType.report, TargetType.caseFile, TargetType.review]) {
       expect(
         messageDestination(NotificationTarget(type: type, id: 'ORD-AAAAAAAAAAAA')),
         isNull,

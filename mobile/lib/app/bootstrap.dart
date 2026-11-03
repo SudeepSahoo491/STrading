@@ -17,12 +17,28 @@ import '../core/config/app_config.dart';
 import '../core/logging/app_logger.dart';
 import '../core/network/pinning.dart';
 import '../core/providers.dart';
+import '../design/components/brand.dart';
 import '../design/tokens/colors.dart';
 import '../design/tokens/typography.dart';
 import '../features/auth/application/auth_providers.dart';
 import '../features/auth/data/firebase_phone_verifier.dart';
 import '../features/auth/data/phone_verifier.dart';
 import 'app.dart';
+
+/// Decodes the logo before the first frame, so the native launch screen hands over to the same
+/// picture and never to an empty background. Bounded: a slow decode only loses that polish.
+Future<void> _precacheBrandLogo() async {
+  final decoded = Completer<void>();
+  void finish() {
+    if (!decoded.isCompleted) decoded.complete();
+  }
+
+  final stream = const AssetImage(StBrandLogo.asset).resolve(ImageConfiguration.empty);
+  final listener = ImageStreamListener((_, _) => finish(), onError: (_, _) => finish());
+  stream.addListener(listener);
+  await decoded.future.timeout(const Duration(milliseconds: 400), onTimeout: finish);
+  stream.removeListener(listener);
+}
 
 Future<void> bootstrap() async {
   final logger = AppLogger();
@@ -49,6 +65,7 @@ Future<void> bootstrap() async {
       runApp(const ConfigurationErrorApp());
       return;
     }
+    await _precacheBrandLogo();
     runApp(
       ProviderScope(
         overrides: [

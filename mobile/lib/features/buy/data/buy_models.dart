@@ -147,6 +147,7 @@ class PublicListing extends ListingDetail {
     required this.price,
     required this.purchaseReward,
     required this.rewardDisclaimer,
+    this.paymentRoutes = const [],
     required this.licence,
     required this.previewUrl,
     required this.contentType,
@@ -165,6 +166,7 @@ class PublicListing extends ListingDetail {
       price: Money.fromJson(json['price']),
       purchaseReward: Reward.fromJson(json['purchase_reward']),
       rewardDisclaimer: json.str('reward_disclaimer'),
+      paymentRoutes: [for (final route in json.list('payment_routes')) route as String],
       licence: Licence.fromJson(json['licence']),
       previewUrl: json.optStr('preview_url'),
       contentType: file.optStr('content_type'),
@@ -188,6 +190,9 @@ class PublicListing extends ListingDetail {
 
   /// The mandatory text, verbatim from the server (UI_SPEC §1).
   final String rewardDisclaimer;
+
+  /// The routes a buyer can choose (`BANK`, `UPI`, `QR`); never the destination details.
+  final List<String> paymentRoutes;
   @override
   final Licence licence;
   final String? previewUrl;

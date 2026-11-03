@@ -41,7 +41,7 @@ class MediaChannels(private val context: Context, engine: FlutterEngine) {
             val outcome = runCatching { storeCall(call) }
             main.post {
                 outcome.fold(
-                    onSuccess = { result.success(it) },
+                    onSuccess = { result.success(channelReply(it)) },
                     onFailure = { result.error(codeOf(it), "protected store", null) },
                 )
             }
@@ -142,3 +142,10 @@ class MediaChannels(private val context: Context, engine: FlutterEngine) {
         const val PLAYER = "com.strading.app/player"
     }
 }
+
+/**
+ * The reply value for a store call. A store method without a result returns Kotlin's [Unit],
+ * which Flutter's message codec cannot encode (it threw on the main thread and closed the app);
+ * the channel's empty result is `null`.
+ */
+internal fun channelReply(value: Any?): Any? = if (value === Unit) null else value

@@ -39,6 +39,9 @@ abstract final class Routes {
   /// The listing part of the wizard for an approved product (steps 8–11).
   static String sellCreateListing(String productId) => '${sellProduct(productId)}/list';
 
+  /// The listing part of the wizard for an owned item the licence lets the holder resell.
+  static String sellResale(String licenceId) => '$sell/resale/${Uri.encodeComponent(licenceId)}';
+
   // TEAM sub-pages (screen spec §7).
   static const String teamCommissions = '$team/commissions';
 
@@ -47,6 +50,22 @@ abstract final class Routes {
   static const String myMilestones = '$my/milestones';
   static const String myBalanceRecord = '$my/balance-record';
   static const String myPurchases = '$my/purchases';
+  static const String myRefunds = '$my/refunds';
+
+  static String myRefund(String refundId) => '$myRefunds/${Uri.encodeComponent(refundId)}';
+
+  // One order, from any tab: full-screen flows above the shell (screen spec §5, §6.6).
+  static const String orders = '/orders';
+
+  static String order(String orderId) => '$orders/${Uri.encodeComponent(orderId)}';
+
+  static String orderEvidence(String orderId) => '${order(orderId)}/evidence';
+
+  static String orderAdditionalEvidence(String orderId, String caseId) =>
+      '${order(orderId)}/additional/${Uri.encodeComponent(caseId)}';
+
+  /// The text of one document from the terms gate (screen spec §1.7, D-109).
+  static String termsReader(String documentType) => '/terms/${Uri.encodeComponent(documentType)}';
   static const String mySales = '$my/sales';
   static const String myRewards = '$my/rewards';
   static const String myCommissions = '$my/commissions';
@@ -64,6 +83,9 @@ abstract final class Routes {
   static const String mySupport = '$my/support';
   static const String mySupportNew = '$mySupport/new';
 
+  /// A new ticket about one order; the server records the link.
+  static String mySupportNewFor(String orderId) => '$mySupportNew?order=${Uri.encodeComponent(orderId)}';
+
   static String mySupportTicket(String ticketId) => '$mySupport/ticket/${Uri.encodeComponent(ticketId)}';
 
   static final List<RegExp> _featurePaths = [
@@ -72,12 +94,16 @@ abstract final class Routes {
     RegExp(r'^/sell/(new|listings|products|destinations|destinations/new)$'),
     RegExp(r'^/sell/listings/[^/]+$'),
     RegExp(r'^/sell/product/[^/]+(/list)?$'),
+    RegExp(r'^/sell/resale/[^/]+$'),
     RegExp(r'^/team/commissions$'),
     RegExp(
       r'^/my/(behaviour|milestones|balance-record|purchases|sales|rewards|commissions|sessions|privacy|account|terms|'
       r'privacy-policy|owned|support|support/new)$',
     ),
     RegExp(r'^/my/owned/[^/]+$'),
+    RegExp(r'^/my/refunds(/[^/]+)?$'),
+    RegExp(r'^/orders/[^/]+(/evidence|/additional/[^/]+)?$'),
+    RegExp(r'^/terms/[^/]+$'),
     RegExp(r'^/my/support/ticket/[^/]+$'),
   ];
 

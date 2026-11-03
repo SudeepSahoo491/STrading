@@ -46,24 +46,25 @@ void main() {
       expect(
         find.bySemanticsLabel(
           'Total Reward Earned Today, ₹147.64, platform credit. Purchase Rewards ₹136.99. '
-          'Confirmed Referral Commission ₹10.65.',
+          "Today's Referral Commission ₹10.65.",
         ),
         findsOneWidget,
       );
       expect(
         find.bySemanticsLabel(
-          'Total Reward, ₹1,515.60, platform credit. Purchase Rewards ₹1,204.10. Confirmed Referral Commission ₹311.50.',
+          'Total Reward, ₹1,515.60, platform credit. Purchase Rewards ₹1,204.10. Total Referral Commission ₹311.50.',
         ),
         findsOneWidget,
       );
+      expect(find.text("Today's Referral Commission:"), findsOneWidget);
+      expect(find.text('Total Referral Commission:'), findsOneWidget);
+      expect(find.textContaining('Confirmed'), findsNothing, reason: 'owner D-124');
       expect(find.bySemanticsLabel(RegExp(r'^Behaviour points, 8\.0 / 10')), findsOneWidget);
       await scrollTo(tester, find.text('150 referrals'));
       expect(find.text('₹3,500'), findsOneWidget);
       expect(find.text('₹6,000'), findsOneWidget);
       expect(find.text('₹10,000'), findsOneWidget);
-      expect(find.text(StMilestoneBox.label), findsNWidgets(3));
-      // Device finding T3 (D-098): each box's label is its own node, not one node over all boxes.
-      expect(find.bySemanticsLabel(StMilestoneBox.label), findsNWidgets(3));
+      expect(find.textContaining('not usable at checkout'), findsNothing, reason: 'removed by the owner, D-124');
       final text = screenText(tester);
       for (final banned in ['wallet', 'cash balance', 'withdrawable balance', 'investment return']) {
         expect(text, isNot(contains(banned)));
@@ -78,7 +79,9 @@ void main() {
       );
     });
 
-    testWidgets('the promotional bonus line shows the server state: usable, locked, revoked', (tester) async {
+    testWidgets('the reward history shows the bonus line with the server state: usable, locked, revoked', (
+      tester,
+    ) async {
       for (final (state, words) in [
         ('USABLE', 'Promotional bonus. Adds to the price you can set when listing. Not cash.'),
         ('LOCKED', MyText.bonusLocked),
@@ -90,7 +93,8 @@ void main() {
           rewardHistoryBody: rewardHistory([rewardEntry(1)], bonus: bonus(state: state)),
         );
         await pumpSignedIn(tester, harness);
-        await tapLabel(tester, 'My, tab 5 of 5');
+        GoRouter.of(tester.element(find.byType(StNavBar))).go(Routes.myRewards);
+        await settle(tester);
         await scrollTo(tester, find.textContaining('Promotional bonus ₹467'));
         expect(find.bySemanticsLabel('Promotional bonus ₹467, listing capacity credit. $words'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
@@ -98,10 +102,14 @@ void main() {
       }
     });
 
-    testWidgets('no bonus line when the server reports none', (tester) async {
-      teamMy(h.backend);
+    testWidgets('MY shows no promotional bonus section (owner D-124)', (tester) async {
+      teamMy(
+        h.backend,
+        rewardHistoryBody: rewardHistory([rewardEntry(1)], bonus: bonus(state: 'USABLE')),
+      );
       await pumpSignedIn(tester, h);
       await openMy(tester);
+      await scrollTo(tester, find.text('Log out'));
       expect(find.textContaining('Promotional bonus'), findsNothing);
     });
 
@@ -542,25 +550,25 @@ void main() {
       await pumpSignedIn(tester, h);
       await go(tester, Routes.myPrivacy);
       expect(find.text(PrivacyPage.facts.first), findsOneWidget);
+      h.backend.on('/v1/legal-documents/PRIVACY', (_) => ok(legal('PRIVACY', 'Privacy Policy', 'We do not sell it.')));
       await tester.tap(find.text('Privacy Policy'));
       await settle(tester);
-      expect(find.text(LegalDocumentPage.unavailable), findsOneWidget);
+      expect(find.text('We do not sell it.'), findsOneWidget);
     });
 
-    testWidgets('terms: no invented text (D-1); a pending version is named only from the server', (tester) async {
-      teamMy(
-        h.backend,
-        account: user(
-          terms: [
-            {'document_type': 'TERMS', 'version': '2026-10'},
-          ],
-        ),
+    testWidgets('terms show the server text, with headings and bold, word for word', (tester) async {
+      teamMy(h.backend);
+      h.backend.on(
+        '/v1/legal-documents/TERMS',
+        (_) => ok(legal('TERMS', 'Terms & Conditions', '**Last updated**\n\n### 1. Our Platform\n- One point')),
       );
       await pumpSignedIn(tester, h);
-      await tapLabel(tester, 'Not now');
       await go(tester, Routes.myTerms);
-      expect(find.text(LegalDocumentPage.unavailable), findsOneWidget);
-      expect(find.text('Version 2026-10 is waiting for your acceptance.'), findsOneWidget);
+      expect(find.text('Terms & Conditions'), findsOneWidget);
+      expect(find.text('1. Our Platform'), findsOneWidget);
+      expect(find.textContaining('Last updated'), findsOneWidget);
+      expect(find.textContaining('One point'), findsOneWidget);
+      expect(find.textContaining('**'), findsNothing);
     });
 
     testWidgets('the account links open their pages', (tester) async {
@@ -574,3 +582,10 @@ void main() {
     });
   });
 }
+
+Map<String, Object?> legal(String type, String title, String body) => {
+  'document_type': type,
+  'version': '2026-11-01',
+  'title': title,
+  'body': body,
+};

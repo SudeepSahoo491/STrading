@@ -37,11 +37,18 @@ class SupportRepository {
     required String message,
     required List<String> uploadIds,
     required IdempotentAction action,
+    String? relatedOrderId,
   }) async {
     final response = await _api.send(
       'POST',
       ApiPaths.supportTickets,
-      body: {'category': category.code, 'subject': subject, 'message': message, 'attachment_upload_ids': uploadIds},
+      body: {
+        'related_order_id': ?relatedOrderId,
+        'category': category.code,
+        'subject': subject,
+        'message': message,
+        'attachment_upload_ids': uploadIds,
+      },
       action: action,
     );
     return TicketDetail.fromJson(response.data);

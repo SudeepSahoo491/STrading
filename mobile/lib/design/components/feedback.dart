@@ -6,6 +6,8 @@
 /// Pink Deep stroke on Sand Deep, never a pink fill. No people, money or 3D.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../tokens/colors.dart';
@@ -17,7 +19,7 @@ import 'buttons.dart';
 /// (three tiles on a shelf, the third dashed), "no purchases" (a licence seal) and
 /// "no sales / listings" (a tag), "no referrals" (two linked tiles) and "no records" (ruled
 /// lines).
-enum SpotMotif { offline, restricted, error, protected, shelf, seal, tag, team, ledger }
+enum SpotMotif { offline, restricted, error, protected, shelf, seal, tag, team, ledger, maintenance }
 
 class StSpotIllustration extends StatelessWidget {
   const StSpotIllustration({required this.motif, super.key});
@@ -54,7 +56,11 @@ class _SoftTilePainter extends CustomPainter {
         ..color = const Color(0x143C321E)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 6 * s),
     );
-    canvas.drawRRect(tile, Paint()..color = _semantic ? Palette.sandDeep : Palette.sandLight);
+    // Maintenance keeps its own turmeric tint (design system §9: "the illustration tile tint only").
+    final fill = motif == SpotMotif.maintenance
+        ? Palette.warningContainer
+        : (_semantic ? Palette.sandDeep : Palette.sandLight);
+    canvas.drawRRect(tile, Paint()..color = fill);
     // One L1-style top highlight.
     canvas.drawRRect(
       tile.deflate(1 * s),
@@ -174,6 +180,18 @@ class _SoftTilePainter extends CustomPainter {
         for (final dy in [-12.0, -2.0, 8.0, 18.0]) {
           canvas.drawLine(c.translate(-22 * s, dy * s), c.translate(dy == 18 ? 6 * s : 22 * s, dy * s), line);
         }
+      case SpotMotif.maintenance:
+        // A wrench crossing a gear outline (design system §9).
+        final gear = c.translate(6 * s, -6 * s);
+        canvas.drawCircle(gear, 11 * s, line);
+        canvas.drawCircle(gear, 4 * s, line);
+        for (var i = 0; i < 8; i++) {
+          final angle = i * 3.14159 / 4;
+          final direction = Offset(math.cos(angle), math.sin(angle));
+          canvas.drawLine(gear + direction * (11 * s), gear + direction * (15 * s), line);
+        }
+        canvas.drawLine(c.translate(-20 * s, 20 * s), c.translate(-6 * s, 6 * s), line);
+        canvas.drawCircle(c.translate(-3 * s, 3 * s), 4 * s, line);
     }
   }
 

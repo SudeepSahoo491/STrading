@@ -25,10 +25,12 @@ import '../../../core/format/display_format.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../design/design.dart';
 import '../../auth/application/session_controller.dart';
+import '../../auth/presentation/legal_pages.dart';
 import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
 import '../../shared/record_list.dart';
 import '../../shared/screen_parts.dart';
+import '../../shared/status_display.dart';
 import '../application/my_providers.dart';
 import '../data/my_models.dart';
 import 'my_page.dart' show confirmLogOut;
@@ -301,9 +303,7 @@ class AccountSettingsPage extends ConsumerWidget {
   }
 }
 
-/// Terms or Privacy Policy (screen spec §8.13). The text needs D-1; until then the page
-/// says it can't be opened here, and shows a version only when the server lists it as
-/// waiting for acceptance.
+/// Terms or Privacy Policy (screen spec §8.13; D-109): the server's text, word for word.
 class LegalDocumentPage extends ConsumerWidget {
   const LegalDocumentPage({required this.documentType, required this.title, super.key});
 
@@ -311,23 +311,21 @@ class LegalDocumentPage extends ConsumerWidget {
   final String documentType;
   final String title;
 
-  static const String unavailable = "This document can't be opened in the app yet.";
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(signedInAccountProvider);
-    final pending = account?.termsRequired.where((d) => d.documentType == documentType).firstOrNull;
+    final state = ref.watch(legalDocumentProvider(documentType));
+    final document = state.value;
     return RecordPage(
-      title: title,
+      title: document?.title ?? title,
       fallback: Routes.my,
-      onRefresh: () async {},
-      needsConnection: false,
+      onRefresh: () => ref.refresh(legalDocumentProvider(documentType).future),
       children: [
-        const StBanner(family: StatusFamily.info, icon: Symbols.info_rounded, message: unavailable),
-        if (pending != null) ...[
-          const SizedBox(height: Space.s3),
-          NoteText('Version ${pending.version} is waiting for your acceptance.'),
-        ],
+        if (document != null)
+          LegalText(body: document.body)
+        else if (state.hasError)
+          StErrorState(onRetry: () => ref.invalidate(legalDocumentProvider(documentType)), message: FailureText.generic)
+        else
+          const Center(child: CircularProgressIndicator()),
       ],
     );
   }

@@ -42,8 +42,8 @@ void main() {
         ],
       );
       expect(authRedirect(SignedInSession(both), Routes.home), Routes.terms);
-      expect(authRedirect(SignedInSession(both, termsDeferred: true), Routes.home), Routes.restricted);
-      expect(authRedirect(SignedInSession(both, termsDeferred: true, restrictionSeen: true), Routes.home), isNull);
+      expect(authRedirect(SignedInSession(both, restrictionSeen: true), Routes.home), Routes.terms);
+      expect(authRedirect(SignedInSession(both), '${Routes.terms}/TERMS'), isNull, reason: 'the reader stays open');
       expect(authRedirect(SignedInSession(_account(status: 'ACTIVE')), Routes.restricted), Routes.home);
     });
   });
@@ -87,6 +87,25 @@ void main() {
       expect(find.bySemanticsLabel(RegExp(r'session\s+STrading')), findsNothing);
       await tester.pump(const Duration(seconds: 2));
       handle.dispose();
+    });
+
+    testWidgets('the opening screen is light, branded and honest about a slow start', (tester) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: h.container,
+          child: MaterialApp(theme: StradingTheme.light(), home: const SplashPage()),
+        ),
+      );
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.backgroundColor, AppColors.light.background);
+      expect(find.byType(StBrandLogo), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing, reason: 'no spinner on a quick start');
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      final note = find.ancestor(of: find.text('Taking longer than usual'), matching: find.byType(AnimatedOpacity));
+      expect(tester.widget<AnimatedOpacity>(note).opacity, 0);
+      await tester.pump(const Duration(seconds: 6));
+      expect(tester.widget<AnimatedOpacity>(note).opacity, 1);
     });
 
     testWidgets('signed out: phone entry with the wordmark, +91 and Send OTP', (tester) async {
@@ -178,15 +197,14 @@ void main() {
       await pumpApp(tester);
       await tester.pumpAndSettle();
       expect(find.text('Before you continue'), findsOneWidget);
-      expect(find.text('Terms'), findsOneWidget);
-      expect(find.text('Behaviour rules'), findsOneWidget);
-      expect(find.text('Not accepted'), findsNWidgets(2));
-      final accept = tester.widget<StButton>(find.widgetWithText(StButton, 'Accept and continue'));
+      expect(find.text('Terms & Conditions'), findsOneWidget);
+      expect(find.text('Behaviour rules'), findsWidgets);
+      expect(find.text('Read now'), findsNWidgets(2));
+      final accept = tester.widget<StButton>(find.widgetWithText(StButton, 'Accept & Continue'));
       expect(accept.onPressed, isNull);
       expect(h.backend.to('/v1/consents'), isEmpty);
-      await tester.tap(find.text('Not now'));
-      await tester.pumpAndSettle();
-      expect(find.byType(StNavBar), findsOneWidget);
+      expect(find.text('Not now'), findsNothing, reason: 'acceptance is required (owner, D-109)');
+      expect(find.byType(StNavBar), findsNothing);
     });
 
     testWidgets('a restricted account sees the status interstitial once', (tester) async {

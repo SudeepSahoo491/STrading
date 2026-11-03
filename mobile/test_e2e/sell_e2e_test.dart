@@ -276,7 +276,7 @@ void main() {
     );
     await expectLater(
       sell().createListing(
-        productId: id,
+        subject: ListingSubject.original(id),
         licence: OfferedLicence.personal,
         pricePaise: 50000,
         action: IdempotentAction(),
