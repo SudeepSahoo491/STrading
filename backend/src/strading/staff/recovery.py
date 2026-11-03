@@ -4,8 +4,10 @@ D-087).
 Forgot password, forgot username, a new phone, a new primary or secondary Gmail, and a lost
 authenticator all go through one path:
 
-1. **Prove all three factors**: phone OTP (which identifies the profile, so a forgotten username
-   is no obstacle), then the primary **and** the secondary Gmail. Never fewer (D-082 item 6).
+1. **Prove the factors**: phone OTP (which identifies the profile, so a forgotten username
+   is no obstacle), then the primary **and** the secondary Gmail (D-082 item 6). **Forgot
+   password and forgot username (owner, D-120)** take one of two ways instead: the phone OTP,
+   or one trusted Gmail, each followed by the current authenticator code.
 2. **Prove the new value** where there is one: the new phone (OTP), the new Gmail (Google
    sign-in) or a new authenticator (enrolment and its first code); a new password must meet the
    policy and is stored only as an Argon2id hash.
@@ -40,7 +42,7 @@ from strading.db.models.staff import (
     AdminTotpFactor,
     AdminUser,
 )
-from strading.staff import flows
+from strading.staff import android, flows
 from strading.staff.auth import checked_password_hash, flow_totp_step
 from strading.staff.crypto import new_token, token_hash, tokens_match
 from strading.staff.flows import FlowState
@@ -88,17 +90,32 @@ class RecoveryCompleted:
 
 
 async def start_recovery(
-    session: AsyncSession, services: StaffServices, operation: Operation
+    session: AsyncSession,
+    services: StaffServices,
+    operation: Operation,
+    method: flows.RecoveryMethod | None = None,
 ) -> tuple[str, FlowState]:
+    """``method`` (D-120) chooses the phone or a trusted Gmail, each with the authenticator, for
+    forgot password and forgot username. Without it, every operation proves the phone and both
+    Gmail accounts (D-082)."""
+    if method is not None and operation not in flows.METHOD_OPERATIONS:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Choose a way only for a forgotten password or username.",
+        )
     flow_token, state = await flows.create_flow(
-        session, services, purpose="RECOVERY", recovery_operation=operation
+        session,
+        services,
+        purpose="RECOVERY",
+        recovery_operation=operation,
+        recovery_method=method,
     )
     await record_audit(
         session,
         actor=_ACTOR,
         action="admin.recovery_started",
         resource_type="admin_recovery",
-        after={"operation": operation},
+        after={"operation": operation, "method": method or "ALL_FACTORS"},
     )
     return flow_token, state
 
@@ -118,6 +135,17 @@ async def request_recovery(
             select(AdminUser).where(AdminUser.id == flow.admin_user_id).with_for_update()
         )
     ).scalar_one()
+    # A closed window ends the old request, so a completion token lost with a phone can never
+    # block recovery for good (owner, D-105 item 8).
+    await session.execute(
+        update(AdminRecoveryRequest)
+        .where(
+            AdminRecoveryRequest.admin_user_id == account.id,
+            AdminRecoveryRequest.status == "PENDING",
+            AdminRecoveryRequest.complete_before <= services.clock(),
+        )
+        .values(status="EXPIRED")
+    )
     pending = (
         await session.execute(
             select(AdminRecoveryRequest.id).where(
@@ -274,6 +302,7 @@ async def complete_recovery(
         .values(status="COMPLETED", completed_at=now)
     )
     revoked = await revoke_all_sessions(session, account.id, reason="RECOVERY", now=now)
+    await android.revoke_devices(session, account.id, reason="RECOVERY", now=now)
     await record_event(
         session,
         admin_user_id=account.id,

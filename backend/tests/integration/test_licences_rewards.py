@@ -27,6 +27,49 @@ PRICE = 2129 * RUPEE  # reward ₹2,129 × 6.2 % + ₹5 = ₹136.99 (D-053); com
 FORBIDDEN = ("wallet", "cash earned", "withdrawable balance", "investment return", "interest")
 
 
+async def test_resale_eligibility_follows_the_listing_gate(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        seller = await env.member("gateseller")
+        buyer = await env.member("gatebuyer")
+        await completed_purchase(env, seller, buyer, price=PRICE)
+        client, headers = env.api.client, bearer(buyer.access_token)
+        [licence] = (await client.get("/v1/licenses", headers=headers)).json()["data"]["items"]
+        assert licence["resale_eligible"] is True
+        assert licence["active_listing_id"] is None
+        licence_id = licence["license_id"]
+        [row] = (await client.get("/v1/orders", headers=headers)).json()["data"]["items"]
+        assert (row["license_id"], row["resale_eligible"]) == (licence_id, True)
+        assert row["licence_type_code"] == licence["licence_type_code"]
+        sold = await client.get("/v1/orders", headers=bearer(seller.access_token))
+        assert sold.json()["data"]["items"][0]["license_id"] is None
+
+        created = await env.api.create(
+            buyer,
+            {"listing_type": "RESALE", "source_license_id": licence_id, "price_paise": PRICE},
+        )
+        assert created.status_code == 201, created.text
+        listing = created.json()["data"]["listing_id"]
+        detail = (await client.get(f"/v1/licenses/{licence_id}", headers=headers)).json()["data"]
+        assert (detail["resale_eligible"], detail["active_listing_id"]) == (False, listing)
+
+        # A frozen product closes the gate, and the licence says so before any listing is tried.
+        cancelled = await env.api.call("POST", f"/v1/listings/{listing}/cancel", buyer, key=True)
+        assert cancelled.status_code == 200, cancelled.text
+        await owner_sql(
+            db_urls,
+            "UPDATE core.products SET status = 'FROZEN' WHERE public_id = :id",
+            {"id": licence["product_id"]},
+        )
+        detail = (await client.get(f"/v1/licenses/{licence_id}", headers=headers)).json()["data"]
+        assert (detail["resale_eligible"], detail["active_listing_id"]) == (False, None)
+        refused = await env.api.create(
+            buyer,
+            {"listing_type": "RESALE", "source_license_id": licence_id, "price_paise": PRICE},
+        )
+        assert refused.status_code == 403
+        assert refused.json()["error"]["code"] == "RESALE_NOT_PERMITTED"
+
+
 async def test_licences_and_the_certificate(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         seller = await env.member("certseller")
@@ -117,6 +160,10 @@ async def test_reward_totals_history_and_balance_history(db_urls: DbUrls) -> Non
         order_id, _ = await completed_purchase(env, seller, buyer, price=PRICE)
         await run_jobs(db_urls)
         client = env.api.client
+        # The bonus appears in the histories once its owner claimed it (owner D-124).
+        for account in (buyer, seller):
+            claim = await env.api.post("/v1/promotions/bonus/claim", account)
+            assert claim.status_code == 201, claim.text
 
         buyer_summary = (
             await client.get("/v1/rewards/summary", headers=bearer(buyer.access_token))
@@ -148,7 +195,7 @@ async def test_reward_totals_history_and_balance_history(db_urls: DbUrls) -> Non
         ]
         bonus = history["promotional_bonus"]
         assert bonus["state"] == "USABLE"
-        assert 30_000 <= bonus["amount"]["amount_paise"] <= 50_000
+        assert 80_000 <= bonus["amount"]["amount_paise"] <= 99_900
         assert "Not cash" in bonus["description"]
 
         seller_balance = (

@@ -188,6 +188,51 @@
         "title": "AccountabilityOut",
         "type": "object"
       },
+      "ActionPasswordIn": {
+        "additionalProperties": false,
+        "properties": {
+          "action_password": {
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "Action Password",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "totp_code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "title": "Totp Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "totp_code",
+          "action_password"
+        ],
+        "title": "ActionPasswordIn",
+        "type": "object"
+      },
+      "ActionPasswordOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action_password_set": {
+            "title": "Action Password Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action_password_set"
+        ],
+        "title": "ActionPasswordOut",
+        "type": "object"
+      },
       "ActionRecordList": {
         "additionalProperties": false,
         "properties": {
@@ -656,6 +701,174 @@
         "title": "AmountIn",
         "type": "object"
       },
+      "AndroidLoginCompleteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "flow_token": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Flow Token",
+            "type": "string"
+          },
+          "key_proof": {
+            "maxLength": 256,
+            "minLength": 32,
+            "title": "Key Proof",
+            "type": "string"
+          },
+          "key_security_level": {
+            "enum": [
+              "STRONGBOX",
+              "TEE",
+              "SOFTWARE",
+              "UNKNOWN"
+            ],
+            "title": "Key Security Level",
+            "type": "string"
+          },
+          "public_key": {
+            "maxLength": 1024,
+            "minLength": 32,
+            "title": "Public Key",
+            "type": "string"
+          },
+          "totp_code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "title": "Totp Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_token",
+          "totp_code",
+          "public_key",
+          "key_proof",
+          "key_security_level"
+        ],
+        "title": "AndroidLoginCompleteIn",
+        "type": "object"
+      },
+      "AndroidLoginOut": {
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionOut"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/AndroidTokensOut"
+          }
+        },
+        "required": [
+          "tokens",
+          "session"
+        ],
+        "title": "AndroidLoginOut",
+        "type": "object"
+      },
+      "AndroidRefreshIn": {
+        "additionalProperties": false,
+        "properties": {
+          "nonce": {
+            "pattern": "^[A-Za-z0-9_-]{16,64}$",
+            "title": "Nonce",
+            "type": "string"
+          },
+          "proof": {
+            "maxLength": 256,
+            "minLength": 32,
+            "title": "Proof",
+            "type": "string"
+          },
+          "refresh_token": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 20,
+            "minLength": 8,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "refresh_token",
+          "nonce",
+          "proof"
+        ],
+        "title": "AndroidRefreshIn",
+        "type": "object"
+      },
+      "AndroidTokensOut": {
+        "additionalProperties": false,
+        "properties": {
+          "absolute_expires_at": {
+            "format": "date-time",
+            "title": "Absolute Expires At",
+            "type": "string"
+          },
+          "access_expires_at": {
+            "format": "date-time",
+            "title": "Access Expires At",
+            "type": "string"
+          },
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "generation",
+          "access_token",
+          "refresh_token",
+          "access_expires_at",
+          "absolute_expires_at",
+          "device_id"
+        ],
+        "title": "AndroidTokensOut",
+        "type": "object"
+      },
+      "AttachmentFileOut": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "AttachmentFileOut",
+        "type": "object"
+      },
       "AttachmentOut": {
         "additionalProperties": false,
         "properties": {
@@ -870,6 +1083,30 @@
           "step_up_seconds"
         ],
         "title": "AuthConfigOut",
+        "type": "object"
+      },
+      "AuthenticatorStepIn": {
+        "additionalProperties": false,
+        "properties": {
+          "flow_token": {
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Flow Token",
+            "type": "string"
+          },
+          "totp_code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^[0-9]{6}$",
+            "title": "Totp Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_token",
+          "totp_code"
+        ],
+        "title": "AuthenticatorStepIn",
         "type": "object"
       },
       "BalanceRecordEventOut": {
@@ -1385,6 +1622,14 @@
             ],
             "title": "Detail"
           },
+          "evidence": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "reason_code": {
             "title": "Reason Code",
             "type": "string"
@@ -1400,9 +1645,42 @@
             ],
             "title": "Risk Class"
           },
+          "seller_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Id"
+          },
+          "seller_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Username"
+          },
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "subject_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Id"
           },
           "subject_type": {
             "title": "Subject Type",
@@ -1743,6 +2021,17 @@
             ],
             "title": "First 1000 Status"
           },
+          "first_1000_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First 1000 Total"
+          },
           "interventions_open": {
             "title": "Interventions Open",
             "type": "integer"
@@ -1893,6 +2182,179 @@
           "reason"
         ],
         "title": "DelegationIn",
+        "type": "object"
+      },
+      "DestinationRef": {
+        "additionalProperties": false,
+        "description": "A seller's payment destination, masked as in the seller's own list (§88).",
+        "properties": {
+          "account_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Last4"
+          },
+          "account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
+          },
+          "beneficiary_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beneficiary Name"
+          },
+          "destination_id": {
+            "title": "Destination Id",
+            "type": "string"
+          },
+          "ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ifsc"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "upi_vpa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Vpa"
+          },
+          "upi_vpa_masked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Vpa Masked"
+          }
+        },
+        "required": [
+          "destination_id",
+          "type",
+          "status",
+          "beneficiary_name",
+          "account_last4",
+          "ifsc",
+          "upi_vpa_masked"
+        ],
+        "title": "DestinationRef",
+        "type": "object"
+      },
+      "DeviceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "key_security_level": {
+            "title": "Key Security Level",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "revoke_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoke Reason"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "required": [
+          "device_id",
+          "key_security_level",
+          "created_at",
+          "last_seen_at",
+          "revoked_at",
+          "revoke_reason",
+          "current"
+        ],
+        "title": "DeviceItem",
+        "type": "object"
+      },
+      "DeviceList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DeviceList",
         "type": "object"
       },
       "DoneOut": {
@@ -2198,6 +2660,10 @@
             "title": "Evidence Id",
             "type": "string"
           },
+          "file_deleted": {
+            "title": "File Deleted",
+            "type": "boolean"
+          },
           "file_status": {
             "anyOf": [
               {
@@ -2276,6 +2742,7 @@
           "utr_reference",
           "created_at",
           "file_status",
+          "file_deleted",
           "ocr",
           "integrity"
         ],
@@ -2840,6 +3307,106 @@
         "title": "InstructIn",
         "type": "object"
       },
+      "InstructionOut": {
+        "additionalProperties": false,
+        "description": "The payment instruction frozen for the order, masked (§88; D-121): what the buyer was told\nto pay, to compare with both screenshots.",
+        "properties": {
+          "account_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Last4"
+          },
+          "account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "beneficiary_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beneficiary Name"
+          },
+          "destination_id": {
+            "title": "Destination Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ifsc"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "upi_vpa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Vpa"
+          },
+          "upi_vpa_masked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Vpa Masked"
+          }
+        },
+        "required": [
+          "route",
+          "destination_id",
+          "amount",
+          "beneficiary_name",
+          "account_last4",
+          "ifsc",
+          "upi_vpa_masked",
+          "expires_at"
+        ],
+        "title": "InstructionOut",
+        "type": "object"
+      },
       "InterventionList": {
         "additionalProperties": false,
         "properties": {
@@ -3118,8 +3685,15 @@
             "type": "string"
           },
           "licence_hash": {
-            "title": "Licence Hash",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Hash"
           },
           "licence_id": {
             "title": "Licence Id",
@@ -3130,15 +3704,8 @@
             "type": "string"
           },
           "licence_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Licence Version"
+            "title": "Licence Version",
+            "type": "integer"
           },
           "platform_terms_version": {
             "anyOf": [
@@ -3468,6 +4035,137 @@
           "password"
         ],
         "title": "LoginIn",
+        "type": "object"
+      },
+      "MaintenanceChangeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "changed_by": {
+            "title": "Changed By",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "active",
+          "message",
+          "changed_by",
+          "reason",
+          "changed_at"
+        ],
+        "title": "MaintenanceChangeOut",
+        "type": "object"
+      },
+      "MaintenanceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "reason"
+        ],
+        "title": "MaintenanceIn",
+        "type": "object"
+      },
+      "MaintenanceStateOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/MaintenanceChangeOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "active",
+          "message",
+          "version",
+          "changed_by",
+          "changed_at",
+          "history"
+        ],
+        "title": "MaintenanceStateOut",
         "type": "object"
       },
       "MilestoneOut": {
@@ -3815,6 +4513,13 @@
             "title": "History",
             "type": "array"
           },
+          "item": {
+            "$ref": "#/components/schemas/OrderListingOut"
+          },
+          "listing_id": {
+            "title": "Listing Id",
+            "type": "string"
+          },
           "listing_type": {
             "title": "Listing Type",
             "type": "string"
@@ -3831,6 +4536,10 @@
             ],
             "title": "Lock Expires At"
           },
+          "needs_attention": {
+            "title": "Needs Attention",
+            "type": "boolean"
+          },
           "order_id": {
             "title": "Order Id",
             "type": "string"
@@ -3839,6 +4548,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PaymentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment_instruction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstructionOut"
               },
               {
                 "type": "null"
@@ -3871,6 +4590,18 @@
             "title": "Reward Snapshot",
             "type": "object"
           },
+          "seller_evidence_clock_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Evidence Clock Started At"
+          },
           "seller_evidence_status": {
             "title": "Seller Evidence Status",
             "type": "string"
@@ -3878,6 +4609,30 @@
           "seller_id": {
             "title": "Seller Id",
             "type": "string"
+          },
+          "seller_late_window_closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Late Window Closes At"
+          },
+          "seller_late_window_opens_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Late Window Opens At"
           },
           "settlement": {
             "anyOf": [
@@ -3910,10 +4665,17 @@
           "listing_type",
           "created_at",
           "completed_at",
+          "needs_attention",
           "product_id",
+          "listing_id",
+          "item",
+          "payment_instruction",
           "frozen_from_status",
           "buyer_evidence_status",
           "seller_evidence_status",
+          "seller_evidence_clock_started_at",
+          "seller_late_window_opens_at",
+          "seller_late_window_closes_at",
           "reward_snapshot",
           "purchase_reward",
           "lock_expires_at",
@@ -3958,6 +4720,10 @@
             "title": "Listing Type",
             "type": "string"
           },
+          "needs_attention": {
+            "title": "Needs Attention",
+            "type": "boolean"
+          },
           "order_id": {
             "title": "Order Id",
             "type": "string"
@@ -3979,7 +4745,8 @@
           "seller_id",
           "listing_type",
           "created_at",
-          "completed_at"
+          "completed_at",
+          "needs_attention"
         ],
         "title": "OrderItem",
         "type": "object"
@@ -4011,6 +4778,107 @@
           "next_cursor"
         ],
         "title": "OrderList",
+        "type": "object"
+      },
+      "OrderListingOut": {
+        "additionalProperties": false,
+        "description": "The listing item the buyer saw (D-122 item 4).",
+        "properties": {
+          "licence_type_code": {
+            "title": "Licence Type Code",
+            "type": "string"
+          },
+          "listing_id": {
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "listing_type": {
+            "title": "Listing Type",
+            "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "price": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "product_id": {
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_type": {
+            "title": "Product Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id",
+          "product_id",
+          "title",
+          "product_type",
+          "listing_type",
+          "licence_type_code",
+          "price"
+        ],
+        "title": "OrderListingOut",
+        "type": "object"
+      },
+      "OtherReport": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "reporter": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "category",
+          "reason",
+          "status",
+          "reporter",
+          "created_at"
+        ],
+        "title": "OtherReport",
         "type": "object"
       },
       "OutcomeOut": {
@@ -5041,6 +5909,21 @@
       "RecoveryStartIn": {
         "additionalProperties": false,
         "properties": {
+          "method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PHONE",
+                  "GMAIL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
           "operation": {
             "enum": [
               "RESET_PASSWORD",
@@ -5542,6 +6425,11 @@
             "title": "Action",
             "type": "string"
           },
+          "block_product": {
+            "default": false,
+            "title": "Block Product",
+            "type": "boolean"
+          },
           "blocking": {
             "default": false,
             "title": "Blocking",
@@ -5589,6 +6477,116 @@
           "reason"
         ],
         "title": "ReportActionIn",
+        "type": "object"
+      },
+      "ReportDetail": {
+        "additionalProperties": false,
+        "description": "Everything SUPER_ADMIN needs to decide a report by eye (D-121): the report and its files,\nthe product, every listing with its price and payment destinations, the product's orders and\nthe other reports on it.",
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AttachmentOut"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "case_blocking": {
+            "title": "Case Blocking",
+            "type": "boolean"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "case_status": {
+            "title": "Case Status",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/ReportListing"
+            },
+            "title": "Listings",
+            "type": "array"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "other_reports": {
+            "items": {
+              "$ref": "#/components/schemas/OtherReport"
+            },
+            "title": "Other Reports",
+            "type": "array"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ReportProduct"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "report_id": {
+            "title": "Report Id",
+            "type": "string"
+          },
+          "reported_listing_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Listing Id"
+          },
+          "reporter": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "category",
+          "reason",
+          "status",
+          "case_id",
+          "case_status",
+          "case_blocking",
+          "reported_listing_id",
+          "created_at",
+          "reporter",
+          "attachments",
+          "product",
+          "listings",
+          "orders",
+          "other_reports"
+        ],
+        "title": "ReportDetail",
         "type": "object"
       },
       "ReportItem": {
@@ -5677,6 +6675,156 @@
           "next_cursor"
         ],
         "title": "ReportList",
+        "type": "object"
+      },
+      "ReportListing": {
+        "additionalProperties": false,
+        "properties": {
+          "listing_id": {
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "listing_type": {
+            "title": "Listing Type",
+            "type": "string"
+          },
+          "payment_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationRef"
+            },
+            "title": "Payment Destinations",
+            "type": "array"
+          },
+          "price": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id",
+          "listing_type",
+          "status",
+          "price",
+          "seller",
+          "published_at",
+          "payment_destinations"
+        ],
+        "title": "ReportListing",
+        "type": "object"
+      },
+      "ReportOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "buyer": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
+          },
+          "listing_id": {
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "payment_route": {
+            "title": "Payment Route",
+            "type": "string"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "listing_id",
+          "status",
+          "amount",
+          "payment_route",
+          "destination_id",
+          "buyer",
+          "seller",
+          "created_at"
+        ],
+        "title": "ReportOrder",
+        "type": "object"
+      },
+      "ReportProduct": {
+        "additionalProperties": false,
+        "properties": {
+          "creator": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "moderation_status": {
+            "title": "Moderation Status",
+            "type": "string"
+          },
+          "product_id": {
+            "title": "Product Id",
+            "type": "string"
+          },
+          "product_type": {
+            "title": "Product Type",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "title",
+          "product_type",
+          "status",
+          "moderation_status",
+          "creator"
+        ],
+        "title": "ReportProduct",
         "type": "object"
       },
       "RestoreIn": {
@@ -6231,6 +7379,77 @@
         "title": "RewardPolicyOut",
         "type": "object"
       },
+      "RiskCaseDetail": {
+        "additionalProperties": false,
+        "description": "One risk case with what it is about (D-121): the held listing with its price and payment\ndestinations, its product, and the orders behind the seller's signals.",
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseOut"
+          },
+          "listing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportListing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/ReportListing"
+            },
+            "title": "Listings",
+            "type": "array"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportProduct"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
+          "seller": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "case",
+          "seller",
+          "listing",
+          "product",
+          "orders",
+          "reports",
+          "listings"
+        ],
+        "title": "RiskCaseDetail",
+        "type": "object"
+      },
       "RiskDecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -6344,6 +7563,10 @@
             "title": "Absolute Expires At",
             "type": "string"
           },
+          "action_password_set": {
+            "title": "Action Password Set",
+            "type": "boolean"
+          },
           "capabilities": {
             "items": {
               "type": "string"
@@ -6394,6 +7617,7 @@
           "absolute_expires_at",
           "idle_timeout_seconds",
           "step_up_valid_until",
+          "action_password_set",
           "pending_recoveries"
         ],
         "title": "SessionOut",
@@ -6936,11 +8160,12 @@
       },
       "StepUpIn": {
         "additionalProperties": false,
+        "description": "D-121: the separate action password, never the sign-in password.",
         "properties": {
-          "password": {
+          "action_password": {
             "maxLength": 128,
             "minLength": 1,
-            "title": "Password",
+            "title": "Action Password",
             "type": "string"
           },
           "totp_code": {
@@ -6952,7 +8177,7 @@
           }
         },
         "required": [
-          "password",
+          "action_password",
           "totp_code"
         ],
         "title": "StepUpIn",
@@ -7043,6 +8268,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[AccountabilityOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ActionPasswordOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ActionPasswordOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ActionPasswordOut]",
         "type": "object"
       },
       "SuccessEnvelope_ActionRecordList_": {
@@ -7139,6 +8388,78 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[AlertOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_AndroidLoginOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AndroidLoginOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[AndroidLoginOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_AndroidTokensOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AndroidTokensOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[AndroidTokensOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_AttachmentFileOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AttachmentFileOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[AttachmentFileOut]",
         "type": "object"
       },
       "SuccessEnvelope_AuditList_": {
@@ -7427,6 +8748,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[DecisionOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_DeviceList_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DeviceList"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[DeviceList]",
         "type": "object"
       },
       "SuccessEnvelope_DoneOut_": {
@@ -7859,6 +9204,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[LoggedOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_MaintenanceStateOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MaintenanceStateOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[MaintenanceStateOut]",
         "type": "object"
       },
       "SuccessEnvelope_ObligationList_": {
@@ -8509,6 +9878,30 @@
         "title": "SuccessEnvelope[RenameOut]",
         "type": "object"
       },
+      "SuccessEnvelope_ReportDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReportDetail"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ReportDetail]",
+        "type": "object"
+      },
       "SuccessEnvelope_ReportList_": {
         "additionalProperties": false,
         "properties": {
@@ -8699,6 +10092,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[RewardPolicyOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_RiskCaseDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskCaseDetail"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[RiskCaseDetail]",
         "type": "object"
       },
       "SuccessEnvelope_SessionList_": {
@@ -9225,6 +10642,17 @@
             "title": "Priority",
             "type": "string"
           },
+          "related_order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Order Id"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -9565,6 +10993,30 @@
           "next_cursor"
         ],
         "title": "UserList",
+        "type": "object"
+      },
+      "UserRef": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "status"
+        ],
+        "title": "UserRef",
         "type": "object"
       },
       "VerificationOut": {
@@ -11662,6 +13114,111 @@
         ]
       }
     },
+    "/v1/admin/attachments/{attachment_id}/file": {
+      "get": {
+        "description": "A 5-minute signed URL to a ticket or report attachment that passed the scan (an audited\nview; never a permanent or public URL).",
+        "operationId": "view_attachment_file_v1_admin_attachments__attachment_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "minLength": 8,
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_AttachmentFileOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in (admin session)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing capability, CSRF or step-up."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "View Attachment File",
+        "tags": [
+          "admin-support"
+        ]
+      }
+    },
     "/v1/admin/audit": {
       "get": {
         "description": "The append-only, hash-chained audit log, newest first (read only).",
@@ -11944,6 +13501,98 @@
         ]
       }
     },
+    "/v1/admin/auth/action-password": {
+      "post": {
+        "description": "Set or change the action password (D-121) with the sign-in password and a fresh\nauthenticator code.",
+        "operationId": "set_action_password_v1_admin_auth_action_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ActionPasswordOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in, or a factor or flow is invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CSRF or step-up required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not expected in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Set Action Password",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
     "/v1/admin/auth/alerts": {
       "get": {
         "description": "The account's security alerts (every channel), newest first.",
@@ -12026,6 +13675,190 @@
         ]
       }
     },
+    "/v1/admin/auth/android/login/complete": {
+      "post": {
+        "description": "Finish the D-082 sign-in on the Android app: registers the device key, no cookie.",
+        "operationId": "complete_android_login_v1_admin_auth_android_login_complete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AndroidLoginCompleteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_AndroidLoginOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in, or a factor or flow is invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CSRF or step-up required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not expected in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Complete Android Login",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/v1/admin/auth/android/refresh": {
+      "post": {
+        "description": "Rotate the Android tokens with a fresh device-key signature; never extends the session.",
+        "operationId": "refresh_android_session_v1_admin_auth_android_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AndroidRefreshIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_AndroidTokensOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in, or a factor or flow is invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CSRF or step-up required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not expected in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Refresh Android Session",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
     "/v1/admin/auth/config": {
       "get": {
         "description": "The public Firebase web configuration and the session limits (no secrets).",
@@ -12103,6 +13936,182 @@
           }
         },
         "summary": "Auth Config",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/v1/admin/auth/devices": {
+      "get": {
+        "operationId": "list_devices_v1_admin_auth_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_DeviceList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in, or a factor or flow is invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CSRF or step-up required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not expected in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "List Devices",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/v1/admin/auth/devices/{device_id}/revoke": {
+      "post": {
+        "description": "End a device and its sessions, for example from the web after losing the phone.",
+        "operationId": "revoke_device_v1_admin_auth_devices__device_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "minLength": 8,
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_RevokedOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in, or a factor or flow is invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CSRF or step-up required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not expected in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Revoke Device",
         "tags": [
           "admin-auth"
         ]
@@ -12195,6 +14204,98 @@
           }
         },
         "summary": "Authenticator Enrolment",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/v1/admin/auth/flow/authenticator-code": {
+      "post": {
+        "description": "D-120: a code from the account's current authenticator, as a recovery step.",
+        "operationId": "authenticator_step_v1_admin_auth_flow_authenticator_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticatorStepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_StepOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in, or a factor or flow is invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CSRF or step-up required."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not expected in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Authenticator Step",
         "tags": [
           "admin-auth"
         ]
@@ -12984,7 +15085,7 @@
     },
     "/v1/admin/auth/step-up": {
       "post": {
-        "description": "Fresh password and authenticator code for the sensitive actions (5 minutes).",
+        "description": "The action password and a fresh authenticator code for the sensitive actions (5 minutes;\nD-121).",
         "operationId": "step_up_v1_admin_auth_step_up_post",
         "requestBody": {
           "content": {
@@ -15803,6 +17904,198 @@
         ]
       }
     },
+    "/v1/admin/maintenance": {
+      "get": {
+        "description": "The current maintenance state and who changed it, newest first.",
+        "operationId": "maintenance_state_v1_admin_maintenance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_MaintenanceStateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in (admin session)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing capability, CSRF or step-up."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Maintenance State",
+        "tags": [
+          "admin-system"
+        ]
+      },
+      "post": {
+        "description": "Switch maintenance on or off (SUPER_ADMIN, step-up, reason). Only the consumer API is\naffected, so this endpoint always stays reachable.",
+        "operationId": "set_maintenance_v1_admin_maintenance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_MaintenanceStateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in (admin session)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing capability, CSRF or step-up."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Set Maintenance",
+        "tags": [
+          "admin-system"
+        ]
+      }
+    },
     "/v1/admin/moderation/{product_id}/decision": {
       "post": {
         "description": "Approve or reject a product's moderation (§13, §34; D-049 item 5).",
@@ -16011,6 +18304,7 @@
     },
     "/v1/admin/orders": {
       "get": {
+        "description": "Every order (D-122): `attention=true` lists the locked orders that did not succeed, and\n`order_id` finds one order.",
         "operationId": "list_orders_v1_admin_orders_get",
         "parameters": [
           {
@@ -16046,6 +18340,40 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attention",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attention"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
             }
           },
           {
@@ -21713,6 +24041,110 @@
         ]
       }
     },
+    "/v1/admin/reports/{report_id}": {
+      "get": {
+        "operationId": "get_report_v1_admin_reports__report_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "minLength": 8,
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReportDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in (admin session)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing capability, CSRF or step-up."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Get Report",
+        "tags": [
+          "admin-moderation"
+        ]
+      }
+    },
     "/v1/admin/reviews": {
       "get": {
         "operationId": "list_reviews_v1_admin_reviews_get",
@@ -22854,6 +25286,110 @@
           }
         },
         "summary": "List Risk Reviews",
+        "tags": [
+          "admin-moderation"
+        ]
+      }
+    },
+    "/v1/admin/risk-reviews/{case_id}": {
+      "get": {
+        "operationId": "get_risk_review_v1_admin_risk_reviews__case_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "minLength": 8,
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_RiskCaseDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in (admin session)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing capability, CSRF or step-up."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Get Risk Review",
         "tags": [
           "admin-moderation"
         ]

@@ -81,6 +81,36 @@ def _now() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class EvidenceRetentionEvent(Base):
+    """Append-only record of a payment screenshot deleted from storage (D-118)."""
+
+    __tablename__ = "evidence_retention_events"
+    __table_args__ = (
+        CheckConstraint(_in("event_type", ("DELETED", "DELETE_FAILED")), name="event_type"),
+        CheckConstraint("attempt_no >= 1", name="attempt_positive"),
+        CheckConstraint(
+            "(event_type = 'DELETE_FAILED') = (error IS NOT NULL)", name="failure_has_error"
+        ),
+        Index(
+            "uq_evidence_retention_events_deleted",
+            "evidence_file_id",
+            unique=True,
+            postgresql_where=text("event_type = 'DELETED'"),
+        ),
+        Index("ix_evidence_retention_events_evidence_file_id", "evidence_file_id"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    evidence_file_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.evidence_files.id")
+    )
+    event_type: Mapped[str] = mapped_column(String(16))
+    attempt_no: Mapped[int] = mapped_column(SmallInteger)
+    error: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class EvidenceFile(Base):
     __tablename__ = "evidence_files"
     __table_args__ = (
@@ -130,6 +160,9 @@ class PaymentEvidenceSubmission(Base):
         CheckConstraint(_in("role", PARTIES), name="role"),
         CheckConstraint(_in("status", SUBMISSION_STATUSES), name="status"),
         CheckConstraint("amount_claimed_paise > 0", name="amount_positive"),
+        CheckConstraint(
+            "role = 'SELLER' OR amount_claimed_paise IS NOT NULL", name="buyer_amount_required"
+        ),
         UniqueConstraint(
             "order_id",
             "role",
@@ -162,7 +195,8 @@ class PaymentEvidenceSubmission(Base):
         ),
     )
     payment_route: Mapped[str] = mapped_column(String(8))
-    amount_claimed_paise: Mapped[int] = mapped_column(BigInteger)
+    # Empty for a seller since D-111: their amount is read from the screenshot.
+    amount_claimed_paise: Mapped[int | None] = mapped_column(BigInteger)
     utr_reference: Mapped[str] = mapped_column(String(40))
     utr_normalized: Mapped[str] = mapped_column(String(35))
     upload_id: Mapped[uuid.UUID] = mapped_column(

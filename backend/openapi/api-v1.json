@@ -568,6 +568,116 @@
         "title": "BehaviourSummaryOut",
         "type": "object"
       },
+      "BonusClaimOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "bonus_id": {
+            "title": "Bonus Id",
+            "type": "string"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claimed_at": {
+            "format": "date-time",
+            "title": "Claimed At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "USABLE",
+              "LOCKED",
+              "REVOKED"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bonus_id",
+          "claim_id",
+          "amount",
+          "state",
+          "claimed_at"
+        ],
+        "title": "BonusClaimOut",
+        "type": "object"
+      },
+      "BonusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/MoneyOut"
+          },
+          "bonus_id": {
+            "title": "Bonus Id",
+            "type": "string"
+          },
+          "claimed": {
+            "title": "Claimed",
+            "type": "boolean"
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "state": {
+            "enum": [
+              "USABLE",
+              "LOCKED",
+              "REVOKED"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bonus_id",
+          "amount",
+          "state",
+          "claimed",
+          "claimed_at"
+        ],
+        "title": "BonusOut",
+        "type": "object"
+      },
+      "BonusStatusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "bonus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BonusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "claimable",
+          "bonus"
+        ],
+        "title": "BonusStatusOut",
+        "type": "object"
+      },
       "CancelIn": {
         "additionalProperties": false,
         "properties": {
@@ -760,7 +870,7 @@
             "type": "array"
           },
           "label": {
-            "default": "Referral commission (platform reward). Not cash and not withdrawable.",
+            "default": "Referral commission",
             "title": "Label",
             "type": "string"
           },
@@ -1373,6 +1483,17 @@
             "title": "Price Bands",
             "type": "array"
           },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
           "sort": {
             "title": "Sort",
             "type": "string"
@@ -1592,7 +1713,14 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
-            "$ref": "#/components/schemas/MoneyOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "format": "date-time",
@@ -1859,7 +1987,7 @@
             "title": "Ifsc"
           },
           "note": {
-            "default": "Pay exactly this amount. Include the order ID in the remark if your app allows.",
+            "default": "Pay exactly this amount.",
             "title": "Note",
             "type": "string"
           },
@@ -1924,6 +2052,72 @@
           "expires_at"
         ],
         "title": "InstructionOut",
+        "type": "object"
+      },
+      "LateWindowOut": {
+        "additionalProperties": false,
+        "description": "When a seller who missed the deadline may still send evidence (owner, D-119).",
+        "properties": {
+          "closes_at": {
+            "format": "date-time",
+            "title": "Closes At",
+            "type": "string"
+          },
+          "note": {
+            "default": "Late evidence is always checked by our team before the sale completes.",
+            "title": "Note",
+            "type": "string"
+          },
+          "opens_at": {
+            "format": "date-time",
+            "title": "Opens At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "NOT_YET",
+              "LATE",
+              "CLOSED"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "opens_at",
+          "closes_at"
+        ],
+        "title": "LateWindowOut",
+        "type": "object"
+      },
+      "LegalDocumentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "document_type": {
+            "title": "Document Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_type",
+          "version",
+          "title",
+          "body"
+        ],
+        "title": "LegalDocumentOut",
         "type": "object"
       },
       "LevelAItemOut": {
@@ -2739,6 +2933,45 @@
         "title": "LiveStatus",
         "type": "object"
       },
+      "MaintenanceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "active",
+          "message",
+          "since"
+        ],
+        "title": "MaintenanceOut",
+        "type": "object"
+      },
       "MessageIn": {
         "additionalProperties": false,
         "properties": {
@@ -2836,7 +3069,7 @@
             "type": "string"
           },
           "note": {
-            "default": "Resale-capacity credit only: not cash, not withdrawable, not usable at checkout and not part of Total Reward.",
+            "default": "Resale-capacity credit only: not cash, not withdrawable.",
             "title": "Note",
             "type": "string"
           },
@@ -2911,7 +3144,7 @@
             "type": "array"
           },
           "note": {
-            "default": "Resale-capacity credit only: not cash, not withdrawable, not usable at checkout and not part of Total Reward.",
+            "default": "Resale-capacity credit only: not cash, not withdrawable.",
             "title": "Note",
             "type": "string"
           }
@@ -3279,6 +3512,7 @@
               "WAIT_FOR_SELLER",
               "WAIT_FOR_BUYER",
               "SUBMIT_EVIDENCE",
+              "WAIT_FOR_LATE_WINDOW",
               "WAIT_FOR_VERIFICATION",
               "SUBMIT_ADDITIONAL_EVIDENCE",
               "PAY_REMAINING_AMOUNT",
@@ -3351,6 +3585,17 @@
             ],
             "title": "Rejected At"
           },
+          "review_case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Case Id"
+          },
           "review_request": {
             "anyOf": [
               {
@@ -3380,6 +3625,18 @@
               }
             ]
           },
+          "seller_evidence_deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Evidence Deadline"
+          },
           "seller_evidence_status": {
             "enum": [
               "NONE",
@@ -3389,6 +3646,27 @@
             ],
             "title": "Seller Evidence Status",
             "type": "string"
+          },
+          "seller_late_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LateWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settlement_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlement Status"
           },
           "status": {
             "title": "Status",
@@ -3420,6 +3698,10 @@
           "lock_expires_at",
           "instruction",
           "review_request",
+          "review_case_id",
+          "seller_evidence_deadline",
+          "seller_late_window",
+          "settlement_status",
           "created_at",
           "completed_at",
           "cancelled_at",
@@ -3440,6 +3722,51 @@
             "title": "Created At",
             "type": "string"
           },
+          "licence_type_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Type Code"
+          },
+          "license_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Id"
+          },
+          "lock_expires_at": {
+            "format": "date-time",
+            "title": "Lock Expires At",
+            "type": "string"
+          },
+          "next_action": {
+            "enum": [
+              "PAY_AND_SUBMIT_EVIDENCE",
+              "WAIT_FOR_EVIDENCE_CHECK",
+              "WAIT_FOR_SELLER",
+              "WAIT_FOR_BUYER",
+              "SUBMIT_EVIDENCE",
+              "WAIT_FOR_LATE_WINDOW",
+              "WAIT_FOR_VERIFICATION",
+              "SUBMIT_ADDITIONAL_EVIDENCE",
+              "PAY_REMAINING_AMOUNT",
+              "REQUEST_HELP",
+              "OPEN_OWNED_ITEM",
+              "NONE"
+            ],
+            "title": "Next Action",
+            "type": "string"
+          },
           "order_id": {
             "title": "Order Id",
             "type": "string"
@@ -3453,6 +3780,17 @@
             "title": "Payment Route",
             "type": "string"
           },
+          "resale_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resale Eligible"
+          },
           "role": {
             "enum": [
               "BUYER",
@@ -3460,6 +3798,29 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "seller_evidence_deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller Evidence Deadline"
+          },
+          "settlement_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlement Status"
           },
           "status": {
             "title": "Status",
@@ -3474,9 +3835,16 @@
           "order_id",
           "role",
           "status",
+          "next_action",
           "title",
           "amount",
           "payment_route",
+          "lock_expires_at",
+          "seller_evidence_deadline",
+          "settlement_status",
+          "license_id",
+          "licence_type_code",
+          "resale_eligible",
           "created_at"
         ],
         "title": "OrderSummaryOut",
@@ -4054,6 +4422,19 @@
         "title": "ProvenanceOut",
         "type": "object"
       },
+      "PublicConfigOut": {
+        "additionalProperties": false,
+        "properties": {
+          "maintenance": {
+            "$ref": "#/components/schemas/MaintenanceOut"
+          }
+        },
+        "required": [
+          "maintenance"
+        ],
+        "title": "PublicConfigOut",
+        "type": "object"
+      },
       "PublicListingOut": {
         "additionalProperties": false,
         "description": "The public detail of an available listing (§26). No seller identity (§42).",
@@ -4234,7 +4615,7 @@
             "$ref": "#/components/schemas/MoneyOut"
           },
           "label": {
-            "default": "Referral commission (platform reward). Not cash and not withdrawable.",
+            "default": "Referral commission",
             "title": "Label",
             "type": "string"
           },
@@ -5124,6 +5505,53 @@
         "title": "RightsOut",
         "type": "object"
       },
+      "SellerEvidenceIn": {
+        "additionalProperties": false,
+        "description": "The seller types no amount: it is read from their screenshot (D-111).",
+        "properties": {
+          "amount_paise": {
+            "anyOf": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Paise"
+          },
+          "payment_route": {
+            "enum": [
+              "BANK",
+              "UPI",
+              "QR"
+            ],
+            "title": "Payment Route",
+            "type": "string"
+          },
+          "upload_id": {
+            "pattern": "^[A-Za-z]{3,4}-[0-9A-Za-z]{12}$",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "utr": {
+            "maxLength": 40,
+            "minLength": 6,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+            "title": "Utr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "utr",
+          "payment_route",
+          "upload_id"
+        ],
+        "title": "SellerEvidenceIn",
+        "type": "object"
+      },
       "SessionOut": {
         "additionalProperties": false,
         "properties": {
@@ -5473,6 +5901,54 @@
         "title": "SuccessEnvelope[BehaviourSummaryOut]",
         "type": "object"
       },
+      "SuccessEnvelope_BonusClaimOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BonusClaimOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[BonusClaimOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_BonusStatusOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BonusStatusOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[BonusStatusOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_CertificateGrantOut_": {
         "additionalProperties": false,
         "properties": {
@@ -5735,6 +6211,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[HelpRequestOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_LegalDocumentOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LegalDocumentOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[LegalDocumentOut]",
         "type": "object"
       },
       "SuccessEnvelope_LevelAListOut_": {
@@ -6215,6 +6715,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[ProvenanceOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_PublicConfigOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicConfigOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[PublicConfigOut]",
         "type": "object"
       },
       "SuccessEnvelope_ReadyStatus_": {
@@ -7033,7 +7557,8 @@
               "REPORT",
               "CASE",
               "REFUND",
-              "REVIEW"
+              "REVIEW",
+              "BONUS_RULES"
             ],
             "title": "Type",
             "type": "string"
@@ -7512,6 +8037,7 @@
               "WAIT_FOR_SELLER",
               "WAIT_FOR_BUYER",
               "SUBMIT_EVIDENCE",
+              "WAIT_FOR_LATE_WINDOW",
               "WAIT_FOR_VERIFICATION",
               "SUBMIT_ADDITIONAL_EVIDENCE",
               "PAY_REMAINING_AMOUNT",
@@ -7799,6 +8325,17 @@
       "strading__licences__views__LicenceOut": {
         "additionalProperties": false,
         "properties": {
+          "active_listing_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Listing Id"
+          },
           "issued_at": {
             "format": "date-time",
             "title": "Issued At",
@@ -7876,6 +8413,10 @@
             "title": "Resale Allowed",
             "type": "boolean"
           },
+          "resale_eligible": {
+            "title": "Resale Eligible",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "ACTIVE",
@@ -7904,6 +8445,8 @@
           "permitted_actions",
           "resale_allowed",
           "transfer_allowed",
+          "resale_eligible",
+          "active_listing_id",
           "product_file_hash",
           "platform_terms_version",
           "licence_hash",
@@ -9597,6 +10140,57 @@
         ]
       }
     },
+    "/v1/config/public": {
+      "get": {
+        "operationId": "public_config_v1_config_public_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_PublicConfigOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Public Config",
+        "tags": [
+          "config"
+        ]
+      }
+    },
     "/v1/consents": {
       "post": {
         "description": "Accept the current version of a published document. Repeating it is harmless.",
@@ -9800,6 +10394,100 @@
         "summary": "Content",
         "tags": [
           "owned-things"
+        ]
+      }
+    },
+    "/v1/legal-documents/{document_type}": {
+      "get": {
+        "operationId": "legal_document_v1_legal_documents__document_type__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "TERMS",
+                "PRIVACY",
+                "BEHAVIOUR_RULES",
+                "SELLER_TERMS",
+                "LICENCE_TERMS"
+              ],
+              "title": "Document Type",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_LegalDocumentOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Legal Document",
+        "tags": [
+          "account"
         ]
       }
     },
@@ -10099,7 +10787,7 @@
     },
     "/v1/listings": {
       "get": {
-        "description": "Available listings, filtered by a PDF price band and sorted on the server.",
+        "description": "Available listings, filtered by a PDF price band and, when ``q`` is given, by product\ntitle (owner D-124), and sorted on the server.",
         "operationId": "discover_listings_v1_listings_get",
         "parameters": [
           {
@@ -10162,6 +10850,24 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "minLength": 2,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           }
         ],
@@ -12462,7 +13168,7 @@
     },
     "/v1/orders/{order_id}/seller-payment-evidence": {
       "post": {
-        "description": "UTR, amount received, route and screenshot. Refused until the buyer's evidence has been\naccepted (D-055 item a).",
+        "description": "UTR, route and screenshot; the amount is read from the screenshot (D-111). Refused until\nthe buyer's evidence has been accepted (D-055 item a).",
         "operationId": "seller_payment_evidence_v1_orders__order_id__seller_payment_evidence_post",
         "parameters": [
           {
@@ -12497,7 +13203,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/strading__api__routes__order_schemas__EvidenceIn"
+                "$ref": "#/components/schemas/SellerEvidenceIn"
               }
             }
           },
@@ -15569,6 +16275,159 @@
         "summary": "Add Version",
         "tags": [
           "products"
+        ]
+      }
+    },
+    "/v1/promotions/bonus": {
+      "get": {
+        "operationId": "bonus_status_v1_promotions_bonus_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_BonusStatusOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bonus Status",
+        "tags": [
+          "promotions"
+        ]
+      }
+    },
+    "/v1/promotions/bonus/claim": {
+      "post": {
+        "description": "Claim the caller's bonus once: a resale-capacity credit, never cash.",
+        "operationId": "claim_bonus_v1_promotions_bonus_claim_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_BonusClaimOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Claim Bonus",
+        "tags": [
+          "promotions"
         ]
       }
     },

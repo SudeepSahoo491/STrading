@@ -113,6 +113,58 @@ async def test_who_may_report_what(db_urls: DbUrls) -> None:
         del listing
 
 
+async def test_an_upheld_report_blocks_the_product_and_tells_the_seller(db_urls: DbUrls) -> None:
+    """D-118: the listing is cancelled, its reserved capacity returns, and the seller gets the
+    reason in the Message Box."""
+    async with p6_env(db_urls) as env:
+        reporter = await env.member("blockreporter")
+        _seller, listing, product = await _published(env)
+        assert (await _report(env, reporter, product)).status_code == 200
+        case = (await execute(db_urls.migrator, "SELECT public_id FROM core.risk_review_cases"))[0][
+            0
+        ]
+        async with admin_session(db_urls) as session:
+            with pytest.raises(AppError):
+                await report_staff.close(
+                    session,
+                    SUPER,
+                    case_public_id=case,
+                    outcome="REJECTED",
+                    reason="No",
+                    block_product=True,
+                )
+        async with admin_session(db_urls) as session:
+            await report_staff.close(
+                session,
+                SUPER,
+                case_public_id=case,
+                outcome="RESOLVED",
+                reason="Stolen from another creator",
+                block_product=True,
+            )
+        status = await execute(
+            db_urls.migrator,
+            "SELECT l.status, p.status FROM core.listings l "
+            "JOIN core.products p ON p.id = l.product_id WHERE l.public_id = :p",
+            {"p": listing},
+        )
+        assert status == [("CANCELLED", "FROZEN")]
+        active = await execute(
+            db_urls.migrator,
+            "SELECT count(*) FROM ledger.resale_capacity_reservations r "
+            "JOIN core.listings l ON l.id = r.listing_id WHERE l.public_id = :p AND NOT EXISTS "
+            "(SELECT 1 FROM ledger.resale_capacity_reservation_closures c "
+            "WHERE c.reservation_id = r.id)",
+            {"p": listing},
+        )
+        assert active == [(0,)]
+        event = await execute(
+            db_urls.migrator,
+            "SELECT payload->>'reason' FROM ops.outbox_events WHERE event_type = 'listing.blocked'",
+        )
+        assert event == [("Stolen from another creator",)]
+
+
 async def test_staff_may_make_a_case_blocking_which_holds_the_listings(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         _, listing, product = await _published(env)

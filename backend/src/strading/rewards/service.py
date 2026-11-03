@@ -21,7 +21,7 @@ from strading.core.pagination import cursor_datetime, encode_cursor, invalid_cur
 from strading.db.engine import Database
 from strading.db.models.orders import Order
 from strading.db.models.products import Product
-from strading.db.models.promotions import PromotionGrant
+from strading.db.models.promotions import PromotionGrant, PromotionGrantClaim
 from strading.db.models.referrals import ReferralCommission, ReferralCommissionEvent
 from strading.db.models.rewards import RewardLedgerEntry
 from strading.db.views import commission_statuses, grant_states
@@ -173,7 +173,7 @@ class RewardService:
             if len(rows) > limit
             else None,
             promotional_bonus=None
-            if bonus is None
+            if bonus is None or bonus.claimed_at is None  # shown once claimed (D-124)
             else PromotionalBonusOut(
                 bonus_id=bonus.grant_public_id,
                 amount=money_out(bonus.amount_paise),
@@ -226,6 +226,7 @@ class RewardService:
                     grant_states.c.state.label("status"),
                 )
                 .join(grant_states, grant_states.c.grant_id == PromotionGrant.id)
+                .join(PromotionGrantClaim, PromotionGrantClaim.grant_id == PromotionGrant.id)
                 .where(PromotionGrant.user_id == me),
             ),
             "COMMISSION": select(

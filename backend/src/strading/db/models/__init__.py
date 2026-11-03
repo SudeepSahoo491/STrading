@@ -96,6 +96,7 @@ from strading.db.models.promotions import (
     PromotionCampaign,
     PromotionEligibility,
     PromotionGrant,
+    PromotionGrantClaim,
     PromotionGrantEvent,
 )
 from strading.db.models.referrals import (
@@ -228,6 +229,7 @@ __all__ = [
     "PromotionCampaign",
     "PromotionEligibility",
     "PromotionGrant",
+    "PromotionGrantClaim",
     "PromotionGrantEvent",
     "Referral",
     "ReferralAccountabilityCase",

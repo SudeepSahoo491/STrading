@@ -5,7 +5,8 @@ Run with the factory so settings are read at startup, not at import:
 
 Routers: health (P1), identity, sessions and account (P3), products, uploads and rights (P4),
 listings (P5), orders, payment evidence and payment destinations (P6), referrals and the TEAM
-tab, Owned Things, licences and certificates, and reward display (P7).
+tab, Owned Things, licences and certificates, and reward display (P7). Maintenance mode
+(D-119): the public configuration and the middleware that refuses new business while it is on.
 Authentication and storage services are built once from settings. If a required setting is
 missing, they are ``None``: their endpoints answer ``503`` and readiness fails, so a
 misconfigured deployment never receives traffic.
@@ -14,11 +15,13 @@ misconfigured deployment never receives traffic.
 from __future__ import annotations
 
 from fastapi import FastAPI
+from starlette.middleware import Middleware
 
 from strading.api.routes import (
     account,
     auth,
     behaviour,
+    legal,
     licences,
     listings,
     notifications,
@@ -26,6 +29,8 @@ from strading.api.routes import (
     owned,
     payment_destinations,
     products,
+    promotions,
+    public_config,
     referrals,
     refunds,
     reports,
@@ -37,6 +42,7 @@ from strading.auth.services import build_auth_services
 from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
 from strading.core.health import ReadinessCheck
+from strading.maintenance import MaintenanceCache, MaintenanceMiddleware
 from strading.owned.content_store import build_content_store
 from strading.payments.vault import build_vault
 from strading.storage.services import build_storage_services
@@ -70,12 +76,16 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
         if vault is None:
             raise RuntimeError("Payment data keys are not configured.")
 
+    maintenance = MaintenanceCache()
     app = create_app(
         settings,
         title=API_TITLE,
+        middleware=(Middleware(MaintenanceMiddleware, cache=maintenance),),
         routers=(
+            public_config.router,
             auth.router,
             account.router,
+            legal.router,
             products.router,
             listings.router,
             orders.router,
@@ -84,6 +94,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
             owned.router,
             licences.router,
             rewards.router,
+            promotions.router,
             behaviour.router,
             reports.router,
             support.router,
@@ -98,6 +109,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
         ),
         closers=(services.close,) if services is not None else (),
     )
+    app.state.maintenance_cache = maintenance
     app.state.auth_services = services
     app.state.storage_services = storage
     app.state.payment_vault = vault

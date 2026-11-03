@@ -30,7 +30,11 @@ from strading.core.errors import (
     status_for,
 )
 from strading.core.ids import new_request_id
-from strading.core.request_context import bind_request_id, reset_request_id
+from strading.core.request_context import (
+    bind_audit_client,
+    bind_request_id,
+    reset_request_id,
+)
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
@@ -48,6 +52,7 @@ class RequestContextMiddleware:
 
         request_id = new_request_id()
         token = bind_request_id(request_id)
+        bind_audit_client(None)
         scope.setdefault("state", {})["request_id"] = request_id
         response_started = False
         status_code = 500

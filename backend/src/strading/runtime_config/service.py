@@ -36,6 +36,8 @@ KNOWN_FLAGS: Final = frozenset({POOLED_CAPACITY_FLAG, EXTERNAL_PAYMENT_FLAG})
 
 CAPACITY_MODEL_KEY: Final = "resale_capacity.model"
 CAPACITY_MODELS: Final = frozenset({"ITEM_BOUND", "POOLED"})
+MAINTENANCE_KEY: Final = "platform.maintenance"  # D-119
+MAINTENANCE_MESSAGE_MAX: Final = 300
 
 
 class RuntimeConfigError(ValueError):
@@ -47,9 +49,23 @@ def _validate_capacity_model(value: Any) -> None:
         raise RuntimeConfigError("resale_capacity.model must be ITEM_BOUND or POOLED.")
 
 
+def _validate_maintenance(value: Any) -> None:
+    """``{"active": bool, "message": str}``; switching on needs the message users will see."""
+    if not isinstance(value, dict) or set(value) != {"active", "message"}:
+        raise RuntimeConfigError("platform.maintenance is {active, message}.")
+    active, message = value["active"], value["message"]
+    if not isinstance(active, bool) or not isinstance(message, str):
+        raise RuntimeConfigError("platform.maintenance is {active, message}.")
+    if len(message) > MAINTENANCE_MESSAGE_MAX:
+        raise RuntimeConfigError("The maintenance message is at most 300 characters.")
+    if active and not message.strip():
+        raise RuntimeConfigError("Write the message users will see during maintenance.")
+
+
 # key -> (config class, validator)
 KNOWN_REMOTE_CONFIGS: Final[dict[str, tuple[str, Callable[[Any], None]]]] = {
     CAPACITY_MODEL_KEY: ("ECONOMIC", _validate_capacity_model),
+    MAINTENANCE_KEY: ("PUBLIC_UI", _validate_maintenance),
 }
 
 _FLAGS_CURRENT = text("SELECT value FROM core.feature_flags_current WHERE key = :key")

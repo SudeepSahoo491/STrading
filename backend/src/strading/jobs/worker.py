@@ -26,6 +26,7 @@ from strading.jobs.settings import JobsSettings
 from strading.notifications import jobs as notification_jobs
 from strading.owned.content_store import GcsContentStore
 from strading.owned.retention import DeletionStore, retention_pass
+from strading.payments.evidence_retention import evidence_retention_pass
 from strading.payments.jobs import run_once
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ async def run(settings: JobsSettings, *, once: bool) -> None:
                 counts = await run_once(db)
                 counts.update(await notification_jobs.run_once(db))
                 counts.update(await retention_pass(db, store))
+                counts.update(await evidence_retention_pass(db, store))
                 logger.info("order_jobs_pass", extra={"counts": counts})
             except Exception:
                 logger.exception("order_jobs_loop_error")

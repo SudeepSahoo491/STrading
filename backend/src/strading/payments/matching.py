@@ -38,7 +38,8 @@ instruction, with the other party's screenshot and with the order:
 18. ``PAYEE_MATCHES_INSTRUCTION``: the payee's UPI ID (against the masked instruction ID), masked
     account digits, IFSC and name agree with the frozen instruction;
 19. ``TRANSACTION_DATE_PLAUSIBLE``: the transaction date (and time) is not before the order was
-    created, not in the future, and the same on both screenshots;
+    created, not in the future, and the same on both screenshots; the two times agree within the
+    policy's ``time_tolerance_minutes`` (D-113);
 20. ``PAYER_CONSISTENT``: both screenshots name the same payer (name, UPI ID, account digits).
 
 A field the screenshot does not show is not a failure (the UTR and the amount stay the required
@@ -132,7 +133,7 @@ class IntegrityFacts:
 class SideEvidence:
     role: Literal["BUYER", "SELLER"]
     utr: str
-    amount_paise: int
+    amount_paise: int | None  # None: a seller's screenshot gave no confident amount (D-111)
     route: str
     ocr: OcrFacts | None
     integrity: IntegrityFacts | None
@@ -161,6 +162,8 @@ class MatchFacts:
     ocr_min_confidence: int
     integrity_block_score: int
     integrity_review_score: int
+    amount_tolerance_paise: int = 0
+    time_tolerance_minutes: int | None = None  # None: times are not compared
     instruction: InstructionFacts = field(default_factory=InstructionFacts)
     order_created_at: datetime | None = None
     now: datetime | None = None
@@ -200,14 +203,23 @@ def _equals(label: str, a: object, b: object) -> Check:
     return Check(label, "PASS") if a == b else Check(label, "FAIL", f"{label}_FAILED")
 
 
-def _amount_vs_order(label: str, amount: int, order_amount: int) -> Check:
-    if amount == order_amount:
+def _within_tolerance(amount: int, expected: int, tolerance: int) -> bool:
+    """Equal, or below by no more than a payment app's small charge. Never above (D-112)."""
+    return 0 <= expected - amount <= tolerance
+
+
+def _amount_vs_order(
+    label: str, amount: int | None, order_amount: int, tolerance: int = 0
+) -> Check:
+    if amount is None:
+        return Check(label, "INCONCLUSIVE", "AMOUNT_UNREADABLE")
+    if _within_tolerance(amount, order_amount, tolerance):
         return Check(label, "PASS")
     reason = "UNDERPAYMENT" if amount < order_amount else "OVERPAYMENT"
     return Check(label, "FAIL", reason)
 
 
-def _ocr_check(side: SideEvidence, minimum: int) -> Check:  # noqa: PLR0911 - ordered checks
+def _ocr_check(side: SideEvidence, minimum: int, tolerance: int = 0) -> Check:  # noqa: PLR0911 - ordered checks
     label = f"OCR_CONSISTENT_{side.role}"
     ocr = side.ocr
     if ocr is None or ocr.status in {"UNREADABLE", "FAILED"}:
@@ -217,7 +229,11 @@ def _ocr_check(side: SideEvidence, minimum: int) -> Check:  # noqa: PLR0911 - or
     # A confidently read value that contradicts the typed one is a contradiction (FAIL).
     if confident_utr and _fold(ocr.utr) != _fold(side.utr):
         return Check(label, "FAIL", "OCR_UTR_MISMATCH")
-    if confident_amount and ocr.amount_paise != side.amount_paise:
+    if (
+        confident_amount
+        and side.amount_paise is not None
+        and not _within_tolerance(ocr.amount_paise or 0, side.amount_paise, tolerance)
+    ):
         return Check(label, "FAIL", "OCR_AMOUNT_MISMATCH")
     confident_route = ocr.route is not None and (ocr.route_confidence or 0) >= minimum
     if confident_route and _family(ocr.route) != _family(side.route):
@@ -316,12 +332,13 @@ def _payee_check(facts: MatchFacts) -> Check:
     return Check("PAYEE_MATCHES_INSTRUCTION", "PASS")
 
 
-def _date_check(facts: MatchFacts) -> Check:
+def _date_check(facts: MatchFacts) -> Check:  # noqa: PLR0911 - ordered checks
     if facts.order_created_at is None or facts.now is None:
         return Check("TRANSACTION_DATE_PLAUSIBLE", "PASS")
     created = facts.order_created_at.astimezone(IST)
     today = facts.now.astimezone(IST).date()
     dates: list[date] = []
+    moments: list[datetime] = []
     for side in (facts.buyer, facts.seller):
         ocr = side.ocr
         txn_date = None if ocr is None else ocr.txn_date
@@ -341,8 +358,17 @@ def _date_check(facts: MatchFacts) -> Check:
                     "TRANSACTION_DATE_PLAUSIBLE", "FAIL", f"OCR_TIME_BEFORE_ORDER_{side.role}"
                 )
         dates.append(txn_date)
+        if ocr.txn_time is not None:
+            moments.append(datetime.combine(txn_date, ocr.txn_time.replace(second=0), IST))
     if len(set(dates)) > 1:
         return Check("TRANSACTION_DATE_PLAUSIBLE", "FAIL", "OCR_DATE_MISMATCH")
+    limit = facts.time_tolerance_minutes
+    if (
+        limit is not None
+        and len(moments) == 2
+        and abs(moments[0] - moments[1]) > timedelta(minutes=limit)
+    ):
+        return Check("TRANSACTION_DATE_PLAUSIBLE", "FAIL", "OCR_TIME_MISMATCH")
     return Check("TRANSACTION_DATE_PLAUSIBLE", "PASS")
 
 
@@ -407,18 +433,29 @@ def _other_blocking(signals: Sequence[SignalFact]) -> Check:
     return Check("NO_BLOCKING_RISK_SIGNAL", "PASS")
 
 
+def _amounts_agree(buyer: int | None, seller: int | None, tolerance: int) -> Check:
+    if buyer is None or seller is None:
+        return Check("AMOUNTS_MATCH", "INCONCLUSIVE", "AMOUNT_UNREADABLE")
+    if abs(buyer - seller) <= tolerance:
+        return Check("AMOUNTS_MATCH", "PASS")
+    return Check("AMOUNTS_MATCH", "FAIL", "AMOUNTS_MATCH_FAILED")
+
+
 def match(facts: MatchFacts) -> MatchResult:
     """Run every D-060 control. Pure and deterministic."""
     buyer, seller = facts.buyer, facts.seller
+    tolerance = facts.amount_tolerance_paise
     checks = [
         _equals("UTR_MATCH", buyer.utr, seller.utr),
-        _equals("AMOUNTS_MATCH", buyer.amount_paise, seller.amount_paise),
-        _amount_vs_order("BUYER_AMOUNT_EQUALS_ORDER", buyer.amount_paise, facts.order_amount_paise),
+        _amounts_agree(buyer.amount_paise, seller.amount_paise, tolerance),
         _amount_vs_order(
-            "SELLER_AMOUNT_EQUALS_ORDER", seller.amount_paise, facts.order_amount_paise
+            "BUYER_AMOUNT_EQUALS_ORDER", buyer.amount_paise, facts.order_amount_paise, tolerance
         ),
-        _ocr_check(buyer, facts.ocr_min_confidence),
-        _ocr_check(seller, facts.ocr_min_confidence),
+        _amount_vs_order(
+            "SELLER_AMOUNT_EQUALS_ORDER", seller.amount_paise, facts.order_amount_paise, tolerance
+        ),
+        _ocr_check(buyer, facts.ocr_min_confidence, tolerance),
+        _ocr_check(seller, facts.ocr_min_confidence, tolerance),
         Check("ROUTE_MATCHES_INSTRUCTION", "PASS")
         if buyer.route == seller.route == facts.instruction_route
         else Check("ROUTE_MATCHES_INSTRUCTION", "FAIL", "ROUTE_MISMATCH"),

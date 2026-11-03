@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from strading.staff.crypto import TOTP_STEP_SECONDS
 from tests.integration.admin_helpers import (
     PASSWORD,
     PRIMARY,
@@ -247,3 +248,109 @@ async def test_the_database_refuses_a_shorter_wait(db_urls: DbUrls) -> None:
             "now(), now() + interval '23 hours', now() + interval '48 hours', "
             "sha256('t'::bytea) FROM core.admin_users",
         )
+
+
+# ---- D-120: forgot password or username by phone or by Gmail, each with the authenticator ------
+async def _start(client: AdminClient, operation: str, method: str) -> dict[str, Any]:
+    data: dict[str, Any] = await client.ok(
+        "post", "/v1/admin/recovery", {"operation": operation, "method": method}, status=201
+    )
+    return data
+
+
+async def _authenticator(
+    env: AdminEnv, client: AdminClient, flow: str, creds: Credentials, *, code: str | None = None
+) -> Any:
+    env.clock.advance(TOTP_STEP_SECONDS)  # never the step the sign-in already used
+    return await client.post(
+        "/v1/admin/auth/flow/authenticator-code",
+        {"flow_token": flow, "totp_code": code or code_for(creds.totp_secret, env.clock)},
+    )
+
+
+@pytest.mark.parametrize("method", ["PHONE", "GMAIL"])
+async def test_forgot_password_by_one_way_and_the_authenticator(
+    db_urls: DbUrls, method: str
+) -> None:
+    async with admin_env(db_urls) as env, env.client() as holder, env.client() as stranger:
+        creds = await _setup(env, holder)
+        start = await _start(stranger, "RESET_PASSWORD", method)
+        flow = start["flow_token"]
+        assert start["next_step"] == ("PHONE" if method == "PHONE" else "GOOGLE_ANY")
+        first = (
+            await stranger.phone(flow, SUPER_PHONE)
+            if method == "PHONE"
+            else await stranger.google(flow, SECONDARY)  # either trusted Gmail
+        )
+        assert first.status_code == 200, first.text
+        assert first.json()["data"]["next_step"] == "AUTHENTICATOR"
+        # Nothing can be requested before the authenticator code.
+        early = await stranger.post(
+            "/v1/admin/recovery/request", {"flow_token": flow, "new_password": NEW_PASSWORD}
+        )
+        assert early.status_code == 409
+        step = await _authenticator(env, stranger, flow, creds)
+        assert step.status_code == 200, step.text
+        assert step.json()["data"]["next_step"] is None
+        requested = await _request(stranger, flow, new_password=NEW_PASSWORD)
+        # The 24-hour wait is unchanged (owner, D-120).
+        assert (await _complete(stranger, requested)).status_code == 409
+        env.clock.advance(DAY + 60)
+        assert (await _complete(stranger, requested)).status_code == 200
+        creds.password = NEW_PASSWORD
+        await holder.login(creds)
+    audit = await execute(
+        db_urls.migrator,
+        "SELECT after_snapshot->>'method' FROM audit.audit_logs "
+        "WHERE action = 'admin.recovery_started' ORDER BY chain_position DESC LIMIT 1",
+    )
+    assert audit == [(method,)]
+
+
+async def test_a_wrong_or_reused_authenticator_code_is_refused(db_urls: DbUrls) -> None:
+    async with admin_env(db_urls) as env, env.client() as client:
+        creds = await _setup(env, client)
+        flow = (await _start(client, "RECOVER_USERNAME", "PHONE"))["flow_token"]
+        assert (await client.phone(flow, SUPER_PHONE)).status_code == 200
+        wrong = await _authenticator(env, client, flow, creds, code="000000")
+        assert wrong.status_code == 401
+        good = code_for(creds.totp_secret, env.clock)
+        accepted = await client.post(
+            "/v1/admin/auth/flow/authenticator-code", {"flow_token": flow, "totp_code": good}
+        )
+        assert accepted.status_code == 200, accepted.text
+        username = await _request(client, flow)
+        env.clock.advance(DAY + 60)
+        done = await _complete(client, username)
+        assert done.json()["data"]["username"] == creds.username
+        # The same code cannot prove a second flow.
+        again = (await _start(client, "RECOVER_USERNAME", "PHONE"))["flow_token"]
+        assert (await client.phone(again, SUPER_PHONE)).status_code == 200
+        reused = await client.post(
+            "/v1/admin/auth/flow/authenticator-code", {"flow_token": again, "totp_code": good}
+        )
+        assert reused.status_code == 401
+
+
+async def test_an_unknown_gmail_identifies_nobody(db_urls: DbUrls) -> None:
+    async with admin_env(db_urls) as env, env.client() as client:
+        await _setup(env, client)
+        flow = (await _start(client, "RESET_PASSWORD", "GMAIL"))["flow_token"]
+        stranger_gmail = ("someone.else@gmail.com", "g-someone-else")
+        assert (await client.google(flow, stranger_gmail)).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "operation", ["RESET_AUTHENTICATOR", "CHANGE_PHONE", "CHANGE_PRIMARY_GMAIL"]
+)
+async def test_other_operations_still_need_the_phone_and_both_gmails(
+    db_urls: DbUrls, operation: str
+) -> None:
+    async with admin_env(db_urls) as env, env.client() as client:
+        await _setup(env, client)
+        refused = await client.post(
+            "/v1/admin/recovery", {"operation": operation, "method": "PHONE"}
+        )
+        assert refused.status_code == 422
+        start = await client.ok("post", "/v1/admin/recovery", {"operation": operation}, status=201)
+        assert start["next_step"] == "PHONE"

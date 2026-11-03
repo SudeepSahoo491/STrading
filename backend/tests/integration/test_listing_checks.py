@@ -16,7 +16,14 @@ from tests.integration.auth_helpers import Account
 from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import database, execute
 from tests.integration.listing_helpers import listing_uuid, seed_product, user_id
-from tests.integration.order_helpers import RUPEE, P6Env, fund_capacity, listing_for_sale, p6_env
+from tests.integration.order_helpers import (
+    RUPEE,
+    P6Env,
+    fund_capacity,
+    listing_for_sale,
+    owner_sql,
+    p6_env,
+)
 from tests.integration.p8_helpers import ADMIN, PRICE, SUPER, admin_session
 from tests.integration.product_helpers import publish
 from tests.integration.referral_helpers import completed_purchase
@@ -255,7 +262,7 @@ async def test_a_rapid_price_jump_on_resale(db_urls: DbUrls) -> None:
             "SELECT signal_code FROM core.fraud_signals WHERE listing_id = :l",
             {"l": await listing_uuid(db_urls, listing)},
         )
-        assert ("RAPID_RELIST",) in signals
+        assert ("RAPID_RELIST",) not in signals  # D-118: no rule on how soon anyone resells
 
 
 async def test_no_category_price_limits_exist(db_urls: DbUrls) -> None:
@@ -268,3 +275,94 @@ async def test_no_category_price_limits_exist(db_urls: DbUrls) -> None:
     assert not {
         key for key in keys if any(t in key.lower() for t in ("photo", "video", "max_price"))
     }
+
+
+async def _signal_on_order(db_urls: DbUrls, order: str, seller: Account) -> None:
+    """A HIGH blocking signal from one order, as the verification records it."""
+    await owner_sql(
+        db_urls,
+        "INSERT INTO core.fraud_signals (id, order_id, user_id, signal_code, severity, blocking, "
+        "score, detail) SELECT gen_random_uuid(), o.id, u.id, 'IDENTICAL_EVIDENCE', 'HIGH', true, "
+        "80, '{}'::jsonb FROM core.orders o, core.users u WHERE o.public_id = :o "
+        "AND u.public_id = :u",
+        {"o": order, "u": seller.public_id},
+    )
+
+
+@pytest.mark.parametrize("verified_by", ["STAFF", "SYSTEM_MATCH"])
+async def test_a_signal_super_admin_already_cleared_does_not_freeze_a_listing(
+    db_urls: DbUrls, verified_by: str
+) -> None:
+    # Owner, D-121: once SUPER_ADMIN reviewed and verified an order, its signals no longer
+    # count against the parties. A signal no one reviewed still freezes the next listing, and
+    # the case then shows the evidence behind it.
+    async with p6_env(db_urls) as env:
+        await publish(db_urls, "fraud.risk", RISK)
+        seller, buyer = await env.member("clearedseller"), await env.member("clearedbuyer")
+        order, _ = await completed_purchase(env, buyer, seller, price=PRICE)
+        await _signal_on_order(db_urls, order, seller)
+        await owner_sql(
+            db_urls,
+            "UPDATE core.payments SET verified_by = :v, verified_by_staff_id = :s WHERE order_id = "
+            "(SELECT id FROM core.orders WHERE public_id = :o)",
+            {
+                "v": verified_by,
+                "s": "STF-SUPER0001" if verified_by == "STAFF" else None,
+                "o": order,
+            },
+        )
+        listing = await _awaiting(env, seller, PRICE)
+        await _run(db_urls)
+        status, controls = await _listing(db_urls, listing)
+        if verified_by == "STAFF":
+            assert (status, controls["FRAUD_RISK"]) == ("PUBLISHED", "PASSED")
+            return
+        assert (status, controls["FRAUD_RISK"]) == ("FROZEN", "FAILED")
+        detail = await execute(
+            db_urls.migrator,
+            "SELECT detail FROM core.risk_review_cases c "
+            "JOIN core.listings l ON l.id = c.subject_id "
+            "WHERE l.public_id = :l",
+            {"l": listing},
+        )
+        evidence = detail[0][0]["seller_signals"]
+        assert {"code": "IDENTICAL_EVIDENCE", "severity": "HIGH", "order_id": order} == {
+            k: evidence[0][k] for k in ("code", "severity", "order_id")
+        }
+        # What SUPER_ADMIN sees on the case: the listing, the seller and the same evidence.
+        from sqlalchemy import select  # noqa: PLC0415
+
+        from strading.admin_api.routes.moderation import _risk_case  # noqa: PLC0415
+        from strading.db.models.conduct import RiskReviewCase  # noqa: PLC0415
+
+        async with admin_session(db_urls) as session:
+            case = (
+                await session.execute(
+                    select(RiskReviewCase).where(RiskReviewCase.subject_type == "LISTING")
+                )
+            ).scalar_one()
+            shown = await _risk_case(session, case)
+        assert (shown.subject_id, shown.seller_id) == (listing, seller.public_id)
+        assert shown.evidence[0]["order_id"] == order
+        # The case page: the held listing with its price, and the order behind
+        # the signal, with both parties.
+        from strading.admin_api.routes.moderation import get_risk_review  # noqa: PLC0415
+
+        class _Db:
+            def transaction(self) -> object:
+                return admin_session(db_urls)
+
+        class _Request:  # no payment keys here: the masked values only
+            class app:  # noqa: N801
+                state = object()
+
+        page = (await get_risk_review(case.public_id, _Request(), SUPER, _Db())).data  # type: ignore[arg-type]
+        assert page is not None
+        assert page.listing is not None
+        assert page.product is not None
+        assert (page.listing.listing_id, page.listing.price.amount_paise) == (listing, PRICE)
+        assert page.seller is not None
+        assert page.seller.user_id == seller.public_id
+        [cited] = page.orders
+        assert cited.order_id == order
+        assert {cited.buyer.user_id, cited.seller.user_id} == {buyer.public_id, seller.public_id}

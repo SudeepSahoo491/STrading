@@ -38,6 +38,13 @@ trace. These limits are why an uncertain result never completes automatically.
 The score is the sum of the signal weights (0–100). Status: ``SUSPICIOUS`` at 40 or more,
 ``INCONCLUSIVE`` at 20 or more or when the analysis was limited, ``CLEAN`` below 20, ``FAILED``
 when the image could not be analysed at all.
+
+**Warnings (owner, D-119).** Re-saving, recompression and editor metadata are common on genuine
+screenshots (3 of the owner's 10 real ones were held for them alone), so they weigh 0: they are
+recorded as ``WARNING`` signals for staff and never hold an order by themselves. The accepted cost:
+a heavily recompressed image (quality below 50) cannot be checked by error-level analysis, so an
+edit in it is found only by the clone check, the reuse checks and the comparison with the other
+party's evidence.
 """
 
 from __future__ import annotations
@@ -51,7 +58,7 @@ if TYPE_CHECKING:
     import numpy as np
     from PIL import Image as PILImage
 
-ANALYSIS_VERSION: Final = "1"
+ANALYSIS_VERSION: Final = "2"  # D-119: re-saving and metadata are warnings only
 SUSPICIOUS_SCORE: Final = 40
 REVIEW_SCORE: Final = 20
 MIN_SIDE: Final = 200
@@ -77,12 +84,23 @@ _EDITORS: Final = (
     "meitu",
 )
 _WEIGHTS: Final[dict[str, int]] = {
-    "EDITING_SOFTWARE_METADATA": 30,
+    "EDITING_SOFTWARE_METADATA": 0,
     "ELA_REGION_INCONSISTENT": 40,
-    "LOW_QUALITY_RECOMPRESSION": 20,
-    "RE_ENCODED_FROM_JPEG": 20,
+    "LOW_QUALITY_RECOMPRESSION": 0,
+    "RE_ENCODED_FROM_JPEG": 0,
     "CLONE_REGION": 40,
     "ANALYSIS_LIMITED": 0,
+}
+# What staff see beside each signal (D-119): a WARNING never holds an order by itself, EVIDENCE
+# is a pixel-level sign of a pasted or copied region, LIMITED means the image could not be fully
+# analysed (that alone makes the result uncertain).
+_KINDS: Final[dict[str, str]] = {
+    "EDITING_SOFTWARE_METADATA": "WARNING",
+    "ELA_REGION_INCONSISTENT": "EVIDENCE",
+    "LOW_QUALITY_RECOMPRESSION": "WARNING",
+    "RE_ENCODED_FROM_JPEG": "WARNING",
+    "CLONE_REGION": "EVIDENCE",
+    "ANALYSIS_LIMITED": "LIMITED",
 }
 _STANDARD_LUMA: Final = (
     16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
@@ -100,7 +118,7 @@ class IntegrityReport:
 
 
 def _signal(code: str, **detail: Any) -> dict[str, Any]:
-    return {"code": code, "weight": _WEIGHTS[code], **detail}
+    return {"code": code, "weight": _WEIGHTS[code], "kind": _KINDS[code], **detail}
 
 
 def _editor_signal(image: PILImage.Image) -> dict[str, Any] | None:

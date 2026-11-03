@@ -215,7 +215,11 @@ async def test_duplicates_create_signals_never_verdicts(env: P4Env) -> None:
 
     await env.api.declare(bob, copy, {"origin_type": "ORIGINAL_CREATION", "declaration_version": 1})
     await env.api.submit(bob, copy)
-    summary = await execute(env.db_urls.migrator, "SELECT risk_summary FROM core.moderation_cases")
+    summary = await execute(
+        env.db_urls.admin,
+        "SELECT after_snapshot->'risk_summary' FROM audit.audit_logs "
+        "WHERE action = 'product.approved_automatically'",
+    )
     assert summary[0][0]["EXACT_SHA256"] == {"total": 1, "same_creator": 0}
     for response in env.api.responses:
         assert "EXACT_SHA256" not in response.text

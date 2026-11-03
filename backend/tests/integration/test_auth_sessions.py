@@ -54,6 +54,7 @@ PUBLIC_ROUTES = {
     "/v1/auth/register",
     "/v1/auth/refresh",
     "/v1/auth/referral-preview",
+    "/v1/config/public",  # D-119: maintenance mode, read before sign-in
 }
 
 

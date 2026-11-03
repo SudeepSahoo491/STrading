@@ -31,7 +31,10 @@ PUBLIC_FLOWS = {
     ("POST", "/v1/admin/auth/flow/phone"),
     ("POST", "/v1/admin/auth/flow/google"),
     ("POST", "/v1/admin/auth/flow/authenticator"),
+    ("POST", "/v1/admin/auth/flow/authenticator-code"),  # D-120 recovery step
     ("POST", "/v1/admin/auth/login/complete"),
+    ("POST", "/v1/admin/auth/android/login/complete"),
+    ("POST", "/v1/admin/auth/android/refresh"),
     ("POST", "/v1/admin/recovery"),
     ("POST", "/v1/admin/recovery/request"),
     ("POST", "/v1/admin/recovery/{recovery_id}/complete"),

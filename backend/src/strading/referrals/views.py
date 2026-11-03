@@ -14,7 +14,7 @@ from typing import Final, Literal
 
 from strading.core.envelope import MoneyOut, StrictModel
 
-COMMISSION_LABEL: Final = "Referral commission (platform reward). Not cash and not withdrawable."
+COMMISSION_LABEL: Final = "Referral commission"  # owner wording, D-124
 
 
 class ReferralCodeOut(StrictModel):

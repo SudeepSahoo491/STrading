@@ -37,6 +37,9 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/auth/step-up",
         "/v1/me",
         "/v1/consents",
+        "/v1/legal-documents/{document_type}",
+        # D-119: maintenance mode, read before sign-in.
+        "/v1/config/public",
         # P4: products, uploads and rights (D-047 item 1). /report arrived in P8 (D-048).
         "/v1/products",
         "/v1/uploads",
@@ -120,6 +123,9 @@ def test_schema_documents_health_and_error_envelope() -> None:
         # The owner's final P9 rules: My Tab's referral milestone boxes (D-080 item 8).
         "/v1/referral/milestones",
         "/v1/referral/milestones/{code}/claim",
+        # The welcome bonus the user claims (owner D-124).
+        "/v1/promotions/bonus",
+        "/v1/promotions/bonus/claim",
     }
     # P8: no behaviour, penalty, risk or restriction write endpoint for consumers (D-076);
     # scores, restrictions, penalties and risk classes are server decisions.

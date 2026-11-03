@@ -24,10 +24,11 @@ from __future__ import annotations
 import re
 import tempfile
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, time
 from pathlib import Path
-from typing import Final
+from statistics import median
+from typing import Any, Final
 
 from strading.media.errors import TransientError
 from strading.media.tools import ToolRunner
@@ -134,6 +135,8 @@ _MONTH_NUMBERS: Final = {
 _DATE_FORMS: Final = (
     # 12 Mar 2026 / 12 March, 2026
     re.compile(rf"\b(?P<d>\d{{1,2}})\s+(?P<mon>{_MONTHS})\s*,?\s+(?P<y>\d{{4}})\b", re.I),
+    # 26 Oct '26
+    re.compile(rf"\b(?P<d>\d{{1,2}})\s+(?P<mon>{_MONTHS})\s+['’‘`](?P<y>\d{{2}})\b", re.I),  # noqa: RUF001 - OCR returns curly quotes
     # Mar 12, 2026
     re.compile(rf"\b(?P<mon>{_MONTHS})\s+(?P<d>\d{{1,2}})\s*,?\s+(?P<y>\d{{4}})\b", re.I),
     # 2026-03-12
@@ -151,6 +154,10 @@ class OcrWord:
     block: int
     paragraph: int
     line: int
+    top: int = 0
+    height: int = 0
+    left: int = 0
+    width: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +183,7 @@ class OcrExtraction:
     utr_confidence: int | None = None
     amount_paise: int | None = None
     amount_confidence: int | None = None
+    # The other reading when a leading digit may be a misread rupee sign (₹1,720 as 21,720).
     route: str | None = None
     route_confidence: int | None = None
     provider: str | None = None
@@ -220,7 +228,17 @@ def parse_tsv(tsv: str) -> list[OcrWord]:
         if not text or conf < 0:
             continue
         words.append(
-            OcrWord(text, max(0, min(100, conf)), int(parts[2]), int(parts[3]), int(parts[4]))
+            OcrWord(
+                text,
+                max(0, min(100, conf)),
+                int(parts[2]),
+                int(parts[3]),
+                int(parts[4]),
+                int(parts[7]),
+                int(parts[9]),
+                int(parts[6]),
+                int(parts[8]),
+            )
         )
     return words
 
@@ -246,7 +264,29 @@ def _clean_token(raw: str) -> str | None:
     return token
 
 
+def _labelled_rrn(lines: list[OcrLine]) -> tuple[str, int] | None:
+    """A 12-digit reference beside or under a label. A copy icon or the word "Copy" after it, and
+    an app's own longer order ID elsewhere, do not change what the reference is."""
+    found: dict[str, int] = {}
+    for index, line in enumerate(lines):
+        label = _UTR_LABEL.search(line.text)
+        if label is None:
+            continue
+        beside = _RRN.search(line.text[label.end() :])
+        following = lines[index + 1] if index + 1 < len(lines) else None
+        below = None if following is None else _RRN.search(following.text)
+        match, source = (beside, line) if beside is not None else (below, following)
+        if match is not None and source is not None:
+            found[re.sub(r"\s", "", match.group(1))] = source.conf_of(match.group(1))
+    if len(found) != 1:
+        return None
+    return next(iter(found.items()))
+
+
 def _utr(lines: list[OcrLine]) -> tuple[str | None, int | None]:
+    rrn = _labelled_rrn(lines)
+    if rrn is not None:
+        return rrn
     labelled: list[tuple[str, int]] = []
     for index, line in enumerate(lines):
         label = _UTR_LABEL.search(line.text)
@@ -286,6 +326,238 @@ def to_paise(raw: str) -> int | None:
         return None
     paise = int(whole) * 100 + int(fraction.ljust(2, "0")[:2] or "0")
     return paise if paise > 0 else None
+
+
+def _explicit_currency(lines: list[OcrLine]) -> bool:
+    """The amount is written with Rs or INR, or the engine really returned a rupee sign."""
+    return any(_AMOUNT.search(line.text) for line in lines)
+
+
+# Reading an amount from a real screenshot. The engine's English model has no rupee sign: it comes
+# back as another symbol or as a leading digit (₹40 as 740, ₹1,720 as 21,720), and very large text
+# may be dropped. Each pass errs differently, so several passes vote. A clear symbol in front of the
+# number counts double. A leading digit that may be a misread rupee sign offers both readings. Plain
+# digits count only when they are taller than the page's text, which is how apps show the amount and
+# is what keeps badges, account tails and logos out. Only an amount at least two passes support is
+# accepted, and there is no limit on its size: the matcher then compares it with the order, so a
+# misreading can hold an order but cannot complete one.
+OCR_PASSES: Final[tuple[tuple[float, str], ...]] = ((0.5, "11"), (0.35, "11"), (1.0, "11"))
+_AMOUNT_ZONE: Final = 0.72  # banners and adverts sit below this share of the screen
+_MIN_PASSES: Final = 2
+_TALL: Final = 1.35  # plain digits this much taller than the page's usual text
+_TALL_CHARACTER: Final = 0.6  # of the word's tallest character; commas and points are shorter
+_BAR_SPAN: Final = 0.72  # of the character's width: a row this wide is a bar
+_MIN_CHARACTER: Final = 12  # pixels; anything smaller cannot show the sign's two bars
+_CROP_PAD: Final = 3
+_AMOUNT_TOKEN = re.compile(
+    r"^(?P<lead>[~<%=¥£€$&?#*{\[‘’'`^]?)"  # noqa: RUF001 - OCR returns curly quotes
+    r"(?P<num>[0-9]{1,3}(?:,[0-9]{2,3})+[0-9]?|[0-9]{1,9})"
+    r"(?P<fraction>\.[0-9]{1,3})?"
+    r"[^0-9A-Za-z)]{0,2}[0Oo@]?$"
+)
+_NOT_AN_AMOUNT = re.compile(
+    r"\b(?:balance|cashback|coins?|rewards?|offer|every\s+payment|get\s+up\s+to|save|earn|win)\b"
+    r"|[0-9]\s*=\s",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AmountVote:
+    paise: int | None
+    alternative_paise: int | None
+    confidence: int | None
+
+
+def _number(match: re.Match[str]) -> tuple[str, str]:
+    """``(number, fraction)`` as printed, without the tick some pages put after the amount."""
+    number = match.group("num")
+    groups = number.split(",")
+    if len(groups) > 1 and len(groups[-1]) == 4:
+        number = number[:-1]  # the tick after the amount, read as one more digit
+    return number, (match.group("fraction") or "")[:3]
+
+
+def _readings(match: re.Match[str]) -> list[tuple[int, int]]:
+    """``(paise, weight)`` for one number as the engine returned it."""
+    number, fraction = _number(match)
+    digits = number.replace(",", "")
+    whole = to_paise(digits + fraction)
+    if whole is None:
+        return []
+    if match.group("lead"):
+        return [(whole, 2)]
+    readings = [(whole, 1)]
+    # A rupee sign read as a digit always joins the first group: "2,129" cannot be one.
+    sign_may_lead = len(digits) > 1 and len(number.split(",")[0]) > 1
+    without_first = to_paise(digits[1:] + fraction) if sign_may_lead else None
+    if without_first is not None:
+        readings.append((without_first, 1))
+    if not fraction and "," not in number and len(digits) > 2 and digits.endswith("0"):
+        inner = to_paise(digits[1:-1])
+        if inner is not None:
+            readings.append((inner, 1))  # a misread rupee sign and tick around the number
+    return readings
+
+
+def _looks_like_money(match: re.Match[str], word: OcrWord, usual_height: float) -> bool:
+    number = match.group("num")
+    if match.group("lead") or match.group("fraction") or "," in number:
+        return True
+    return len(number) >= 2 and word.height >= usual_height * _TALL
+
+
+def vote_amount(passes: list[tuple[list[OcrWord], int]]) -> AmountVote:
+    """The amount several passes agree on. Each pass is its words and its image height."""
+    score: dict[int, int] = defaultdict(int)
+    supporters: dict[int, set[int]] = defaultdict(set)
+    for index, (words, height) in enumerate(passes):
+        limit = height * _AMOUNT_ZONE
+        usual_height = median([word.height for word in words if word.height > 0] or [0])
+        for line in group_lines(words):
+            text = line.text
+            if (
+                _NOT_AN_AMOUNT.search(text)
+                or _UTR_LABEL.search(text)
+                or _VPA.search(text)
+                or _TIME.search(text)
+                or any(form.search(text) for form in _DATE_FORMS)
+            ):
+                continue
+            for word in line.words:
+                match = _AMOUNT_TOKEN.match(word.text)
+                if match is None or (height and word.top > limit):
+                    continue
+                if not _looks_like_money(match, word, usual_height):
+                    continue
+                for paise, weight in _readings(match):
+                    score[paise] += weight
+                    supporters[paise].add(index)
+    ranked = sorted(
+        (paise for paise in score if len(supporters[paise]) >= _MIN_PASSES),
+        key=lambda paise: (-score[paise], -len(supporters[paise])),
+    )
+    if not ranked:
+        return AmountVote(None, None, None)
+    best = ranked[0]
+    twins = [paise for paise in ranked[1:] if _same_but_first_digit(best, paise)]
+    rival = next((paise for paise in ranked[1:] if score[paise] >= score[best] - 1), None)
+    if rival is not None and rival not in twins:
+        return AmountVote(None, None, None)  # two different amounts: leave it to staff
+    twin = rival if rival is not None else next(iter(twins), None)
+    return AmountVote(best, twin, 85 if len(supporters[best]) > _MIN_PASSES else 65)
+
+
+def _same_but_first_digit(a: int, b: int) -> bool:
+    longer, shorter = (str(a), str(b)) if a > b else (str(b), str(a))
+    return longer[1:] == shorter
+
+
+def _characters(crop: Any) -> list[list[list[bool]]]:
+    """The tall characters of one word, left to right, as rows of ink. Commas and points drop out
+    by height."""
+    from PIL import ImageOps  # noqa: PLC0415 - worker-only dependency
+
+    gray = ImageOps.grayscale(crop)
+    width, height = gray.size
+    pixels = gray.tobytes()
+    grid = [list(pixels[y * width : (y + 1) * width]) for y in range(height)]
+    border = grid[0] + grid[-1] + [row[0] for row in grid] + [row[-1] for row in grid]
+    background = median(border)
+    values = [value for row in grid for value in row]
+    darkest, lightest = min(values), max(values)
+    ink_dark = background - darkest >= lightest - background
+    cut = (background + (darkest if ink_dark else lightest)) / 2
+    ink = [[(v < cut) if ink_dark else (v > cut) for v in row] for row in grid]
+    glyphs: list[list[list[bool]]] = []
+    x = 0
+    while x < width:
+        if not any(row[x] for row in ink):
+            x += 1
+            continue
+        start = x
+        while x < width and any(row[x] for row in ink):
+            x += 1
+        rows = [y for y, row in enumerate(ink) if any(row[start:x])]
+        glyphs.append([row[start:x] for row in ink[rows[0] : rows[-1] + 1]])
+    tallest = max((len(glyph) for glyph in glyphs), default=0)
+    return [glyph for glyph in glyphs if len(glyph) >= tallest * _TALL_CHARACTER]
+
+
+def _bars(spans: list[float]) -> list[tuple[int, int]]:
+    bars: list[tuple[int, int]] = []
+    y = 0
+    while y < len(spans):
+        if spans[y] < _BAR_SPAN:
+            y += 1
+            continue
+        start = y
+        while y < len(spans) and spans[y] >= _BAR_SPAN:
+            y += 1
+        bars.append((start, y))
+    return bars
+
+
+def is_rupee_sign(glyph: list[list[bool]]) -> bool:
+    """Two bars across the top and a thin leg below: no digit has that shape in any font tested."""
+    height, width = len(glyph), len(glyph[0])
+    if width > height:
+        return False
+    spans = []
+    for row in glyph:
+        ink = [x for x, on in enumerate(row) if on]
+        spans.append((ink[-1] - ink[0] + 1) / width if ink else 0.0)
+    bars = _bars(spans)
+    if len(bars) < 2:
+        return False
+    first, second = bars[0], bars[1]
+    if first[0] > height * 0.10 or second[1] > height * 0.60 or second[0] <= first[1]:
+        return False
+    if any(start > height * 0.60 for start, _ in bars):
+        return False
+    return max(spans[int(height * 0.72) :]) <= 0.62
+
+
+def settle_leading_character(
+    image_path: Path, passes: list[tuple[list[OcrWord], int]], vote: AmountVote
+) -> AmountVote:
+    """A number whose first digit may be a misread rupee sign has two readings, and only the screen
+    can say which is right. The order amount never decides: that would let a larger payment pass
+    for a smaller order (D-114). An answer the pixels do not give leaves the amount unread."""
+    from PIL import Image  # noqa: PLC0415 - worker-only dependency
+
+    if vote.paise is None or vote.alternative_paise is None:
+        return vote
+    longer = max(vote.paise, vote.alternative_paise)
+    shorter = min(vote.paise, vote.alternative_paise)
+    with Image.open(image_path) as image:
+        full_height = image.height
+        for words, height in sorted(passes, key=lambda item: -item[1]):
+            scale = height / full_height if full_height else 1
+            for word in words:
+                match = _AMOUNT_TOKEN.match(word.text)
+                if match is None or match.group("lead") or word.width <= 0:
+                    continue
+                number, fraction = _number(match)
+                digits = number.replace(",", "")
+                if to_paise(digits + fraction) != longer:
+                    continue
+                box = (
+                    max(0, int(word.left / scale) - _CROP_PAD),
+                    max(0, int(word.top / scale) - _CROP_PAD),
+                    min(image.width, int((word.left + word.width) / scale) + _CROP_PAD),
+                    min(image.height, int((word.top + word.height) / scale) + _CROP_PAD),
+                )
+                glyphs = _characters(image.crop(box))
+                expected = len(digits) + len(fraction[1:])
+                if not glyphs or len(glyphs[0]) < _MIN_CHARACTER:
+                    continue
+                sign = is_rupee_sign(glyphs[0])
+                if len(glyphs) == expected:
+                    return AmountVote(shorter if sign else longer, None, vote.confidence)
+                if sign and len(glyphs) == expected + 1:  # the sign, then every digit that was read
+                    return AmountVote(longer, None, vote.confidence)
+    return AmountVote(None, None, None)
 
 
 def _amount(lines: list[OcrLine]) -> tuple[int | None, int | None]:
@@ -534,6 +806,20 @@ def extract(words: list[OcrWord]) -> OcrExtraction:
     )
 
 
+def scaled_copy(path: Path, workdir: Path, scale: float) -> Path:
+    """A resized copy: very large digits are read better smaller."""
+    from PIL import Image  # noqa: PLC0415 - worker-only dependency
+
+    with Image.open(path) as image:
+        resized = image.resize(
+            (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    out = Path(tempfile.mkstemp(prefix="ocr-pass-", suffix=".png", dir=workdir)[1])
+    resized.save(out, format="PNG")
+    return out
+
+
 def prepare_image(path: Path, workdir: Path) -> Path:
     """Greyscale; dark screenshots inverted; small images upscaled for OCR."""
     from PIL import Image, ImageOps  # noqa: PLC0415 - worker-only dependency
@@ -578,4 +864,34 @@ class EvidenceOcrService:
             return "unavailable", OcrExtraction(status="FAILED")
         if result.returncode != 0:
             return version, OcrExtraction(status="FAILED")
-        return version, extract(parse_tsv(result.stdout.decode("utf-8", "replace")))
+        words = parse_tsv(result.stdout.decode("utf-8", "replace"))
+        extraction = extract(words)
+        if extraction.status == "UNREADABLE" or _explicit_currency(group_lines(words)):
+            return version, extraction
+        passes = await self._passes(prepared, workdir, words)
+        vote = settle_leading_character(prepared, passes, vote_amount(passes))
+        return version, replace(
+            extraction, amount_paise=vote.paise, amount_confidence=vote.confidence
+        )
+
+    async def _passes(
+        self, prepared: Path, workdir: Path, words: list[OcrWord]
+    ) -> list[tuple[list[OcrWord], int]]:
+        """The main pass plus the rescaled ones. A failed pass only means one vote fewer."""
+        from PIL import Image  # noqa: PLC0415 - worker-only dependency
+
+        with Image.open(prepared) as image:
+            height = image.height
+        passes = [(words, height)]
+        for scale, layout in OCR_PASSES:
+            try:
+                copy = scaled_copy(prepared, workdir, scale)
+                result = await self._tools.run(
+                    ENGINE, str(copy), "stdout", "-l", "eng", "--psm", layout, "tsv"
+                )
+            except (TransientError, OSError, ValueError):
+                continue
+            if result.returncode == 0:
+                page = parse_tsv(result.stdout.decode("utf-8", "replace"))
+                passes.append((page, int(height * scale)))
+        return passes

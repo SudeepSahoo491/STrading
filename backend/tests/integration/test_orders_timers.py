@@ -1,5 +1,6 @@
 """Seller-evidence timers, behaviour points and the red flag (§0A, §17, §18, §21A; D-056,
-D-062 item 5): 12 h freeze and -2, 48 h -2, every further 24 h -2, floor 4, a case at 4."""
+D-062 item 5): 12 h freeze and -2, 48 h -2, every further 24 h -2, floor 4, a case at 4. The late
+window (owner, D-119): evidence from 16 h to 64 h, always reviewed; a case when it closes."""
 
 from __future__ import annotations
 
@@ -140,19 +141,37 @@ async def test_evidence_submitted_in_time_but_still_being_checked_is_not_penaliz
         assert await _events(env, seller_id) == []
 
 
-async def test_late_evidence_proceeds_but_the_frozen_settlement_stays_frozen(
+async def _clock_back_minutes(env: P6Env, order_uuid: object, minutes: int) -> None:
+    await owner_sql(
+        env.db_urls,
+        "UPDATE core.orders SET seller_evidence_clock_started_at = "
+        "now() - make_interval(mins => :m), "
+        "buyer_evidence_accepted_at = now() - make_interval(mins => :m) WHERE id = :o",
+        {"m": minutes, "o": order_uuid},
+    )
+
+
+async def _cases(env: P6Env, order_uuid: object) -> list[tuple[str, list[str]]]:
+    rows = await execute(
+        env.db_urls.migrator,
+        "SELECT status, reasons FROM core.payment_review_cases WHERE order_id = :o",
+        {"o": order_uuid},
+    )
+    return [(row[0], list(row[1])) for row in rows]
+
+
+async def test_late_evidence_goes_to_super_admin_and_the_settlement_stays_frozen(
     db_urls: DbUrls,
 ) -> None:
     async with p6_env(db_urls) as env:
         seller, _, order_id, row = await _awaiting_seller(env)
-        await _clock_back(env, row["id"], 13)
+        await _clock_back(env, row["id"], 17)
         await run_jobs(db_urls)  # the 12 h step: freeze and -2
         await submit_evidence(env, seller, order_id, "SELLER", amount_paise=PRICE)
         row = await order_row(env, order_id)
-        # D-056 item d: late evidence goes on to verification, never completes automatically,
-        # and the settlement is not unfrozen by it. D-068: the failed check is held in
-        # VERIFYING (no staff case) until someone asks for help.
-        assert row["status"] == "VERIFYING"
+        # D-119: late evidence never completes by itself; a case opens at once, without anyone
+        # asking for help. D-056 item d: the settlement is not unfrozen by it.
+        assert row["status"] == "UNDER_REVIEW"
         assert (
             await scalar(
                 env, "SELECT status FROM ledger.settlements WHERE order_id = :o", {"o": row["id"]}
@@ -166,12 +185,103 @@ async def test_late_evidence_proceeds_but_the_frozen_settlement_stays_frozen(
             {"o": row["id"]},
         )
         assert "SELLER_EVIDENCE_LATE" in reasons
-        cases = await scalar(
-            env,
-            "SELECT count(*) FROM core.payment_review_cases WHERE order_id = :o",
-            {"o": row["id"]},
+        cases = await _cases(env, row["id"])
+        assert len(cases) == 1
+        assert cases[0][0] == "OPEN"
+        assert "LATE_SELLER_EVIDENCE" in cases[0][1]
+        # No purchase reward, licence or sale was written (§56).
+        licences = await scalar(
+            env, "SELECT count(*) FROM core.licenses WHERE original_order_id = :o", {"o": row["id"]}
         )
-        assert cases == 0
+        assert licences == 0
+
+
+@pytest.mark.parametrize(
+    ("minutes", "allowed"),
+    [
+        (12 * 60 - 1, True),  # just before the deadline
+        (12 * 60, False),  # the deadline
+        (12 * 60 + 1, False),
+        (16 * 60 - 1, False),  # just before the late window
+        (16 * 60, True),  # it opens
+        (16 * 60 + 1, True),
+        (64 * 60 - 1, True),  # just before it closes
+        (64 * 60, False),  # it closes
+        (64 * 60 + 1, False),
+    ],
+)
+async def test_the_seller_window_boundaries(db_urls: DbUrls, minutes: int, allowed: bool) -> None:
+    async with p6_env(db_urls) as env:
+        seller, _, order_id, row = await _awaiting_seller(env)
+        await _clock_back_minutes(env, row["id"], minutes)
+        grant = await env.api.evidence_upload(seller, order_id)
+        assert (grant.status_code == 201) is allowed, grant.text
+        if not allowed:
+            code = grant.json()["error"]["code"]
+            assert code == ("EVIDENCE_WINDOW_CLOSED" if minutes >= 64 * 60 else "CONFLICT_STATE")
+
+
+async def test_the_backend_refuses_a_submission_outside_the_window(db_urls: DbUrls) -> None:
+    # The upload grant was issued in time; the submission itself is checked again.
+    async with p6_env(db_urls) as env:
+        seller, _, order_id, row = await _awaiting_seller(env)
+        grant = await env.api.evidence_upload(seller, order_id)
+        upload_id = str(grant.json()["data"]["upload_id"])
+        await _clock_back(env, row["id"], 13)
+        submitted = await env.api.submit(
+            seller, order_id, "SELLER", upload_id=upload_id, amount_paise=PRICE
+        )
+        assert submitted.status_code == 409
+        assert "late evidence" in submitted.json()["error"]["message"]
+
+
+async def test_the_seller_sees_when_late_evidence_opens(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        seller, buyer, order_id, row = await _awaiting_seller(env)
+        await _clock_back(env, row["id"], 13)
+        data = (await env.api.get(f"/v1/orders/{order_id}", seller)).json()["data"]
+        assert data["next_action"] == "WAIT_FOR_LATE_WINDOW"
+        assert data["seller_late_window"]["state"] == "NOT_YET"
+        await _clock_back(env, row["id"], 20)
+        data = (await env.api.get(f"/v1/orders/{order_id}", seller)).json()["data"]
+        assert (data["next_action"], data["seller_late_window"]["state"]) == (
+            "SUBMIT_EVIDENCE",
+            "LATE",
+        )
+        await _clock_back(env, row["id"], 65)
+        data = (await env.api.get(f"/v1/orders/{order_id}", seller)).json()["data"]
+        assert (data["next_action"], data["seller_late_window"]["state"]) == (
+            "WAIT_FOR_VERIFICATION",
+            "CLOSED",
+        )
+        # The buyer never sees the seller's window.
+        buyer_view = (await env.api.get(f"/v1/orders/{order_id}", buyer)).json()["data"]
+        assert buyer_view["seller_late_window"] is None
+
+
+async def test_a_closed_window_opens_one_case_and_the_steps_continue(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        seller, _, order_id, row = await _awaiting_seller(env)
+        seller_id = await user_id(db_urls, seller.public_id)
+        await _clock_back(env, row["id"], 65)
+        await run_jobs(db_urls)
+        cases = await _cases(env, row["id"])
+        assert cases == [("OPEN", ["SELLER_EVIDENCE_WINDOW_CLOSED"])]
+        await run_jobs(db_urls)  # retried: still one case
+        assert len(await _cases(env, row["id"])) == 1
+        # The penalty steps are unchanged (D-059): 12 h and 48 h are due at 65 h.
+        assert [event[0] for event in await _events(env, seller_id)] == [
+            "SELLER_EVIDENCE_12H",
+            "SELLER_EVIDENCE_48H",
+        ]
+        assert (await order_row(env, order_id))["status"] == "AWAITING_SELLER_EVIDENCE"
+        notices = await execute(
+            db_urls.migrator,
+            "SELECT event_type FROM ops.outbox_events "
+            "WHERE event_type = 'seller.late_window_closed' AND aggregate_id = :o",
+            {"o": order_id},
+        )
+        assert len(notices) == 1
 
 
 async def test_a_staff_cancellation_stops_the_timer(db_urls: DbUrls) -> None:

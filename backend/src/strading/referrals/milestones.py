@@ -3,9 +3,9 @@
 Three independent boxes, each claimable exactly once when the caller's number of **direct
 referrals that have completed a purchase** reaches its threshold:
 
-* A: 50 completed direct referrals → ₹3,500;
-* B: 80 → ₹6,000;
-* C: 150 → ₹10,000 (at most ₹19,500 in all).
+* A: 4 completed direct referrals → ₹400;
+* B: 12 → ₹1,200;
+* C: 30 → ₹3,000 (at most ₹4,600 in all; owner D-124, migration 0028; D-080 had 50/80/150).
 
 The amounts are **resale-capacity credits only** (``REFERRAL_MILESTONE``): never cash, never
 withdrawable, never a checkout balance, never paid to a seller and not part of "Total
@@ -37,10 +37,7 @@ from strading.db.models.referrals import Referral, ReferralMilestone, ReferralMi
 from strading.ops.outbox import enqueue_event
 
 MilestoneStatus = Literal["LOCKED", "CLAIMABLE", "CLAIMED"]
-NOTE: Final = (
-    "Resale-capacity credit only: not cash, not withdrawable, not usable at checkout and not "
-    "part of Total Reward."
-)
+NOTE: Final = "Resale-capacity credit only: not cash, not withdrawable."  # owner wording, D-124
 _CLAIM = text(
     "SELECT o_claim_public_id, o_amount_paise, o_completed, o_adjustment_public_id "
     "FROM ledger.claim_referral_milestone(:user_id, :code, :actor)"

@@ -272,7 +272,7 @@ async def test_concurrent_buyers_get_exactly_one_hold(db_urls: DbUrls) -> None:
                 return exc.code.value
 
         outcomes = await asyncio.gather(*(try_hold(b) for b in buyers))
-        assert sorted(outcomes) == ["LISTING_UNAVAILABLE"] * 7 + ["held"]
+        assert sorted(outcomes) == ["ORDER_ALREADY_LOCKED"] * 7 + ["held"]
         assert (await env.api.discover(alice)).json()["data"]["items"] == []
         # The seller can never hold their own listing.
         with pytest.raises(AppError):

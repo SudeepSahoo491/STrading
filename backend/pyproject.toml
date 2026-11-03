@@ -23,7 +23,7 @@ dependencies = [
 media = [
     "defusedxml>=0.7.1",
     "numpy>=2.3",
-    "pillow>=11.3",
+    "pillow>=13.0",
 ]
 
 [dependency-groups]
@@ -38,7 +38,7 @@ dev = [
   "pip-audit>=2.7",
   "testcontainers[postgres,redis]>=4.8",
   "pre-commit>=3.8",
-  "pillow>=11.3",
+  "pillow>=13.0",
   "numpy>=2.3",
 ]
 

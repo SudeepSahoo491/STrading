@@ -146,8 +146,10 @@ class _Walk:
         row = await order_row(self.env, self.order_id)
         await owner_sql(
             self.env.db_urls,
-            "UPDATE core.orders SET seller_evidence_clock_started_at = now() - interval '13 hours',"
-            " buyer_evidence_accepted_at = now() - interval '13 hours' WHERE id = :o",
+            # 17 h: past the 12-hour step and inside the late window (D-119), so the walk can
+            # still send seller evidence afterwards.
+            "UPDATE core.orders SET seller_evidence_clock_started_at = now() - interval '17 hours',"
+            " buyer_evidence_accepted_at = now() - interval '17 hours' WHERE id = :o",
             {"o": row["id"]},
         )
         await run_jobs(self.env.db_urls)

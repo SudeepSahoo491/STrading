@@ -19,8 +19,6 @@ RECIPROCAL_TRADE               HIGH      yes       the seller bought from this b
 CIRCULAR_TRADE                 HIGH      yes       A → B → C → A in the window (§42)
 REPEATED_PAIR                  MEDIUM    yes       the same buyer and seller traded repeatedly
 NEAR_DUPLICATE_UTR             MEDIUM    yes       the UTR differs by one character from another
-RAPID_RESALE                   MEDIUM    yes       the seller resells a licence acquired just now
-ROLE_SWITCHING                 MEDIUM    yes       rapid buying and selling by the same account
 SHARED_NETWORK                 LOW       no        the same coarse network (common under CGNAT)
 REPETITIVE_AMOUNTS             LOW       no        many sales of the same amount in a short time
 =============================  ========  ========  =============================================
@@ -115,16 +113,6 @@ _CIRCULAR = text(
     LIMIT 1
     """
 )
-_LICENCE_ISSUED = text("SELECT issued_at FROM core.licenses WHERE id = :licence")
-_ROLE_COUNTS = text(
-    """
-    SELECT
-      (SELECT count(*) FROM core.orders WHERE buyer_user_id = :u AND status = 'COMPLETED'
-         AND completed_at >= :since) AS bought,
-      (SELECT count(*) FROM core.orders WHERE seller_user_id = :u AND status = 'COMPLETED'
-         AND completed_at >= :since) AS sold
-    """
-)
 _SAME_AMOUNT = text(
     """
     SELECT count(*) FROM core.orders
@@ -166,7 +154,7 @@ class FraudSignalService:
     def __init__(self, policy: FraudSignalPolicy) -> None:
         self._policy = policy
 
-    async def evaluate(  # noqa: PLR0912 - one branch per signal in the table above
+    async def evaluate(
         self, session: AsyncSession, order: Order, *, utr: str | None, now: datetime
     ) -> list[Signal]:
         p = self._policy
@@ -206,18 +194,6 @@ class FraudSignalService:
         since_circular = now - timedelta(days=p.circular_window_days)
         if (await session.execute(_CIRCULAR, {**pair, "since": since_circular})).first():
             add("CIRCULAR_TRADE", "HIGH", blocking=True)
-        if order.source_license_id is not None:
-            issued: datetime | None = (
-                await session.execute(_LICENCE_ISSUED, {"licence": order.source_license_id})
-            ).scalar_one_or_none()
-            if issued is not None and issued >= now - timedelta(hours=p.rapid_resale_hours):
-                add("RAPID_RESALE", "MEDIUM", blocking=True)
-        since_roles = now - timedelta(hours=p.role_switch_window_hours)
-        for user in (buyer, seller):
-            counts = (await session.execute(_ROLE_COUNTS, {"u": user, "since": since_roles})).one()
-            if counts.bought >= p.role_switch_min_each and counts.sold >= p.role_switch_min_each:
-                add("ROLE_SWITCHING", "MEDIUM", blocking=True)
-                break
         since_amounts = now - timedelta(days=p.repetitive_amount_window_days)
         same: int = (
             await session.execute(

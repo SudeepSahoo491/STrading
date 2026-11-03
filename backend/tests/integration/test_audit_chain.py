@@ -19,8 +19,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 # policies and the upload, listing step-up, preview and reserved-username policies (0008), and
 # the referral commission policy and the first-1000 campaign (0009), and the behaviour
 # recovery, referral accountability and fraud risk policies (0010), upload rules version 2
-# (0011) and referral commission version 2 without the delay (0012, D-080).
-SEED_ROWS = 27
+# (0011) and referral commission version 2 without the delay (0012, D-080), and the bonus and
+# milestone terms change (0028, D-124).
+SEED_ROWS = 28
 
 
 async def _verify(url: str) -> tuple[bool, int, int | None, str | None]:

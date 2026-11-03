@@ -55,7 +55,7 @@ from strading.db.models.products import ModerationCase, Product
 from strading.fraud import risk, signals
 from strading.fraud.policies import RISK_KEY, FraudRiskPolicy
 from strading.listings import controls, lifecycle
-from strading.orders.policies import FRAUD_SIGNALS_KEY, FraudSignalPolicy, required
+from strading.orders.policies import required
 
 ACTOR: Final = Actor.system("listing-checks")
 SOURCE: Final = "P8"
@@ -85,7 +85,6 @@ _STOLEN = text(
     WHERE v.product_id = :product AND NOT m.same_creator
     """
 )
-_LICENCE_ISSUED = text("SELECT issued_at FROM core.licenses WHERE id = :licence")
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,21 +229,6 @@ async def _fraud(
             dedupe_key=f"STOLEN_CONTENT_MATCH:{listing.id}:{kind}",
             detail={"kind": kind},
         )
-    if listing.source_license_id is not None:
-        rapid = (await required(session, FRAUD_SIGNALS_KEY, FraudSignalPolicy)).value
-        issued: datetime | None = (
-            await session.execute(_LICENCE_ISSUED, {"licence": listing.source_license_id})
-        ).scalar_one_or_none()
-        if issued is not None and issued >= now - timedelta(hours=rapid.rapid_resale_hours):
-            components.append(("RAPID_RELIST", "MEDIUM"))
-            await signals.record(
-                session,
-                code="RAPID_RELIST",
-                severity="MEDIUM",
-                user_id=listing.seller_user_id,
-                listing_id=listing.id,
-                dedupe_key=f"RAPID_RELIST:{listing.id}",
-            )
     await signals.account_signals(session, user_id=listing.seller_user_id, policy=policy, now=now)
     seller_class, seller_signals = await risk.classify_user(
         session, listing.seller_user_id, policy=policy, now=now
@@ -256,6 +240,13 @@ async def _fraud(
         "components": [{"code": c, "class": s} for c, s in components],
         "seller_class": seller_class,
     }
+    if seller_class != "LOW":
+        # D-121: the evidence behind the seller's risk, so the case can be resolved.
+        detail["seller_signals"] = await risk.signal_evidence(
+            session,
+            listing.seller_user_id,
+            since=now - timedelta(days=policy.signal_lookback_days),
+        )
     case_id: uuid.UUID | None = None
     case_public: str | None = None
     if classification == "HIGH":

@@ -21,6 +21,9 @@ case is opened automatically**. A held order goes to ``UNDER_REVIEW`` with a pay
 only when a party asks for help (``request_review``) or staff open it on a customer's request.
 Each ``VERIFYING`` order is verified once: its evidence cannot change while it waits. The system
 **never rejects automatically** (D-060): rejection is a staff decision.
+
+Two exceptions open a case by themselves: an amount-only mismatch (D-078 item 3) and seller
+evidence sent after the 12-hour deadline (owner, D-119).
 """
 
 from __future__ import annotations
@@ -88,12 +91,22 @@ logger = logging.getLogger(__name__)
 ACTOR: Final = Actor.system("transaction-verification")
 
 
+def _seller_amount(seller: _Side, ocr: OcrFacts | None, minimum: int) -> int | None:
+    """The seller types no amount (D-111): it is what OCR read with confidence, otherwise
+    nothing, and nothing can never complete an order."""
+    if seller.amount_paise is not None:
+        return seller.amount_paise
+    if ocr is None or ocr.amount_paise is None or (ocr.amount_confidence or 0) < minimum:
+        return None
+    return ocr.amount_paise
+
+
 @dataclass(frozen=True, slots=True)
 class _Side:
     submission_id: uuid.UUID
     role: str
     utr: str
-    amount_paise: int
+    amount_paise: int | None
     route: str
     created_at: datetime
     file_id: uuid.UUID | None
@@ -162,6 +175,7 @@ class EvidenceMatchAdapter:
         self.policy: MatchingPolicy | None = None
         # The amount both parties reported as paid (used only when it alone is the problem).
         self.agreed_amount_paise: int | None = None
+        self.late_seller_evidence = False
 
     async def _side(self, session: AsyncSession, order_id: uuid.UUID, role: str) -> _Side | None:
         row = (
@@ -289,8 +303,6 @@ class EvidenceMatchAdapter:
         seller = await self._side(session, order.id, "SELLER")
         if buyer is None or seller is None:
             return MatchResult("INCONCLUSIVE", ())
-        if buyer.amount_paise == seller.amount_paise:
-            self.agreed_amount_paise = buyer.amount_paise
         instruction = (
             await session.execute(
                 select(ManualPaymentInstruction).where(
@@ -341,6 +353,10 @@ class EvidenceMatchAdapter:
             and clock is not None
             and seller.created_at < clock + timedelta(hours=freeze_hours)
         )
+        # D-119: evidence sent after the deadline always goes to SUPER_ADMIN.
+        self.late_seller_evidence = clock is not None and seller.created_at >= clock + timedelta(
+            hours=freeze_hours
+        )
         statement = (
             await session.execute(
                 select(SellerPaymentStatement.id)
@@ -351,6 +367,9 @@ class EvidenceMatchAdapter:
         buyer_ocr = await self._ocr(session, buyer.file_id)
         seller_ocr = await self._ocr(session, seller.file_id)
         minimum = policy.ocr_min_confidence
+        seller_amount = _seller_amount(seller, seller_ocr, minimum)
+        if buyer.amount_paise == seller_amount:
+            self.agreed_amount_paise = buyer.amount_paise
         facts = MatchFacts(
             order_amount_paise=order.amount_paise,
             instruction_route=instruction.route,
@@ -365,7 +384,7 @@ class EvidenceMatchAdapter:
             seller=SideEvidence(
                 "SELLER",
                 seller.utr,
-                seller.amount_paise,
+                seller_amount,
                 seller.route,
                 seller_ocr,
                 await self._integrity(session, seller.file_id),
@@ -379,6 +398,8 @@ class EvidenceMatchAdapter:
             seller_evidence_on_time=on_time,
             not_received_statement=statement is not None,
             ocr_min_confidence=policy.ocr_min_confidence,
+            amount_tolerance_paise=policy.amount_tolerance_paise,
+            time_tolerance_minutes=policy.time_tolerance_minutes,
             integrity_block_score=policy.integrity_block_score,
             integrity_review_score=policy.integrity_review_score,
             instruction=InstructionFacts(
@@ -464,7 +485,9 @@ class TransactionVerificationService:
     ) -> None:
         self._adapter_factory = adapter_factory
 
-    async def verify_order(self, session: AsyncSession, order_id: uuid.UUID, now: datetime) -> str:
+    async def verify_order(  # noqa: PLR0911 - one outcome per path
+        self, session: AsyncSession, order_id: uuid.UUID, now: datetime
+    ) -> str:
         """Verify one ``VERIFYING`` order. Returns the outcome (for logs and tests)."""
         order = await lock_order(session, order_id)
         if order.status != "VERIFYING":
@@ -528,6 +551,9 @@ class TransactionVerificationService:
                 return "COMPLETED"
             await session.refresh(order)
         paid = getattr(adapter, "agreed_amount_paise", None)
+        if getattr(adapter, "late_seller_evidence", False):
+            await self._late_review(session, order, reasons)
+            return "UNDER_REVIEW"
         if amount_only_mismatch(result) and paid is not None:
             await self._auto_review(session, order, reasons, paid)
             return "UNDERPAID" if paid < order.amount_paise else "UNDER_REVIEW"
@@ -612,6 +638,33 @@ class TransactionVerificationService:
             payload={"order_id": order.public_id, "case_id": case_public_id},
         )
 
+    async def _late_review(self, session: AsyncSession, order: Order, reasons: list[str]) -> None:
+        """The seller sent evidence after the deadline (owner, D-119). It never completes by
+        itself, and nobody has to ask for help first: a review case opens at once with both
+        parties' evidence. The settlement stays frozen from the 12-hour step."""
+        case_public_id = await open_review_case(
+            session, order, reasons=[*reasons, LATE_SELLER_EVIDENCE], priority=60
+        )
+        await move_order(session, order, "UNDER_REVIEW", actor=ACTOR, reason=LATE_SELLER_EVIDENCE)
+        await verification_event(
+            session, order.id, LATE_SELLER_EVIDENCE, actor=ACTOR.actor_id or "system"
+        )
+        await record_audit(
+            session,
+            actor=ACTOR,
+            action="payment.review_opened_automatically",
+            resource_type="order",
+            resource_id=order.public_id,
+            after={"case_id": case_public_id, "reasons": reasons, "kind": LATE_SELLER_EVIDENCE},
+        )
+        await enqueue_event(
+            session,
+            aggregate_type="order",
+            aggregate_id=order.public_id,
+            event_type="payment.review_opened",
+            payload={"order_id": order.public_id, "case_id": case_public_id},
+        )
+
     async def _hold(
         self, session: AsyncSession, order: Order, result: MatchResult, reasons: list[str]
     ) -> None:
@@ -647,6 +700,8 @@ class TransactionVerificationService:
 
 HELD_RESULTS: Final = frozenset({"MISMATCHED", "INCONCLUSIVE"})
 AMOUNT_MISMATCH_REVIEW: Final = "AMOUNT_MISMATCH_AUTO_REVIEW"
+LATE_SELLER_EVIDENCE: Final = "LATE_SELLER_EVIDENCE"
+SELLER_WINDOW_CLOSED: Final = "SELLER_EVIDENCE_WINDOW_CLOSED"
 
 
 async def latest_verification(

@@ -150,6 +150,11 @@ class Settings(BaseSettings):
     admin_session_idle_seconds: int = Field(default=900, ge=60, le=900)
     admin_session_absolute_seconds: int = Field(default=8 * 3600, ge=600, le=8 * 3600)
     admin_step_up_max_age_seconds: int = Field(default=300, ge=60, le=900)
+    # The Android Super Admin app (owner D-083 item 3): at most 12 hours; settings may shorten it.
+    admin_android_session_seconds: int = Field(default=12 * 3600, ge=600, le=12 * 3600)
+    admin_android_access_ttl_seconds: int = Field(default=600, ge=60, le=900)
+    # A refresh whose response was lost may be retried, with a new signature, this long (D-106).
+    admin_android_refresh_grace_seconds: int = Field(default=60, ge=0, le=120)
     admin_flow_ttl_seconds: int = Field(default=600, ge=120, le=1800)
     # The admin web's origin(s); same-origin requests are always allowed (CSRF defence, §49).
     admin_allowed_origins: frozenset[str] = frozenset()

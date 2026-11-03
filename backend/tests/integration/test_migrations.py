@@ -80,6 +80,19 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0013_private_override_actions",
         "0014_staff_identity",
         "0015_device_delivery_sessions",
+        "0016_android_admin_sessions",
+        "0017_legal_documents",
+        "0018_seller_amount_from_ocr",
+        "0019_time_tolerance",
+        "0020_ocr_amount_alternative",
+        "0021_drop_ocr_alternative",
+        "0022_evidence_retention",
+        "0023_approve_original_product",
+        "0024_seller_late_window",
+        "0025_recovery_methods",
+        "0026_action_password",
+        "0027_listing_lifetime",
+        "0028_bonus_claim_rules",
     ]
     for revision in revisions:
         command.upgrade(config, revision)
@@ -154,4 +167,4 @@ async def test_seed_audit_rows_form_a_valid_chain(db_urls: DbUrls) -> None:
     # policies (0008), the referral commission policy and the first-1000 campaign (0009), and
     # the behaviour recovery, referral accountability and fraud risk policies (0010), upload
     # rules version 2 (0011) and referral commission version 2 without the delay (0012, D-080).
-    assert result.rows_checked == 27
+    assert result.rows_checked == 28  # + the D-124 terms change (0028)

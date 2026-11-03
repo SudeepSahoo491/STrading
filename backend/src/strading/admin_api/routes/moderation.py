@@ -8,10 +8,10 @@ and no new heuristic is added (§40, SECURITY_MODEL §12).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,7 @@ from strading.admin_api.common import (
     public_id,
 )
 from strading.admin_api.deps import Db, require
+from strading.audit.writer import record_audit
 from strading.auth.staff import StaffPrincipal
 from strading.core.envelope import MoneyOut, StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
@@ -37,12 +38,24 @@ from strading.db.models.behaviour import FraudSignal
 from strading.db.models.conduct import ContentReport, RiskReviewCase
 from strading.db.models.identity import User
 from strading.db.models.listings import Listing
+from strading.db.models.orders import (
+    ListingPaymentDestination,
+    ManualPaymentInstruction,
+    Order,
+    PayoutDestination,
+)
 from strading.db.models.products import ModerationCase, Product
 from strading.db.models.reviews import ProductReview
+from strading.fraud import risk
 from strading.fraud.listing_checks import decide_listing_review
+from strading.fraud.policies import RISK_KEY, FraudRiskPolicy
 from strading.listings.staff import Decision, decide_product_moderation
+from strading.orders.policies import required
+from strading.payments.vault import PaymentDataVault
 from strading.reports import staff as reports
 from strading.reviews import staff as reviews
+from strading.support import attachments
+from strading.support.views import AttachmentOut
 
 router = APIRouter(prefix="/v1/admin", tags=["admin-moderation"])
 
@@ -54,6 +67,7 @@ Reviews = Annotated[StaffPrincipal, Depends(require("reviews.manage"))]
 ReadFraud = Annotated[StaffPrincipal, Depends(require("fraud.read"))]
 ManageFraud = Annotated[StaffPrincipal, Depends(require("fraud.manage"))]
 Status = Annotated[str | None, Query(pattern=r"^[A-Z_]{3,32}$")]
+_DETAIL_ROWS = 50  # listings, orders and other reports shown on one report
 
 
 class ProductItem(StrictModel):
@@ -124,11 +138,95 @@ class ReportList(StrictModel):
     next_cursor: str | None
 
 
+class UserRef(StrictModel):
+    user_id: str
+    username: str
+    status: str
+
+
+class DestinationRef(StrictModel):
+    """A seller's payment destination, masked as in the seller's own list (§88)."""
+
+    destination_id: str
+    type: str
+    status: str
+    beneficiary_name: str | None
+    account_last4: str | None
+    ifsc: str | None
+    upi_vpa_masked: str | None
+    # D-123 (owner): SUPER_ADMIN sees the full account number and UPI ID (audited).
+    account_number: str | None = None
+    upi_vpa: str | None = None
+
+
+class ReportListing(StrictModel):
+    listing_id: str
+    listing_type: str
+    status: str
+    price: MoneyOut
+    seller: UserRef
+    published_at: datetime | None
+    payment_destinations: list[DestinationRef]
+
+
+class ReportOrder(StrictModel):
+    order_id: str
+    listing_id: str
+    status: str
+    amount: MoneyOut
+    payment_route: str
+    destination_id: str | None
+    buyer: UserRef
+    seller: UserRef
+    created_at: datetime
+
+
+class ReportProduct(StrictModel):
+    product_id: str
+    title: str
+    product_type: str
+    status: str
+    moderation_status: str
+    creator: UserRef
+
+
+class OtherReport(StrictModel):
+    report_id: str
+    category: str
+    reason: str | None
+    status: str
+    reporter: UserRef
+    created_at: datetime
+
+
+class ReportDetail(StrictModel):
+    """Everything SUPER_ADMIN needs to decide a report by eye (D-121): the report and its files,
+    the product, every listing with its price and payment destinations, the product's orders and
+    the other reports on it."""
+
+    report_id: str
+    category: str
+    reason: str | None
+    status: str
+    case_id: str
+    case_status: str
+    case_blocking: bool
+    reported_listing_id: str | None
+    created_at: datetime
+    reporter: UserRef
+    attachments: list[AttachmentOut]
+    product: ReportProduct
+    listings: list[ReportListing]
+    orders: list[ReportOrder]
+    other_reports: list[OtherReport]
+
+
 class ReportActionIn(StrictModel):
     action: Literal["ESCALATE", "CLOSE"]
     status: Literal["UNDER_REVIEW", "ACTION_REQUIRED"] | None = None
     blocking: bool = False
     outcome: Literal["RESOLVED", "REJECTED"] | None = None
+    block_product: bool = False
     reason: Reason
 
 
@@ -143,6 +241,25 @@ class CaseOut(StrictModel):
     decided_at: datetime | None
     created_at: datetime
     detail: dict[str, Any] | None
+    # D-121: what the case is about and the evidence behind it, so SUPER_ADMIN can check it.
+    subject_id: str | None = None  # the listing, user or product
+    seller_id: str | None = None
+    seller_username: str | None = None
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RiskCaseDetail(StrictModel):
+    """One risk case with what it is about (D-121): the held listing with its price and payment
+    destinations, its product, and the orders behind the seller's signals."""
+
+    case: CaseOut
+    seller: UserRef | None
+    listing: ReportListing | None
+    product: ReportProduct | None
+    orders: list[ReportOrder]
+    reports: list[str]  # the product reports this case was opened for
+    # For a product case: every listing of the product, with price and payment destinations.
+    listings: list[ReportListing]
 
 
 class CaseList(StrictModel):
@@ -395,6 +512,202 @@ async def list_reports(
     return success(ReportList(items=items, next_cursor=next_cursor))
 
 
+@router.get("/reports/{report_id}", response_model=SuccessEnvelope[ReportDetail], responses=ERRORS)
+async def get_report(
+    report_id: PublicId, request: Request, principal: Reports, db: Db
+) -> SuccessEnvelope[ReportDetail]:
+    async with db.transaction() as session:
+        report = (
+            await session.execute(
+                select(ContentReport).where(ContentReport.public_id == public_id(report_id, "RPT"))
+            )
+        ).scalar_one_or_none()
+        if report is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+        vault = getattr(request.app.state, "payment_vault", None)
+        detail = await _report_detail(session, report, vault)
+        if vault is not None:
+            await record_audit(
+                session,
+                actor=principal.actor,
+                action="payment_details.viewed",
+                resource_type="content_report",
+                resource_id=report.public_id,
+            )
+        return success(detail)
+
+
+async def _user_refs(session: AsyncSession, ids: set[Any]) -> dict[Any, UserRef]:
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(User.id, User.public_id, User.username, User.status).where(User.id.in_(ids))
+    )
+    return {
+        row.id: UserRef(user_id=row.public_id, username=row.username, status=row.status)
+        for row in rows
+    }
+
+
+async def _report_detail(
+    session: AsyncSession, report: ContentReport, vault: PaymentDataVault | None = None
+) -> ReportDetail:
+    product = (
+        await session.execute(select(Product).where(Product.id == report.product_id))
+    ).scalar_one()
+    case = (
+        await session.execute(
+            select(RiskReviewCase).where(RiskReviewCase.id == report.review_case_id)
+        )
+    ).scalar_one()
+    listings = (
+        (
+            await session.execute(
+                select(Listing)
+                .where(Listing.product_id == product.id)
+                .order_by(Listing.created_at.desc())
+                .limit(_DETAIL_ROWS)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    destinations: dict[Any, list[DestinationRef]] = {listing.id: [] for listing in listings}
+    if listings:
+        rows = await session.execute(
+            select(ListingPaymentDestination.listing_id, PayoutDestination)
+            .join(
+                PayoutDestination,
+                PayoutDestination.id == ListingPaymentDestination.destination_id,
+            )
+            .where(ListingPaymentDestination.listing_id.in_(destinations))
+            .order_by(ListingPaymentDestination.position)
+        )
+        for row in rows:
+            destinations[row.listing_id].append(_destination(row.PayoutDestination, vault))
+    orders = (
+        await session.execute(
+            select(
+                Order,
+                Listing.public_id.label("listing"),
+                PayoutDestination.public_id.label("dest"),
+            )
+            .join(Listing, Listing.id == Order.listing_id)
+            .outerjoin(ManualPaymentInstruction, ManualPaymentInstruction.order_id == Order.id)
+            .outerjoin(
+                PayoutDestination,
+                PayoutDestination.id == ManualPaymentInstruction.destination_id,
+            )
+            .where(Order.product_id == product.id)
+            .order_by(Order.created_at.desc())
+            .limit(_DETAIL_ROWS)
+        )
+    ).all()
+    others = (
+        (
+            await session.execute(
+                select(ContentReport)
+                .where(ContentReport.product_id == product.id, ContentReport.id != report.id)
+                .order_by(ContentReport.created_at.desc())
+                .limit(_DETAIL_ROWS)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    people = await _user_refs(
+        session,
+        {report.reporter_user_id, product.creator_user_id}
+        | {listing.seller_user_id for listing in listings}
+        | {row.Order.buyer_user_id for row in orders}
+        | {row.Order.seller_user_id for row in orders}
+        | {other.reporter_user_id for other in others},
+    )
+    files = await attachments.views_for(session, report_id=report.id)
+    reported = next((x.public_id for x in listings if x.id == report.listing_id), None)
+    if report.listing_id is not None and reported is None:
+        reported = await _public(session, Listing, report.listing_id)
+    return ReportDetail(
+        report_id=report.public_id,
+        category=report.category,
+        reason=report.reason,
+        status=report.status,
+        case_id=case.public_id,
+        case_status=case.status,
+        case_blocking=case.blocking,
+        reported_listing_id=reported,
+        created_at=report.created_at,
+        reporter=people[report.reporter_user_id],
+        attachments=files.get(report.id, []),
+        product=ReportProduct(
+            product_id=product.public_id,
+            title=product.title,
+            product_type=product.product_type,
+            status=product.status,
+            moderation_status=product.moderation_status,
+            creator=people[product.creator_user_id],
+        ),
+        listings=[
+            ReportListing(
+                listing_id=listing.public_id,
+                listing_type=listing.listing_type,
+                status=listing.status,
+                price=money(listing.price_paise),
+                seller=people[listing.seller_user_id],
+                published_at=listing.published_at,
+                payment_destinations=destinations[listing.id],
+            )
+            for listing in listings
+        ],
+        orders=[
+            ReportOrder(
+                order_id=row.Order.public_id,
+                listing_id=row.listing,
+                status=row.Order.status,
+                amount=money(row.Order.amount_paise),
+                payment_route=row.Order.payment_route,
+                destination_id=row.dest,
+                buyer=people[row.Order.buyer_user_id],
+                seller=people[row.Order.seller_user_id],
+                created_at=row.Order.created_at,
+            )
+            for row in orders
+        ],
+        other_reports=[
+            OtherReport(
+                report_id=other.public_id,
+                category=other.category,
+                reason=other.reason,
+                status=other.status,
+                reporter=people[other.reporter_user_id],
+                created_at=other.created_at,
+            )
+            for other in others
+        ],
+    )
+
+
+def _destination(row: PayoutDestination, vault: PaymentDataVault | None = None) -> DestinationRef:
+    account = vpa = None
+    if vault is not None and row.account_number_encrypted is not None:
+        account = vault.reveal_or_none(
+            "account_number", row.account_number_encrypted, row.data_key_version
+        )
+    if vault is not None and row.upi_vpa_encrypted is not None:
+        vpa = vault.reveal_or_none("upi_vpa", row.upi_vpa_encrypted, row.data_key_version)
+    return DestinationRef(
+        account_number=account,
+        upi_vpa=vpa,
+        destination_id=row.public_id,
+        type=row.type,
+        status=row.status,
+        beneficiary_name=row.beneficiary_name,
+        account_last4=row.account_last4,
+        ifsc=row.ifsc,
+        upi_vpa_masked=row.upi_vpa_masked,
+    )
+
+
 @router.post("/reports/{case_id}/action", response_model=SuccessEnvelope[DoneOut], responses=ERRORS)
 async def report_action(
     case_id: PublicId, body: ReportActionIn, principal: Reports, db: Db
@@ -418,7 +731,12 @@ async def report_action(
             if body.outcome is None:
                 raise AppError(ErrorCode.VALIDATION_ERROR, "Choose the outcome.")
             await reports.close(
-                session, principal, case_public_id=case_id, outcome=body.outcome, reason=body.reason
+                session,
+                principal,
+                case_public_id=case_id,
+                outcome=body.outcome,
+                reason=body.reason,
+                block_product=body.block_product,
             )
             status = body.outcome
     return success(DoneOut(id=case_id.upper(), status=status))
@@ -566,25 +884,211 @@ async def list_risk_reviews(
             cursor=cursor,
             limit=limit,
         )
-    return success(
-        CaseList(
-            items=[
-                CaseOut(
-                    case_id=row.RiskReviewCase.public_id,
-                    subject_type=row.RiskReviewCase.subject_type,
-                    reason_code=row.RiskReviewCase.reason_code,
-                    risk_class=row.RiskReviewCase.risk_class,
-                    blocking=row.RiskReviewCase.blocking,
-                    status=row.RiskReviewCase.status,
-                    decision=row.RiskReviewCase.decision,
-                    decided_at=row.RiskReviewCase.decided_at,
-                    created_at=row.RiskReviewCase.created_at,
-                    detail=row.RiskReviewCase.detail,
-                )
-                for row in rows
-            ],
-            next_cursor=next_cursor,
+        items = [await _risk_case(session, row.RiskReviewCase) for row in rows]
+    return success(CaseList(items=items, next_cursor=next_cursor))
+
+
+async def _risk_case(session: AsyncSession, case: RiskReviewCase) -> CaseOut:
+    """One risk case with its subject and, for a listing or a user, the signals behind the
+    seller's risk, read now (each with the order or listing it came from; D-121)."""
+    subject_id = seller_id = seller_username = None
+    seller_uuid = None
+    if case.subject_type == "LISTING":
+        row = (
+            await session.execute(
+                select(Listing.public_id, User.id, User.public_id, User.username)
+                .join(User, User.id == Listing.seller_user_id)
+                .where(Listing.id == case.subject_id)
+            )
+        ).one_or_none()
+        if row is not None:
+            subject_id, seller_uuid, seller_id, seller_username = row
+    elif case.subject_type == "USER":
+        user = (
+            await session.execute(
+                select(User.id, User.public_id, User.username).where(User.id == case.subject_id)
+            )
+        ).one_or_none()
+        if user is not None:
+            seller_uuid, seller_id, seller_username = user
+            subject_id = seller_id
+    elif case.subject_type == "PRODUCT":
+        subject_id = await _public(session, Product, case.subject_id)
+    evidence: list[dict[str, Any]] = []
+    if seller_uuid is not None:
+        policy = (await required(session, RISK_KEY, FraudRiskPolicy)).value
+        since = case.created_at - timedelta(days=policy.signal_lookback_days)
+        evidence = await risk.signal_evidence(session, seller_uuid, since=since)
+    return CaseOut(
+        case_id=case.public_id,
+        subject_type=case.subject_type,
+        reason_code=case.reason_code,
+        risk_class=case.risk_class,
+        blocking=case.blocking,
+        status=case.status,
+        decision=case.decision,
+        decided_at=case.decided_at,
+        created_at=case.created_at,
+        detail=case.detail,
+        subject_id=subject_id,
+        seller_id=seller_id,
+        seller_username=seller_username,
+        evidence=evidence,
+    )
+
+
+@router.get(
+    "/risk-reviews/{case_id}", response_model=SuccessEnvelope[RiskCaseDetail], responses=ERRORS
+)
+async def get_risk_review(
+    case_id: PublicId, request: Request, principal: ReadFraud, db: Db
+) -> SuccessEnvelope[RiskCaseDetail]:
+    vault = getattr(request.app.state, "payment_vault", None)
+    async with db.transaction() as session:
+        case = (
+            await session.execute(
+                select(RiskReviewCase).where(RiskReviewCase.public_id == public_id(case_id, "CASE"))
+            )
+        ).scalar_one_or_none()
+        if case is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+        out = await _risk_case(session, case)
+        listing = product = None
+        if case.subject_type == "LISTING":
+            listing = (
+                await session.execute(select(Listing).where(Listing.id == case.subject_id))
+            ).scalar_one_or_none()
+        product_id = listing.product_id if listing is not None else None
+        if case.subject_type == "PRODUCT":
+            product_id = case.subject_id
+        if product_id is not None:
+            product = (
+                await session.execute(select(Product).where(Product.id == product_id))
+            ).scalar_one_or_none()
+        cited = {item["order_id"] for item in out.evidence if item.get("order_id")}
+        orders = []
+        if cited:
+            orders = list(
+                (
+                    await session.execute(
+                        select(
+                            Order,
+                            Listing.public_id.label("listing"),
+                            PayoutDestination.public_id.label("dest"),
+                        )
+                        .join(Listing, Listing.id == Order.listing_id)
+                        .outerjoin(
+                            ManualPaymentInstruction,
+                            ManualPaymentInstruction.order_id == Order.id,
+                        )
+                        .outerjoin(
+                            PayoutDestination,
+                            PayoutDestination.id == ManualPaymentInstruction.destination_id,
+                        )
+                        .where(Order.public_id.in_(cited))
+                        .order_by(Order.created_at.desc())
+                    )
+                ).all()
+            )
+        seller_uuid = None
+        if listing is not None:
+            seller_uuid = listing.seller_user_id
+        elif case.subject_type == "USER":
+            seller_uuid = case.subject_id
+        people = await _user_refs(
+            session,
+            {x for x in (seller_uuid,) if x is not None}
+            | ({product.creator_user_id} if product is not None else set())
+            | {row.Order.buyer_user_id for row in orders}
+            | {row.Order.seller_user_id for row in orders},
         )
+        destinations: list[DestinationRef] = []
+        if listing is not None:
+            destinations = [
+                _destination(row, vault)
+                for row in (
+                    await session.execute(
+                        select(PayoutDestination)
+                        .join(
+                            ListingPaymentDestination,
+                            ListingPaymentDestination.destination_id == PayoutDestination.id,
+                        )
+                        .where(ListingPaymentDestination.listing_id == listing.id)
+                        .order_by(ListingPaymentDestination.position)
+                    )
+                ).scalars()
+            ]
+        reports = list(
+            (
+                await session.execute(
+                    select(ContentReport.public_id)
+                    .where(ContentReport.review_case_id == case.id)
+                    .order_by(ContentReport.created_at)
+                )
+            ).scalars()
+        )
+        listings: list[ReportListing] = []
+        order_rows = [_report_order(row, people) for row in orders]
+        if case.subject_type == "PRODUCT" and reports:
+            first = (
+                await session.execute(
+                    select(ContentReport).where(ContentReport.public_id == reports[0])
+                )
+            ).scalar_one()
+            shown = await _report_detail(session, first, vault)
+            listings = shown.listings
+            order_rows = shown.orders
+        if vault is not None and (destinations or listings):
+            await record_audit(
+                session,
+                actor=principal.actor,
+                action="payment_details.viewed",
+                resource_type="risk_review_case",
+                resource_id=case.public_id,
+            )
+        return success(
+            RiskCaseDetail(
+                case=out,
+                reports=reports,
+                listings=listings,
+                seller=people.get(seller_uuid),
+                listing=None
+                if listing is None
+                else ReportListing(
+                    listing_id=listing.public_id,
+                    listing_type=listing.listing_type,
+                    status=listing.status,
+                    price=money(listing.price_paise),
+                    seller=people[listing.seller_user_id],
+                    published_at=listing.published_at,
+                    payment_destinations=destinations,
+                ),
+                product=None
+                if product is None
+                else ReportProduct(
+                    product_id=product.public_id,
+                    title=product.title,
+                    product_type=product.product_type,
+                    status=product.status,
+                    moderation_status=product.moderation_status,
+                    creator=people[product.creator_user_id],
+                ),
+                orders=order_rows,
+            )
+        )
+
+
+def _report_order(row: Any, people: dict[Any, UserRef]) -> ReportOrder:
+    return ReportOrder(
+        order_id=row.Order.public_id,
+        listing_id=row.listing,
+        status=row.Order.status,
+        amount=money(row.Order.amount_paise),
+        payment_route=row.Order.payment_route,
+        destination_id=row.dest,
+        buyer=people[row.Order.buyer_user_id],
+        seller=people[row.Order.seller_user_id],
+        created_at=row.Order.created_at,
     )
 
 

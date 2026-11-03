@@ -586,6 +586,31 @@ class ProductService:
         risk_summary = {
             row[0]: {"total": int(row[1]), "same_creator": int(row[2])} for row in risk_rows
         }
+        if provenance.origin_type == "ORIGINAL_CREATION":
+            # D-118: the seller's declaration and the file checks are enough. A report can still
+            # block the product afterwards.
+            await session.execute(select(func.core.approve_original_product(product.id)))
+            await session.refresh(product)  # the function changed the row outside this object
+            await enqueue_event(
+                session,
+                aggregate_type="product",
+                aggregate_id=product.public_id,
+                event_type="product.moderated",
+                payload={"product_id": product.public_id, "decision": "APPROVED"},
+            )
+            await record_audit(
+                session,
+                actor=_actor(auth),
+                action="product.approved_automatically",
+                resource_type="product",
+                resource_id=product.public_id,
+                before={"status": "DRAFT"},
+                after={"status": "APPROVED", "risk_summary": risk_summary},
+            )
+            return await self._product_out(
+                session, await self._owned_product(session, auth, product.public_id)
+            )
+        # A claimed licence is only evidence until staff accept it (PDF §6).
         await session.execute(
             update(Product)
             .where(Product.id == product.id)

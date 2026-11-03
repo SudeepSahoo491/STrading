@@ -9,6 +9,7 @@ OCR values are signals only: nothing here is treated as proof of payment.
 from __future__ import annotations
 
 import os
+from datetime import date, time
 from pathlib import Path
 
 import pytest
@@ -16,11 +17,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 from strading.media.errors import TransientError
 from strading.media.ocr import (
+    AmountVote,
     EvidenceOcrService,
     OcrWord,
     extract,
     parse_tsv,
+    settle_leading_character,
     to_paise,
+    vote_amount,
 )
 from strading.media.tools import ToolRunner
 
@@ -193,3 +197,113 @@ async def test_a_missing_engine_fails_softly(tmp_path: Path) -> None:
     image = _screenshot(tmp_path / "shot.png", ["UTR 412345678901"])
     version, result = await EvidenceOcrService(NoTools(timeout_seconds=5)).read(image, tmp_path)
     assert (version, result.status) == ("unavailable", "FAILED")  # the order goes to staff
+
+
+def _words(*rows: tuple[str, int, int]) -> list[OcrWord]:
+    return [OcrWord(text, 90, 1, 1, i, top, height) for i, (text, top, height) in enumerate(rows)]
+
+
+def _page(*rows: tuple[str, int, int]) -> tuple[list[OcrWord], int]:
+    body = [("Payment", 900, 30), ("received", 950, 30), ("today", 1000, 30)]
+    return _words(*rows, *body), 2700
+
+
+def test_the_passes_agree_on_an_amount_despite_a_misread_rupee_sign() -> None:
+    vote = vote_amount([_page(("720", 400, 67)), _page(("%20@", 400, 60)), _page(("720", 400, 67))])
+    assert vote.paise == 2000
+    assert (vote.confidence or 0) >= 60
+
+
+def test_a_big_amount_has_no_limit() -> None:
+    vote = vote_amount([_page(("%10,00,000", 400, 90)), _page(("~10,00,000", 400, 90))])
+    assert vote.paise == 100000000
+
+
+def _amount_image(path: Path, text: str, *, sign: bool) -> OcrWord:
+    """Draws a rupee sign by hand, so the test needs no font that has one."""
+    size, gap = 60, 12
+    image = Image.new("L", (40 + (len(text) + 1) * (size + gap), 120), 255)
+    draw = ImageDraw.Draw(image)
+    x = 20
+    if sign:
+        draw.rectangle((x, 30, x + size - 16, 36), fill=0)
+        draw.rectangle((x, 46, x + size - 16, 52), fill=0)
+        draw.line((x + 8, 52, x + 34, 90), fill=0, width=7)
+    else:
+        draw.rectangle((x, 30, x + 36, 90), outline=0, width=7)
+    for index in range(len(text) - 1):
+        left = x + (index + 1) * (size + gap)
+        draw.rectangle((left, 30, left + 36, 90), outline=0, width=7)
+    image.save(path)
+    return OcrWord(text, 90, 1, 1, 1, 26, 68, 16, image.width - 32)
+
+
+def test_the_screen_decides_a_leading_digit_never_the_order(tmp_path: Path) -> None:
+    path = tmp_path / "amount.png"
+    word = _amount_image(path, "21720", sign=True)
+    vote = AmountVote(2172000, 172000, 85)
+    settled = settle_leading_character(path, [([word], 120)], vote)
+    assert settled.paise == 172000
+    assert settled.alternative_paise is None
+
+
+def test_a_real_first_digit_keeps_the_larger_amount(tmp_path: Path) -> None:
+    path = tmp_path / "amount.png"
+    word = _amount_image(path, "21720", sign=False)
+    settled = settle_leading_character(path, [([word], 120)], AmountVote(172000, 2172000, 85))
+    assert settled.paise == 2172000
+
+
+def test_a_dropped_sign_keeps_every_digit_that_was_read(tmp_path: Path) -> None:
+    path = tmp_path / "amount.png"
+    word = _amount_image(path, "221720", sign=True)  # the sign and five digits on screen
+    dropped = OcrWord("21,720", 90, 1, 1, 1, word.top, word.height, word.left, word.width)
+    settled = settle_leading_character(path, [([dropped], 120)], AmountVote(172000, 2172000, 85))
+    assert settled.paise == 2172000
+
+
+def test_a_screen_that_does_not_answer_leaves_the_amount_unread(tmp_path: Path) -> None:
+    path = tmp_path / "amount.png"
+    _amount_image(path, "21720", sign=True)
+    other = OcrWord("99,999", 90, 1, 1, 1, 26, 68, 16, 300)
+    settled = settle_leading_character(path, [([other], 120)], AmountVote(172000, 2172000, 85))
+    assert settled.paise is None
+    assert settled.confidence is None
+
+
+def test_a_comma_rules_out_a_misread_sign() -> None:
+    vote = vote_amount([_page(("2,129", 400, 90)), _page(("2,129", 400, 90))])
+    assert vote.paise == 212900
+    assert vote.alternative_paise is None
+
+
+def test_adverts_badges_and_banners_do_not_vote() -> None:
+    banner = [("11,000", 2300, 150)]
+    badge = [("00001", 700, 28)]
+    advert = [OcrWord(word, 90, 1, 1, 50, 500, 30) for word in ("@100", "=", "%1")]
+    words, height = _page(*banner, *badge)
+    vote = vote_amount([(words + advert, height), (words + advert, height)])
+    assert vote.paise is None
+
+
+def test_one_pass_alone_is_not_enough() -> None:
+    assert vote_amount([_page(("%500", 400, 60)), _page()]).paise is None
+
+
+def test_a_reference_with_a_copy_word_or_icon_beside_it_is_read() -> None:
+    for line, reference in (
+        ("UPI Ref No: 663800955863 Copy", "663800955863"),
+        ("UTR: 630452088651 a)", "630452088651"),
+        ("Bank reference ID 665570943381 |U", "665570943381"),
+    ):
+        words = [OcrWord(word, 90, 1, 1, 1) for word in line.split()]
+        words += [OcrWord("Payment", 90, 1, 1, 2), OcrWord("received", 90, 1, 1, 2)]
+        assert extract(words).utr == reference
+
+
+def test_the_short_year_date_is_read() -> None:
+    words = [OcrWord(word, 90, 1, 1, 1) for word in ["26", "Oct", "'26", "at", "5:23PM"]]
+    words += [OcrWord("Payment", 90, 1, 1, 2), OcrWord("received", 90, 1, 1, 2)]
+    result = extract(words)
+    assert result.txn_date == date(2026, 10, 26)
+    assert result.txn_time == time(17, 23)

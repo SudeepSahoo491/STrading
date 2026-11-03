@@ -26,6 +26,7 @@ NextAction = Literal[
     "WAIT_FOR_SELLER",
     "WAIT_FOR_BUYER",
     "SUBMIT_EVIDENCE",
+    "WAIT_FOR_LATE_WINDOW",  # seller, between the deadline and the late window (D-119)
     "WAIT_FOR_VERIFICATION",
     "SUBMIT_ADDITIONAL_EVIDENCE",
     "PAY_REMAINING_AMOUNT",
@@ -46,6 +47,7 @@ MESSAGE_HELD: Final = (
 MESSAGE_HELP_REQUESTED: Final = "Help requested. Staff will review the payment details."
 
 MESSAGE_SUBMITTED: Final = "Payment evidence submitted. Verification pending."
+MESSAGE_SALE_COMPLETED: Final = "Payment verified. Your sale is complete."
 MESSAGES: Final[dict[str, str]] = {
     "AWAITING_BUYER_EVIDENCE": "Pay the exact amount, then submit your payment evidence.",
     "AWAITING_SELLER_EVIDENCE": MESSAGE_SUBMITTED,
@@ -73,7 +75,7 @@ class InstructionOut(StrictModel):
     upi_vpa_masked: str | None
     qr_url: str | None  # short-lived signed URL, buyer only, while the order awaits payment
     expires_at: datetime
-    note: str = "Pay exactly this amount. Include the order ID in the remark if your app allows."
+    note: str = "Pay exactly this amount."
 
 
 class PendingOut(StrictModel):
@@ -100,6 +102,15 @@ class OutstandingPenaltyOut(StrictModel):
     note: str = PENALTY_NOTE
 
 
+class LateWindowOut(StrictModel):
+    """When a seller who missed the deadline may still send evidence (owner, D-119)."""
+
+    state: Literal["NOT_YET", "LATE", "CLOSED"]
+    opens_at: datetime
+    closes_at: datetime
+    note: str = "Late evidence is always checked by our team before the sale completes."
+
+
 class OrderOut(StrictModel):
     order_id: str
     role: Role
@@ -121,6 +132,10 @@ class OrderOut(StrictModel):
     lock_expires_at: datetime
     instruction: InstructionOut | None
     review_request: str | None
+    review_case_id: str | None  # the case to send the requested evidence to
+    seller_evidence_deadline: datetime | None  # seller: first deduction if nothing arrives
+    seller_late_window: LateWindowOut | None  # seller, after the deadline (D-119)
+    settlement_status: str | None  # seller only
     created_at: datetime
     completed_at: datetime | None
     cancelled_at: datetime | None
@@ -132,9 +147,17 @@ class OrderSummaryOut(StrictModel):
     order_id: str
     role: Role
     status: str
+    next_action: NextAction
     title: str
     amount: MoneyOut
     payment_route: Route
+    lock_expires_at: datetime
+    seller_evidence_deadline: datetime | None
+    settlement_status: str | None  # seller only
+    # The buyer's licence from a completed order: the HOME Bought row (PDF §24).
+    license_id: str | None
+    licence_type_code: str | None
+    resale_eligible: bool | None
     created_at: datetime
 
 
@@ -159,7 +182,7 @@ class EvidenceSubmissionOut(StrictModel):
     version_no: int
     status: Literal["SUBMITTED", "ACCEPTED", "REJECTED", "SUPERSEDED"]
     payment_route: Route
-    amount: MoneyOut
+    amount: MoneyOut | None  # a seller's is read from the screenshot (D-111)
     created_at: datetime
     message: str
 

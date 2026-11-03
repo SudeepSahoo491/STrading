@@ -24,6 +24,7 @@ from strading.api.routes.order_schemas import (
     FileIn,
     NotReceivedIn,
     OrderCreateIn,
+    SellerEvidenceIn,
 )
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
@@ -297,14 +298,14 @@ async def buyer_payment_evidence(
 )
 async def seller_payment_evidence(
     order_id: str,
-    body: EvidenceIn,
+    body: SellerEvidenceIn,
     auth: CurrentAuth,
     service: Evidence,
     guard: SellerEvidenceGuard,
     _: IntegrityCheck,
 ) -> Any:
-    """UTR, amount received, route and screenshot. Refused until the buyer's evidence has been
-    accepted (D-055 item a)."""
+    """UTR, route and screenshot; the amount is read from the screenshot (D-111). Refused until
+    the buyer's evidence has been accepted (D-055 item a)."""
     return await _submit(service, guard, auth, order_id, body, "SELLER")
 
 

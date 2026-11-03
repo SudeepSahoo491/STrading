@@ -10,9 +10,11 @@ an opaque token. Its required steps, in order:
   authenticator code (D-082 item 2; the secondary Gmail is not needed for an ordinary sign-in).
 * ``INVITATION``: the invited phone → the invited Gmail → authenticator enrolment; the completion
   sets the invitee's own username and password (the Super Admin never sees them, D-012).
-* ``RECOVERY``: phone OTP → primary Gmail → secondary Gmail (always all three, never weakened,
-  D-082 items 3 and 6) → the new phone, the new Google account or the new authenticator when the
-  operation changes one.
+* ``RECOVERY``: phone OTP → primary Gmail → secondary Gmail (D-082 items 3 and 6) → the new
+  phone, the new Google account or the new authenticator when the operation changes one.
+  **Forgot password and forgot username (owner, D-120)** take one of two ways instead: the
+  registered phone (OTP) or one trusted Gmail (Google sign-in, primary or secondary), each
+  followed by the current authenticator code. The 24-hour wait is the same for every way.
 
 Each phone OTP and Google sign-in is bound to its flow: the Firebase token must have been earned
 after the flow began, so an older token is useless here. A wrong factor counts as a failure; the
@@ -56,7 +58,16 @@ Step = Literal[
     "NEW_PHONE",
     "NEW_GOOGLE",
     "TOTP_ENROLMENT",
+    "GOOGLE_ANY",  # D-120: either trusted Gmail identifies the account
+    "AUTHENTICATOR",  # D-120: a code from the account's current authenticator
 ]
+RecoveryMethod = Literal["PHONE", "GMAIL"]
+# D-120: the operations with a choice of two ways, and the steps of each.
+METHOD_OPERATIONS: Final = frozenset({"RESET_PASSWORD", "RECOVER_USERNAME"})
+_METHOD_STEPS: Final[dict[str, tuple[Step, ...]]] = {
+    "PHONE": ("PHONE", "AUTHENTICATOR"),
+    "GMAIL": ("GOOGLE_ANY", "AUTHENTICATOR"),
+}
 MAX_FAILURES: Final = 5
 # A Firebase token earned up to this long before the flow began still counts (clock skew).
 _SKEW: Final = timedelta(seconds=60)
@@ -91,11 +102,17 @@ class Enrolment:
     secret: str
 
 
-def required_steps(flow: AdminAuthFlow) -> tuple[Step, ...]:
-    steps = _FLOW_STEPS[flow.purpose]
-    if flow.purpose == "RECOVERY" and flow.recovery_operation is not None:
-        steps = steps + _RECOVERY_EXTRA.get(flow.recovery_operation, ())
+def _steps(purpose: str, operation: str | None, method: str | None) -> tuple[Step, ...]:
+    if purpose == "RECOVERY" and method is not None:
+        return _METHOD_STEPS[method]
+    steps = _FLOW_STEPS[purpose]
+    if purpose == "RECOVERY" and operation is not None:
+        steps = steps + _RECOVERY_EXTRA.get(operation, ())
     return steps
+
+
+def required_steps(flow: AdminAuthFlow) -> tuple[Step, ...]:
+    return _steps(flow.purpose, flow.recovery_operation, flow.recovery_method)
 
 
 def next_step(flow: AdminAuthFlow) -> Step | None:
@@ -116,6 +133,7 @@ async def create_flow(
     invitation_id: uuid.UUID | None = None,
     bootstrap_token_id: uuid.UUID | None = None,
     recovery_operation: str | None = None,
+    recovery_method: str | None = None,
     completed: tuple[Step, ...] = (),
 ) -> tuple[str, FlowState]:
     token = new_token()
@@ -130,12 +148,13 @@ async def create_flow(
             invitation_id=invitation_id,
             bootstrap_token_id=bootstrap_token_id,
             recovery_operation=recovery_operation,
+            recovery_method=recovery_method,
             completed_steps=list(completed),
             created_at=now,
             expires_at=expires,
         )
     )
-    first = _FLOW_STEPS[purpose] + _RECOVERY_EXTRA.get(recovery_operation or "", ())
+    first = _steps(purpose, recovery_operation, recovery_method)
     pending = next((step for step in first if step not in completed), None)
     return token, FlowState(pending, completed, expires)
 
@@ -313,7 +332,7 @@ async def verify_google_step(  # noqa: PLR0912 - one branch per flow and step
 ) -> FlowState:
     """Google OAuth/OIDC (D-082 item 4): the primary or secondary trusted Gmail, the invited
     Gmail, or a recovery's new Gmail. Only verified account identifiers are kept."""
-    step = _expect(flow, "GOOGLE_PRIMARY", "GOOGLE_SECONDARY", "NEW_GOOGLE")
+    step = _expect(flow, "GOOGLE_PRIMARY", "GOOGLE_SECONDARY", "NEW_GOOGLE", "GOOGLE_ANY")
     try:
         identity = await services.identity.verify_google(id_token)
     except IdentityTokenError:
@@ -321,6 +340,21 @@ async def verify_google_step(  # noqa: PLR0912 - one branch per flow and step
     if not _fresh(identity.auth_time, flow):
         raise FlowRefused
     values: dict[str, object] = {}
+    if step == "GOOGLE_ANY":
+        # D-120: either trusted Gmail identifies the Super Admin profile, like the phone does.
+        account = (
+            await session.execute(
+                select(AdminUser).where(
+                    (AdminUser.primary_google_subject == identity.subject)
+                    | (AdminUser.secondary_google_subject == identity.subject),
+                    AdminUser.role == "SUPER_ADMIN",
+                )
+            )
+        ).scalar_one_or_none()
+        if account is None:
+            raise FlowRefused
+        await _complete_step(session, flow, step, admin_user_id=account.id)
+        return state_of(flow)
     if flow.purpose in {"BOOTSTRAP", "INVITATION"}:
         if await _google_in_use(session, identity.subject):
             raise FlowRefused
@@ -351,6 +385,20 @@ async def verify_google_step(  # noqa: PLR0912 - one branch per flow and step
         if expected is None or expected != identity.subject:
             raise FlowRefused
     await _complete_step(session, flow, step, **values)
+    return state_of(flow)
+
+
+async def verify_authenticator_step(
+    session: AsyncSession, services: StaffServices, flow: AdminAuthFlow, code: str
+) -> FlowState:
+    """D-120: a fresh code from the identified account's current authenticator."""
+    from strading.staff.auth import check_account_totp  # noqa: PLC0415 - auth imports this module
+
+    _expect(flow, "AUTHENTICATOR")
+    account = await _account(session, flow)
+    if not await check_account_totp(session, services, account.id, code):
+        raise FlowRefused
+    await _complete_step(session, flow, "AUTHENTICATOR")
     return state_of(flow)
 
 

@@ -1,6 +1,7 @@
 """Referral milestone rewards in My Tab (owner decision D-080 item 8; engineering D-081).
 
-Three independent boxes: 50 completed direct referrals → ₹3,500, 80 → ₹6,000, 150 → ₹10,000.
+Three independent boxes: 4 completed direct referrals → ₹400, 12 → ₹1,200, 30 → ₹3,000
+(owner D-124; D-080 had 50/80/150).
 A referral counts only once that referred user has completed a purchase. Each box is claimed
 exactly once, as a resale-capacity credit (never cash, never part of Total Reward), by a trusted
 database function with a server-side count.
@@ -129,34 +130,34 @@ async def _credits(db_urls: DbUrls, referrer: uuid.UUID) -> list[int]:
 async def test_boxes_open_at_completed_referrals_and_are_claimed_once(db_urls: DbUrls) -> None:
     async with p9_env(db_urls) as env:
         referrer, referrals = await _setup(env)
-        await referrals.add(49)
+        await referrals.add(3)
         await referrals.add(3, order_status="REJECTED")  # no completed purchase: never counts
         boxes = await _boxes(env, referrer)
-        assert boxes["completed_referrals"] == 49
+        assert boxes["completed_referrals"] == 3
         assert [(b["code"], b["required_referrals"], b["status"]) for b in boxes["milestones"]] == [
-            ("A", 50, "LOCKED"),
-            ("B", 80, "LOCKED"),
-            ("C", 150, "LOCKED"),
+            ("A", 4, "LOCKED"),
+            ("B", 12, "LOCKED"),
+            ("C", 30, "LOCKED"),
         ]
         assert [b["reward"]["amount_paise"] for b in boxes["milestones"]] == [
-            350_000,
-            600_000,
-            1_000_000,
+            40_000,
+            120_000,
+            300_000,
         ]
         assert "not cash" in boxes["note"]
         early = await env.api.post("/v1/referral/milestones/A/claim", referrer)
         assert early.status_code == 409
         assert await _credits(db_urls, referrals.referrer) == []
 
-        await referrals.add(1)  # the 50th completed direct referral
+        await referrals.add(1)  # the 4th completed direct referral
         boxes = await _boxes(env, referrer)
         assert [b["status"] for b in boxes["milestones"]] == ["CLAIMABLE", "LOCKED", "LOCKED"]
         claimed = await env.api.post("/v1/referral/milestones/A/claim", referrer)
         assert claimed.status_code == 201, claimed.text
-        assert claimed.json()["data"]["reward"]["amount_paise"] == 350_000
+        assert claimed.json()["data"]["reward"]["amount_paise"] == 40_000
         again = await env.api.post("/v1/referral/milestones/A/claim", referrer)
         assert again.status_code == 409  # exactly once
-        assert await _credits(db_urls, referrals.referrer) == [350_000]
+        assert await _credits(db_urls, referrals.referrer) == [40_000]
         assert (await _boxes(env, referrer))["milestones"][0]["status"] == "CLAIMED"
         audit = await one(
             db_urls,
@@ -179,18 +180,18 @@ async def test_boxes_open_at_completed_referrals_and_are_claimed_once(db_urls: D
 async def test_concurrent_claims_of_one_box_credit_once(db_urls: DbUrls) -> None:
     async with p9_env(db_urls) as env:
         referrer, referrals = await _setup(env)
-        await referrals.add(80)
+        await referrals.add(12)
         results = await asyncio.gather(
             *(env.api.post("/v1/referral/milestones/B/claim", referrer) for _ in range(5))
         )
         assert sorted(r.status_code for r in results) == [201, 409, 409, 409, 409]
-        assert await _credits(db_urls, referrals.referrer) == [600_000]
+        assert await _credits(db_urls, referrals.referrer) == [120_000]
 
 
 async def test_a_restricted_account_claims_only_after_restoration(db_urls: DbUrls) -> None:
     async with p9_env(db_urls) as env:
         referrer, referrals = await _setup(env)
-        await referrals.add(150)
+        await referrals.add(30)
         await set_user_status(db_urls.migrator, "FROZEN", user_id=referrals.referrer)
         frozen = await env.api.post("/v1/referral/milestones/C/claim", referrer)
         assert frozen.status_code == 403
@@ -200,7 +201,7 @@ async def test_a_restricted_account_claims_only_after_restoration(db_urls: DbUrl
             response = await env.api.post(f"/v1/referral/milestones/{code}/claim", referrer)
             assert response.status_code == 201, response.text
         written = await _credits(db_urls, referrals.referrer)
-        assert sum(written) == 1_950_000  # ₹19,500 in all, at most
+        assert sum(written) == 460_000  # ₹4,600 in all, at most
         unknown = await env.api.post("/v1/referral/milestones/D/claim", referrer)
         assert unknown.status_code == 404
 
@@ -208,7 +209,7 @@ async def test_a_restricted_account_claims_only_after_restoration(db_urls: DbUrl
 async def test_the_database_guards_milestone_claims(db_urls: DbUrls) -> None:
     async with p9_env(db_urls) as env:
         referrer, referrals = await _setup(env)
-        await referrals.add(50)
+        await referrals.add(4)
         assert (await env.api.post("/v1/referral/milestones/A/claim", referrer)).status_code == 201
         claim = await one(db_urls, "SELECT id FROM ledger.referral_milestone_claims")
         # The consumer role never writes claims or capacity itself; only the function does.
@@ -216,7 +217,7 @@ async def test_the_database_guards_milestone_claims(db_urls: DbUrls) -> None:
             db_urls.app,
             "INSERT INTO ledger.referral_milestone_claims (id, public_id, user_id, "
             "milestone_code, completed_referrals, amount_paise, actor) VALUES "
-            f"(gen_random_uuid(), 'RMC-7F42K91QXM3A', '{referrals.referrer}', 'B', 80, 600000, "
+            f"(gen_random_uuid(), 'RMC-7F42K91QXM3A', '{referrals.referrer}', 'B', 12, 120000, "
             "'x')",
             PERMISSION_DENIED,
         )
@@ -225,7 +226,7 @@ async def test_the_database_guards_milestone_claims(db_urls: DbUrls) -> None:
             db_urls.migrator,
             "INSERT INTO ledger.referral_milestone_claims (id, public_id, user_id, "
             "milestone_code, completed_referrals, amount_paise, actor) VALUES "
-            f"(gen_random_uuid(), 'RMC-7F42K91QXM3B', '{referrals.referrer}', 'B', 79, 600000, "
+            f"(gen_random_uuid(), 'RMC-7F42K91QXM3B', '{referrals.referrer}', 'B', 11, 120000, "
             "'x')",
             CHECK_VIOLATION,
         )
@@ -234,7 +235,7 @@ async def test_the_database_guards_milestone_claims(db_urls: DbUrls) -> None:
             db_urls.admin,
             "INSERT INTO ledger.resale_capacity_adjustments (id, public_id, user_id, "
             "amount_paise, adjustment_kind, reason, actor_type, source_type, source_ref) VALUES "
-            f"(gen_random_uuid(), 'ADJ-7F42K91QXM3A', '{referrals.referrer}', 350000, 'DELTA', "
+            f"(gen_random_uuid(), 'ADJ-7F42K91QXM3A', '{referrals.referrer}', 40000, 'DELTA', "
             f"'probe', 'SYSTEM', '{MILESTONE_SOURCE}', gen_random_uuid())",
             CHECK_VIOLATION,
         )
