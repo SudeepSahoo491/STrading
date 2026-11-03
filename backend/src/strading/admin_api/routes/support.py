@@ -11,10 +11,10 @@ D-080 item 1). The P9 service layer, unchanged:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 from sqlalchemy import select
 
@@ -28,16 +28,20 @@ from strading.admin_api.common import (
     optional_user_id,
     page,
 )
-from strading.admin_api.deps import Db, require
+from strading.admin_api.deps import Db, require, staff_services
+from strading.audit.writer import record_audit
 from strading.auth.staff import StaffPrincipal
 from strading.core.envelope import StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id
+from strading.db.models.evidence import EvidenceFile
 from strading.db.models.identity import User
 from strading.db.models.notifications import AdminAlert, AdminAlertRevision, Broadcast
-from strading.db.models.support import SupportTicket
+from strading.db.models.orders import Order
+from strading.db.models.support import SupportAttachment, SupportTicket
 from strading.notifications import staff as notices
 from strading.notifications.templates import ALERT_TEMPLATES, BROADCAST_CODES, BroadcastCode
+from strading.storage.services import StorageServices
 from strading.support import staff as support
 from strading.support.views import StaffMessageOut
 
@@ -47,6 +51,12 @@ ReadSupport = Annotated[StaffPrincipal, Depends(require("support.read"))]
 ManageSupport = Annotated[StaffPrincipal, Depends(require("support.manage"))]
 Notify = Annotated[StaffPrincipal, Depends(require("notifications.manage"))]
 Status = Annotated[str | None, Query(pattern=r"^[A-Z_]{3,32}$")]
+ATTACHMENT_URL_TTL = timedelta(minutes=5)
+
+
+class AttachmentFileOut(StrictModel):
+    url: str
+    expires_at: datetime
 
 
 class TicketItem(StrictModel):
@@ -68,6 +78,8 @@ class TicketList(StrictModel):
 
 class TicketDetail(TicketItem):
     messages: list[StaffMessageOut]
+    # D-122 item 1: the order the ticket is about, opened with both parties' evidence.
+    related_order_id: str | None = None
 
 
 class ReplyIn(StrictModel):
@@ -196,7 +208,57 @@ async def _detail(session: Any, principal: StaffPrincipal, ticket_id: str) -> Ti
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND)
     messages = await support.staff_messages(session, principal, ticket_public_id=public_id)
-    return TicketDetail(**_ticket(row[0], row[1]).model_dump(), messages=messages)
+    related = None
+    if row[0].related_order_id is not None:
+        related = (
+            await session.execute(
+                select(Order.public_id).where(Order.id == row[0].related_order_id)
+            )
+        ).scalar_one_or_none()
+    return TicketDetail(
+        **_ticket(row[0], row[1]).model_dump(), messages=messages, related_order_id=related
+    )
+
+
+# ---- attachments (D-121) ---------------------------------------------------------------------
+@router.get(
+    "/attachments/{attachment_id}/file",
+    response_model=SuccessEnvelope[AttachmentFileOut],
+    responses=ERRORS,
+)
+async def view_attachment_file(
+    attachment_id: PublicId, request: Request, principal: ReadSupport, db: Db
+) -> SuccessEnvelope[AttachmentFileOut]:
+    """A 5-minute signed URL to a ticket or report attachment that passed the scan (an audited
+    view; never a permanent or public URL)."""
+    storage: StorageServices | None = getattr(request.app.state, "storage_services", None)
+    if storage is None:
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+    try:
+        public_id = normalize_public_id(attachment_id, expected_prefix="ATT")
+    except ValueError:
+        raise AppError(ErrorCode.NOT_FOUND) from None
+    async with db.transaction() as session:
+        row = (
+            await session.execute(
+                select(EvidenceFile)
+                .join(SupportAttachment, SupportAttachment.upload_id == EvidenceFile.upload_id)
+                .where(SupportAttachment.public_id == public_id)
+            )
+        ).scalar_one_or_none()
+        if row is None or row.status != "CLEAN":
+            raise AppError(ErrorCode.NOT_FOUND)
+        await record_audit(
+            session,
+            actor=principal.actor,
+            action="attachment.viewed",
+            resource_type="support_attachment",
+            resource_id=public_id,
+        )
+    url = storage.signer.signed_get(bucket=row.bucket, key=row.object_key, ttl=ATTACHMENT_URL_TTL)
+    return success(
+        AttachmentFileOut(url=url, expires_at=staff_services(request).clock() + ATTACHMENT_URL_TTL)
+    )
 
 
 # ---- support tickets ----------------------------------------------------------------------------

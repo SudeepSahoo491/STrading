@@ -50,6 +50,15 @@ def classify_signals(signals: Iterable[tuple[str, str]], *, mediums_for_high: in
     return "MEDIUM" if mediums else "LOW"
 
 
+def _not_cleared() -> Any:
+    """Owner, D-121: a signal from an order SUPER_ADMIN reviewed and verified has been judged
+    already, so it no longer counts against either party."""
+    from strading.db.models.evidence import Payment  # noqa: PLC0415 - avoids an import cycle
+
+    cleared = select(Payment.order_id).where(Payment.verified_by == "STAFF")
+    return or_(FraudSignal.order_id.is_(None), FraudSignal.order_id.not_in(cleared))
+
+
 async def user_signals(
     session: AsyncSession, user_id: uuid.UUID, *, since: datetime
 ) -> list[tuple[str, str]]:
@@ -57,9 +66,49 @@ async def user_signals(
         select(FraudSignal.signal_code, FraudSignal.severity).where(
             or_(FraudSignal.user_id == user_id, FraudSignal.related_user_id == user_id),
             FraudSignal.created_at >= since,
+            _not_cleared(),
         )
     )
     return [(row.signal_code, row.severity) for row in rows]
+
+
+async def signal_evidence(
+    session: AsyncSession, user_id: uuid.UUID, *, since: datetime, limit: int = 20
+) -> list[dict[str, Any]]:
+    """Why a user's risk is what it is (owner, D-121): each recent signal with its severity,
+    the order or listing it came from and when, newest first, so SUPER_ADMIN can open the
+    evidence behind a frozen listing or a held account."""
+    from strading.db.models.listings import Listing  # noqa: PLC0415 - avoids an import cycle
+    from strading.db.models.orders import Order  # noqa: PLC0415
+
+    rows = await session.execute(
+        select(
+            FraudSignal.signal_code,
+            FraudSignal.severity,
+            FraudSignal.created_at,
+            Order.public_id.label("order_id"),
+            Listing.public_id.label("listing_id"),
+        )
+        .outerjoin(Order, Order.id == FraudSignal.order_id)
+        .outerjoin(Listing, Listing.id == FraudSignal.listing_id)
+        .where(
+            or_(FraudSignal.user_id == user_id, FraudSignal.related_user_id == user_id),
+            FraudSignal.created_at >= since,
+            _not_cleared(),
+        )
+        .order_by(FraudSignal.created_at.desc())
+        .limit(limit)
+    )
+    return [
+        {
+            "code": row.signal_code,
+            "severity": row.severity,
+            "order_id": row.order_id,
+            "listing_id": row.listing_id,
+            "at": row.created_at.isoformat(),
+        }
+        for row in rows
+    ]
 
 
 async def classify_user(

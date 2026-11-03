@@ -67,7 +67,7 @@ async def test_app_role_can_append_but_not_read_audit_rows(db_urls: DbUrls) -> N
         )
     await expect_sqlstate(db_urls.app, "SELECT * FROM audit.audit_logs", PERMISSION_DENIED)
     # Twenty-seven seed rows (0004, 0006, 0007, 0008, 0009, 0010, 0011) plus the probe.
-    assert (await execute(db_urls.readonly, "SELECT count(*) FROM audit.audit_logs"))[0][0] == 28
+    assert (await execute(db_urls.readonly, "SELECT count(*) FROM audit.audit_logs"))[0][0] == 29
 
 
 async def test_app_role_reads_but_never_writes_configuration(db_urls: DbUrls) -> None:

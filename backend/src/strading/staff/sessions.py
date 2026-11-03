@@ -14,6 +14,8 @@
   setting may only shorten it), for the sensitive actions of the security matrix.
 * Logout revokes the session; password and factor changes, recovery and suspension revoke every
   session of the account.
+* **Android sessions** (P11A, ``staff.android``) are reached only through ``authenticate_android``
+  with an access token; the idle timeout is a web rule (D-083 item 3), the 12-hour limit is not.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from strading.audit.writer import Actor, record_audit
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import new_public_id, uuid7
 from strading.db.engine import Database
-from strading.db.models.staff import AdminSession, AdminUser
+from strading.db.models.staff import AdminDevice, AdminSession, AdminSessionToken, AdminUser
 from strading.staff.crypto import new_token, token_hash, tokens_match
 from strading.staff.services import StaffServices
 
@@ -45,6 +47,8 @@ RevokeReason = Literal[
     "RECOVERY",
     "SUSPENDED",
     "REVOKE_ALL",
+    "REFRESH_REUSE",
+    "DEVICE_REVOKED",
 ]
 MAX_TOKEN_LENGTH: Final = 128
 
@@ -64,6 +68,8 @@ class StaffContext:
     last_seen_at: datetime
     absolute_expires_at: datetime
     step_up_at: datetime | None
+    client_type: ClientType = "WEB"
+    device_public_id: str | None = None
 
     @property
     def actor(self) -> Actor:
@@ -159,6 +165,8 @@ async def authenticate(db: Database, services: StaffServices, token: str) -> Sta
         if row is None:
             raise AppError(ErrorCode.UNAUTHENTICATED)
         record, user = row.AdminSession, row.AdminUser
+        if record.client_type != "WEB":
+            raise AppError(ErrorCode.UNAUTHENTICATED)
         if record.revoked_at is not None:
             raise AppError(ErrorCode.SESSION_REVOKED)
         if now >= record.absolute_expires_at:
@@ -193,6 +201,84 @@ async def authenticate(db: Database, services: StaffServices, token: str) -> Sta
                 last_seen_at=now,
                 absolute_expires_at=record.absolute_expires_at,
                 step_up_at=record.step_up_at,
+            )
+    if context is None:
+        raise AppError(ErrorCode.SESSION_REVOKED)
+    return context
+
+
+async def authenticate_android(db: Database, services: StaffServices, token: str) -> StaffContext:
+    """The staff context for an Android access token, or a refusal (P11A, D-106). There is no
+    idle timeout here; the short access token, the 12-hour limit and the device key apply."""
+    if not token or len(token) > MAX_TOKEN_LENGTH:
+        raise AppError(ErrorCode.UNAUTHENTICATED)
+    now = services.clock()
+    ended: RevokeReason | None = None
+    context: StaffContext | None = None
+    async with db.transaction() as session:
+        row = (
+            await session.execute(
+                select(AdminSessionToken, AdminSession, AdminUser, AdminDevice)
+                .join(AdminSession, AdminSession.id == AdminSessionToken.session_id)
+                .join(AdminUser, AdminUser.id == AdminSession.admin_user_id)
+                .join(AdminDevice, AdminDevice.id == AdminSession.device_id)
+                .where(AdminSessionToken.access_hash == token_hash(token))
+                .with_for_update(of=AdminSession)
+            )
+        ).one_or_none()
+        if row is None:
+            raise AppError(ErrorCode.UNAUTHENTICATED)
+        issued, record, user, device = row
+        if record.revoked_at is not None:
+            raise AppError(ErrorCode.SESSION_REVOKED)
+        stale = issued.rotated_at is not None or now >= issued.access_expires_at
+        if stale and now < record.absolute_expires_at:
+            raise AppError(ErrorCode.UNAUTHENTICATED)
+        if now >= record.absolute_expires_at:
+            ended = "ABSOLUTE_TIMEOUT"
+        elif user.status != "ACTIVE":
+            ended = "SUSPENDED"
+        elif device.revoked_at is not None:
+            ended = "DEVICE_REVOKED"
+        if ended is not None:
+            await revoke_session(session, record.id, reason=ended, now=now)
+            await record_audit(
+                session,
+                actor=Actor("SYSTEM", None),
+                action="admin.session_ended",
+                resource_type="admin_session",
+                resource_id=record.public_id,
+                after={"reason": ended},
+            )
+        else:
+            if issued.first_used_at is None:
+                # Requests sent together with a new token race here; only the first marks it.
+                # The others match no row, so the immutable-token guard never fires.
+                await session.execute(
+                    update(AdminSessionToken)
+                    .where(
+                        AdminSessionToken.id == issued.id,
+                        AdminSessionToken.first_used_at.is_(None),
+                    )
+                    .values(first_used_at=now)
+                )
+            await session.execute(
+                update(AdminSession).where(AdminSession.id == record.id).values(last_seen_at=now)
+            )
+            context = StaffContext(
+                admin_user_id=user.id,
+                staff_public_id=user.public_id,
+                username=user.username,
+                role=user.role,
+                session_id=record.id,
+                session_public_id=record.public_id,
+                csrf_hash=record.csrf_hash,
+                created_at=record.created_at,
+                last_seen_at=now,
+                absolute_expires_at=record.absolute_expires_at,
+                step_up_at=record.step_up_at,
+                client_type="ANDROID",
+                device_public_id=device.public_id,
             )
     if context is None:
         raise AppError(ErrorCode.SESSION_REVOKED)

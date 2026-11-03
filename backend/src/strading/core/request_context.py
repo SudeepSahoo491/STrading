@@ -14,6 +14,17 @@ from contextvars import ContextVar, Token
 from strading.core.ids import new_job_id
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
+_audit_client: ContextVar[dict[str, str] | None] = ContextVar("audit_client", default=None)
+
+
+def get_audit_client() -> dict[str, str] | None:
+    """Which staff session and device made this request (P11A, D-106), or ``None``."""
+    return _audit_client.get()
+
+
+def bind_audit_client(client: dict[str, str] | None) -> None:
+    """Set by the admin API after it authenticated an Android session; audit rows include it."""
+    _audit_client.set(client)
 
 
 def get_request_id() -> str | None:

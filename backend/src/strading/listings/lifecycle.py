@@ -24,7 +24,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Final, Literal
 
 from sqlalchemy import and_, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -56,6 +56,9 @@ class HoldGrant:
     listing_id: str
     hold_token: uuid.UUID
     expires_at: datetime
+
+
+UNSOLD: Final = "UNSOLD_48H"  # D-122 item 2: the reason when an unsold listing ends
 
 
 async def _event(
@@ -104,7 +107,7 @@ async def hold_listing(
     """Hold one available listing for one buyer (called by P6 order creation).
 
     The listing row is locked first, so concurrent buyers are serialized: the first sees it
-    available and holds it, every later one sees ``LOCKED`` and gets ``LISTING_UNAVAILABLE``."""
+    available and holds it, every later one sees ``LOCKED`` and gets ``ORDER_ALREADY_LOCKED``."""
     if expires_at.tzinfo is None:
         raise ValueError("expires_at must be timezone-aware.")
     if expires_at <= datetime.now(expires_at.tzinfo):
@@ -126,8 +129,12 @@ async def hold_listing(
         )
     ).one_or_none()
     if row is None:
-        # Unavailable, held by someone else, closed, or the buyer's own listing.
-        raise AppError(ErrorCode.LISTING_UNAVAILABLE)
+        # Held by another buyer (owner, D-109), or otherwise unavailable, closed, or the buyer's
+        # own listing.
+        held = (
+            await session.execute(select(Listing.status).where(Listing.id == listing_id))
+        ).scalar_one_or_none() == "LOCKED"
+        raise AppError(ErrorCode.ORDER_ALREADY_LOCKED if held else ErrorCode.LISTING_UNAVAILABLE)
     token = uuid7()
     await session.execute(
         update(Listing)
@@ -300,6 +307,50 @@ async def complete_sale(
         },
     )
     return allocations
+
+
+async def cancel_blocked(
+    session: AsyncSession, *, listing_id: uuid.UUID, seller_id: uuid.UUID, actor: Actor
+) -> None:
+    """Cancel a listing whose product was blocked after a report, and give back the selling
+    capacity it reserved (D-118). A listing locked for a buyer is left to finish."""
+    status = (
+        await session.execute(
+            select(Listing.status).where(Listing.id == listing_id).with_for_update()
+        )
+    ).scalar_one()
+    await capacity.lock_capacity_scope(session, seller_id)
+    await capacity.release(session, listing_id=listing_id, reason="REPORT_UPHELD")
+    await session.execute(
+        update(Listing)
+        .where(Listing.id == listing_id)
+        .values(status="CANCELLED", cancelled_at=func.now(), updated_at=func.now())
+    )
+    await _event(session, listing_id, status, "CANCELLED", "REPORT_UPHELD", actor)
+
+
+async def end_unsold(session: AsyncSession, *, listing_id: uuid.UUID, actor: Actor) -> bool:
+    """End a listing still unsold after its time for sale (D-122 item 2) and give back the
+    selling capacity it reserved. Only a published listing ends: one locked for a buyer, held
+    for review or already ended is left alone. Returns whether it ended."""
+    row = (
+        await session.execute(
+            select(Listing.status, Listing.seller_user_id)
+            .where(Listing.id == listing_id)
+            .with_for_update()
+        )
+    ).one()
+    if row.status != "PUBLISHED":
+        return False
+    await capacity.lock_capacity_scope(session, row.seller_user_id)
+    await capacity.release(session, listing_id=listing_id, reason=UNSOLD)
+    await session.execute(
+        update(Listing)
+        .where(Listing.id == listing_id)
+        .values(status="CANCELLED", cancelled_at=func.now(), updated_at=func.now())
+    )
+    await _event(session, listing_id, row.status, "CANCELLED", UNSOLD, actor)
+    return True
 
 
 async def record_control_result(

@@ -18,6 +18,7 @@ from strading.api.routes import (
     account,
     auth,
     behaviour,
+    legal,
     licences,
     listings,
     notifications,
@@ -25,6 +26,8 @@ from strading.api.routes import (
     owned,
     payment_destinations,
     products,
+    promotions,
+    public_config,
     referrals,
     refunds,
     reports,
@@ -54,6 +57,7 @@ def _calls(dependant: Any) -> list[Any]:
 
 ROUTERS = (
     account,
+    legal,
     auth,
     behaviour,
     licences,
@@ -63,6 +67,8 @@ ROUTERS = (
     owned,
     payment_destinations,
     products,
+    promotions,
+    public_config,  # public and served from a cache (D-119), so no per-user read limit
     referrals,
     refunds,
     reports,
@@ -117,7 +123,7 @@ def test_the_read_limit_runs_once_first_and_never_on_writes() -> None:
         assert top[0] is ENFORCE_READ_LIMIT, route.path  # before any other check or lookup
         assert calls.count(ENFORCE_READ_LIMIT) == 1, route.path
         seen += 1
-    assert seen == 40  # every authenticated consumer GET but the two exclusions
+    assert seen == 43  # every authenticated consumer GET but the two exclusions (+ bonus, D-124)
 
 
 def test_the_owner_policy_values() -> None:

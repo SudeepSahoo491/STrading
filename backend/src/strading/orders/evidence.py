@@ -12,6 +12,10 @@ D-059, D-060).
   29-minute order lock (D-056); a submission after it is refused (``EVIDENCE_WINDOW_CLOSED``).
 * **Order of evidence (D-055 item a).** The seller's evidence is refused until the buyer's has
   been accepted.
+* **Late seller evidence (owner, D-119).** Before the 12-hour deadline the seller sends evidence
+  as usual. After it, nothing is accepted until the late window opens (16 h); the window stays
+  open 48 hours (to 64 h). Late evidence always goes to SUPER_ADMIN review, never completes by
+  itself. After the window, staff resolve the order.
 * **"Payment not received" (D-059 item e).** A seller statement and review signal only: it is
   not the required evidence, does not stop the seller timeout, does not verify or reject, and
   changes no order state. It opens a staff review case.
@@ -49,6 +53,7 @@ from strading.db.models.products import Upload
 from strading.db.public_ids import insert_with_public_id
 from strading.domain.money import money_json
 from strading.ops.outbox import enqueue_event
+from strading.orders.policies import SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy, required
 from strading.orders.service import order_for_party, public_id, role_of, user_actor
 from strading.orders.views import (
     MESSAGE_SUBMITTED,
@@ -56,6 +61,7 @@ from strading.orders.views import (
     ReviewEvidenceOut,
     StatementOut,
 )
+from strading.payments.matching import IST
 from strading.products.policies import check_upload_request, current_upload_rules
 from strading.products.views import UploadOut
 from strading.storage.services import StorageServices
@@ -83,6 +89,27 @@ def _seller_may_submit(order: Order) -> bool:
     return order.status == "AWAITING_SELLER_EVIDENCE" or (
         order.status == "FROZEN" and order.frozen_from_status == "AWAITING_SELLER_EVIDENCE"
     )
+
+
+async def check_seller_window(session: AsyncSession, order: Order, now: datetime) -> None:
+    """The seller's evidence is refused between the deadline and the late window, and after the
+    late window has closed (owner, D-119). Staff then resolve the order."""
+    clock = order.seller_evidence_clock_started_at
+    if clock is None:
+        return
+    timeouts = await required(session, SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy)
+    window = timeouts.value.seller_window(clock, now)
+    if window.state == "NOT_YET" and window.opens_at is not None:
+        raise AppError(
+            ErrorCode.CONFLICT_STATE,
+            "The deadline has passed. You can send late evidence from "
+            f"{window.opens_at.astimezone(IST):%d %b %Y, %H:%M} IST.",
+        )
+    if window.state == "CLOSED":
+        raise AppError(
+            ErrorCode.EVIDENCE_WINDOW_CLOSED,
+            "The time to send evidence for this sale has ended. Our team will review the order.",
+        )
 
 
 async def verification_event(
@@ -205,6 +232,8 @@ class EvidenceService:
                 ErrorCode.CONFLICT_STATE,
                 "Seller evidence is accepted only after the buyer's payment evidence.",
             )
+        else:
+            await check_seller_window(session, order, self._now())
         return await self._issue(
             session,
             auth,
@@ -280,7 +309,7 @@ class EvidenceService:
         *,
         role: str,
         utr: str,
-        amount_paise: int,
+        amount_paise: int | None,
         payment_route: str,
         upload_public_id: str,
     ) -> EvidenceSubmissionOut:
@@ -302,6 +331,7 @@ class EvidenceService:
                 raise AppError(ErrorCode.CONFLICT_STATE, "Your evidence is still being checked.")
             if order.seller_evidence_status == "ACCEPTED":
                 raise AppError(ErrorCode.CONFLICT_STATE, "Your evidence has already been accepted.")
+            await check_seller_window(session, order, self._now())
             status_column = "seller_evidence_status"
         utr_normalized = normalize_utr(utr)
         upload_id = await self._claim(
@@ -388,7 +418,7 @@ class EvidenceService:
             version_no=version_no,
             status="SUBMITTED",
             payment_route=payment_route,  # type: ignore[arg-type]
-            amount=MoneyOut(**money_json(amount_paise)),
+            amount=None if amount_paise is None else MoneyOut(**money_json(amount_paise)),
             created_at=row,
             message=MESSAGE_SUBMITTED,
         )

@@ -56,11 +56,14 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - **OTP only in V1** (D-044): consumers have no password.
 - The backend is the authority for logged-in state, sessions, logout, revocation and suspicious-session invalidation. It issues its **own** short-lived access token (about 10 minutes, KMS-signed JWT, minimal claims) and a **rotating refresh token** (D-042):
   - the refresh token is stored hashed server-side
-  - its lifetime is 30 days
+  - it has no fixed lifetime (D-099, superseding D-042's 30 days); a configured lifetime is still enforced from each rotation
   - reuse detection revokes the entire session family
   - binding it to a device key, with a Keystore proof-of-possession signature on refresh, is not required in V1 (D-004 resolved by D-065; optional future hardening). V1 relies on backend sessions, rotation with reuse detection, Play Integrity, suspicious-session controls, step-up and server-side authorization.
 - **New accounts** are created only through `/v1/auth/register` with a username that follows D-043, after the OTP is verified.
 - **Play Integrity** is required on sign-in, refresh, and money, evidence and listing endpoints. A failed verdict means refusal or step-up, per policy.
+  - **Open (Q-064):** the consumer app is distributed as an APK only (D-089). Play Integrity behaviour for an APK not installed from Google Play is unresolved, so non-dev integrity cannot be assumed. Nothing here is redesigned or relaxed.
+  - **Recommendation (D-119 item 7, owner decision pending, Phase 12):** for an APK not on Google Play, Google returns `UNRECOGNIZED_VERSION` for the app and `UNLICENSED`/`UNEVALUATED` for licensing, so those verdicts must never be required; `MEETS_DEVICE_INTEGRITY` still works on certified devices with Google Play services. Use the device verdict as a risk signal only, never as a hard block; the default quota is 10,000 requests a day and cannot be raised off Play. Nothing is integrated yet.
+  - **Open (Q-066):** the code requires a verdict on the sign-in and session endpoints and on order, payment-destination and refund mutations, but not on listing or product endpoints or on opening Owned Things content. Which endpoint classes must require a verdict is an unresolved owner/security decision; nothing is relaxed until it is made.
 - **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, large-value listings (owner, D-064 item 6: **₹5,000 or more**, the versioned `listing.step_up` policy; enforced at create, price change and publish, D-065), large payouts and account recovery (§48). §48 also lists changing a password, which does not apply to consumers in V1 (D-044).
 - **Passwords:** none for consumers in V1 (D-044). If they are added later through a new owner decision, §3's rules apply: Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change.
 - **Enumeration resistance.** `/auth/start` responds identically whether or not the phone exists.
@@ -73,6 +76,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - **Super Admin recovery (D-082):** forgot password or username, changing the primary Gmail or the phone, and account recovery need phone OTP **and both** trusted Gmail accounts (plus the current session where available), then a **24-hour wait** with alerts to every channel; fully audited, older sessions revoked. Never weakened to one Gmail.
 - **Super admin bootstrap** uses a one-time, single-use token from Secret Manager; afterwards the endpoint is disabled and only one SUPER_ADMIN can exist (D-011, D-082 item 7).
 - **Sessions (owner, D-064 item 6, D-083 item 3):** web 15 minutes idle and **8 hours** absolute; the separate Android Super Admin app keeps a rotating-refresh session across restarts for at most **12 hours**; then full re-login. Logout revokes; password or factor changes and security events can revoke every session; sensitive actions need fresh step-up.
+- **Built in P11A (D-105, D-106):** the Android app's session needs a Keystore device key registered at sign-in; refresh needs a fresh signature from that key; access and refresh tokens are stored hashed, the refresh token rotates and its reuse revokes the session; the 12-hour limit is enforced by the server and a database CHECK and cannot be extended; a password change from the app ends that session; recovery revokes every session and device key; a closed recovery window can no longer block recovery; only `SUPER_ADMIN` can open this session. Client-side checks (screen lock, app lock, `FLAG_SECURE`) are barriers, not proof, and the reported key level is recorded, not trusted.
 - **Admin onboarding** is by invitation and super-admin approval. The super admin never learns admin passwords (D-012, approved by D-083 item 1). Every ADMIN has zero permissions until the owner delegates.
 - Every admin login, successful or failed, is audited (§67).
 - **Built in P10 (D-087):** a separate `admin-api` on its own database role (`strading_staff`, the only role that reads staff identity tables); Argon2id passwords; the D-082 factors proven in order through single-use verification flows (each Firebase phone or Google token must be earned after the flow began; five failures end a flow); RFC 6238 authenticator codes never accepted twice; the session in the `__Host-strading-admin` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`), stored hashed, 15 minutes idle and 8 hours absolute (database-capped); step-up = password + fresh authenticator code for 5 minutes; recovery effective no earlier than 24 hours later (database CHECK) with alerts recorded per channel (delivery provider Q-062); any `Authorization` header refused, so consumer tokens never reach the admin API.
@@ -116,7 +120,7 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 ---
 
 ## 5. Session security (§48)
-- Short-lived access tokens. Refresh tokens rotate, are stored hashed and last 30 days (D-042). Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
+- Short-lived access tokens. Refresh tokens rotate and are stored hashed; they have no fixed lifetime (D-099), and logout, per-session revoke, reuse detection and suspicious-session controls end them. Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
 - `user_sessions` keeps device info, created/last-seen timestamps, IP/ASN (coarse) and integrity verdict. Users can list sessions and revoke any of them.
 - **Suspicious-session invalidation:** built in P3 for refresh-token reuse (the whole session is revoked, audited and logged). **Built in P8 (D-076 item 6, D-077):** one active session per account (a new OTP sign-in replaces the previous session, `REPLACED`, with an audit entry and an in-app notice; no device binding); a failed integrity verdict on a refresh or step-up revokes the session (`SUSPICIOUS`) while a missing token is only refused; a refresh from another coarse network is a LOW signal only; impossible-travel and ASN signals use a provider interface that is unavailable until P12 (never fabricated); a phone change revokes every session in the database (`PHONE_CHANGED`). Every event is in `session_security_events`.
 - **Blocked phones (B4, P8):** an audited block list keyed by the phone lookup hash; verification refuses a blocked phone with the generic failure and `start` answers identically for every phone. A behaviour-restricted account is never phone-blocked (D-076 item 7).
@@ -199,11 +203,13 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 - **Evidence files** (payment and rights) are hashed and version-chained: a replacement creates a new version and the old one is kept (§16). They are bound to order/product and user, and readable only by the submitter and authorized staff.
 - **Owned Things delivery:**
   - the server authorizes each content session (user, licence, order, account, content and freeze status)
-  - short TTL, device-bound
-  - watermark per user/licence/order
-  - app-private encrypted cache with Keystore-wrapped keys
-  - `FLAG_SECURE`, no share/export intents, no exported providers
-  - revocation on sync (D-019)
+  - short TTL, bound to the user and the backend session; no device binding (D-065, D-071)
+  - watermarking deferred (D-048, Q-034): no watermark until the owner decides
+  - the app checks each file's length and the server-recorded SHA-256, stores it in authenticated AES-256-GCM chunks under `noBackupFilesDir` (a per-item key sealed by an AndroidKeyStore key) and confirms receipt only after commit (D-099)
+  - items on the device open offline, decrypted in memory only (video and audio through a custom ExoPlayer data source); no plaintext file is written
+  - `FLAG_SECURE`, no share/export intents, no exported providers; the PDF viewer allows text selection and copy but follows only internal links (D-099)
+  - revocation on sync (D-019); a change made while the phone is offline applies when it reconnects (D-099)
+  - the server original is kept until every sale and owed delivery is done and is deleted only by the audited retention pass (D-099, Q-069)
 
 ---
 
@@ -211,10 +217,10 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 - No secrets embedded. A release-pipeline check scans the APK/AAB for keys and credential patterns and fails the build if any are found.
 - R8 obfuscation, resource shrinking, stripped debug info, `debuggable=false`, `allowBackup=false` (or strict backup rules excluding tokens and cache).
 - Network security config: cleartext disabled, certificate pinning with backup pins.
-- Play Integrity verdicts checked **server-side**. The app never decides its own integrity.
+- Play Integrity verdicts checked **server-side**. The app never decides its own integrity. Under APK-only distribution (D-089) how integrity is attested is open (Q-064).
 - Root/emulator/tamper heuristics are *signals* sent to the server, never trusted gates on their own.
 - Deep links (referral links) are validated verified App Links and never carry auth state. The code they carry is only displayed for the user to confirm; it is recorded only on explicit confirmation at account creation, and its preview needs a sign-up ticket (D-069).
-- Owned Things content never opens offline; content sessions are bound to the user and backend session, and certificates are served through short-lived grants, never bucket or permanent URLs (D-071, D-072).
+- Owned Things content opens offline only from the encrypted app-private store after a verified, confirmed delivery (D-099); content sessions are bound to the user and backend session, and certificates are online only, served through short-lived grants and never cached, bucket or permanent URLs (D-071, D-072, D-099). The prebuilt PDFium that pdfrx downloads is checked against pinned SHA-256 values in the Gradle build (D-099).
 - WebViews are avoided. If one is ever needed, JavaScript bridges are disabled and navigation is limited to an allow-list.
 
 ---
@@ -303,7 +309,7 @@ Enforced twice (P10, D-087): the admin API checks one named capability per route
 | 24 | Seller payment-instruction substitution | Instruction snapshot frozen per order; destination changes need step-up; approved destinations only | Change events on active orders (blocked) | Reject change; alert | instruction history, audit |
 | 25 | Behaviour-score manipulation | Points server-only; recovery triggers only on verified events; rate-limited | Recovery via self-trade signals | Reverse events via compensating entries | behaviour_events |
 | 26 | Referral-freeze farming (getting referrals blocked to harm referrer, or cycling accounts) | Cases only, admin decides; history immutable | Pattern analysis on blocked referrals | Admin judgement, protect innocent referrers | referral_accountability_cases |
-| 27 | Unauthorized local-content extraction | Encrypted cache, Keystore, FLAG_SECURE, no export, short sessions, watermark | Watermark tracing of leaks, abnormal open-session rates | Revoke licence/access, account action | owned_item_access_events |
+| 27 | Unauthorized local-content extraction | Encrypted cache, Keystore, FLAG_SECURE, no export, short sessions; watermark when enabled (deferred, D-048) | Watermark tracing of leaks (once enabled), abnormal open-session rates | Revoke licence/access, account action | owned_item_access_events |
 | 28 | Licence provenance forgery | Platform rights records only after backend acceptance; external PDFs are evidence only; hashes | Evidence review, fingerprint conflicts | Reject, revoke chain, suspend | rights_evidence, licence_transfer_events |
 
 ---

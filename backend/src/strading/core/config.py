@@ -67,8 +67,10 @@ class Settings(BaseSettings):
     # PEM-encoded EC P-256 private key for access tokens (ES256). KMS replaces it in P12.
     access_token_signing_key: SecretStr | None = None
     access_token_ttl_seconds: int = Field(default=600, ge=60, le=900)
-    # D-042: 30 days, measured from each successful rotation.
-    refresh_token_ttl_days: int = Field(default=30, ge=1, le=90)
+    # D-099 (supersedes D-042's 30-day lifetime): no time-based expiry by default. A session
+    # ends only on logout, revocation, refresh-token reuse or another security event; tokens
+    # still rotate on every refresh. A deployment may set a lifetime in days.
+    refresh_token_ttl_days: int | None = Field(default=None, ge=1, le=3650)
     login_nonce_ttl_seconds: int = Field(default=600, ge=60, le=1800)
     signup_ticket_ttl_seconds: int = Field(default=600, ge=60, le=1800)
     step_up_max_age_seconds: int = Field(default=300, ge=60, le=900)
@@ -83,6 +85,11 @@ class Settings(BaseSettings):
     # Generous: many mobile users share carrier-grade NAT addresses.
     auth_limit_per_ip_per_hour: int = Field(default=300, ge=1, le=100_000)
     step_up_limit_per_user_per_hour: int = Field(default=10, ge=1, le=100)
+    # B6: the per-IP bucket on the public `/v1/auth/refresh`. Deliberately generous (300 per
+    # minute, about 3,000 devices refreshing every 10 minutes behind one carrier-grade NAT
+    # address) and with a short window, so a shared address is never locked out for long.
+    auth_refresh_limit_per_ip: int = Field(default=300, ge=1, le=100_000)
+    auth_refresh_window_seconds: int = Field(default=60, ge=1, le=3600)
     # Authenticated consumer reads (owner, Q-061): one bucket per user, never keyed by the
     # requested resource ID, so changing the ID in a URL never resets the count.
     api_read_limit_per_user: int = Field(default=120, ge=1, le=100_000)
@@ -143,6 +150,11 @@ class Settings(BaseSettings):
     admin_session_idle_seconds: int = Field(default=900, ge=60, le=900)
     admin_session_absolute_seconds: int = Field(default=8 * 3600, ge=600, le=8 * 3600)
     admin_step_up_max_age_seconds: int = Field(default=300, ge=60, le=900)
+    # The Android Super Admin app (owner D-083 item 3): at most 12 hours; settings may shorten it.
+    admin_android_session_seconds: int = Field(default=12 * 3600, ge=600, le=12 * 3600)
+    admin_android_access_ttl_seconds: int = Field(default=600, ge=60, le=900)
+    # A refresh whose response was lost may be retried, with a new signature, this long (D-106).
+    admin_android_refresh_grace_seconds: int = Field(default=60, ge=0, le=120)
     admin_flow_ttl_seconds: int = Field(default=600, ge=120, le=1800)
     # The admin web's origin(s); same-origin requests are always allowed (CSRF defence, §49).
     admin_allowed_origins: frozenset[str] = frozenset()

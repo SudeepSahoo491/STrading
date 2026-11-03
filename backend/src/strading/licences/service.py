@@ -15,8 +15,9 @@ import uuid
 from datetime import UTC, timedelta
 from typing import Any, Final
 
-from sqlalchemy import Row, func, select, tuple_
+from sqlalchemy import Row, exists, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import Actor, record_audit
 from strading.auth.context import AuthContext
@@ -30,9 +31,11 @@ from strading.db.engine import Database
 from strading.db.models.access import CertificateAccessGrant
 from strading.db.models.identity import User
 from strading.db.models.licences import License
-from strading.db.models.products import Product, ProductVersion
+from strading.db.models.listings import Listing
+from strading.db.models.products import ModerationCase, Product, ProductVersion, RightsProvenance
 from strading.db.public_ids import insert_with_public_id
 from strading.licences.certificate_pdf import render_certificate
+from strading.licences.rules import resale_open
 from strading.licences.views import CertificateGrantOut, LicenceListOut, LicenceOut
 
 _HOUR: Final = 3600
@@ -53,7 +56,19 @@ def _public_id(raw: str, prefix: str) -> str:
         raise AppError(ErrorCode.NOT_FOUND) from None
 
 
+_OPEN_LISTING = ("DRAFT", "PENDING_CONTROLS", "PUBLISHED", "LOCKED", "FROZEN")
+
+
 def _query() -> Any:
+    open_listing = (
+        select(Listing.public_id)
+        .where(Listing.source_license_id == License.id, Listing.status.in_(_OPEN_LISTING))
+        .limit(1)
+        .scalar_subquery()
+    )
+    open_case = exists().where(
+        ModerationCase.product_id == Product.id, ModerationCase.status != "CLOSED"
+    )
     return (
         select(
             License.id,
@@ -70,11 +85,17 @@ def _query() -> Any:
             License.issued_at,
             Product.public_id.label("product_public_id"),
             Product.title,
+            Product.status.label("product_status"),
             ProductVersion.public_id.label("version_public_id"),
             ProductVersion.version_no,
+            RightsProvenance.verification_status,
+            RightsProvenance.origin_type,
+            open_listing.label("active_listing_id"),
+            open_case.label("open_case"),
         )
         .join(Product, Product.id == License.product_id)
         .join(ProductVersion, ProductVersion.id == License.product_version_id)
+        .outerjoin(RightsProvenance, RightsProvenance.product_id == Product.id)
     )
 
 
@@ -91,11 +112,36 @@ def _out(row: Row[Any]) -> LicenceOut:
         permitted_actions=[str(action) for action in row.permitted_actions],
         resale_allowed=row.resale_allowed,
         transfer_allowed=row.transfer_allowed,
+        resale_eligible=row.active_listing_id is None
+        and not row.open_case
+        and resale_open(
+            status=row.status,
+            resale_allowed=row.resale_allowed,
+            transfer_allowed=row.transfer_allowed,
+            product_status=row.product_status,
+            verification_status=row.verification_status,
+            origin_type=row.origin_type,
+        ),
+        active_listing_id=row.active_listing_id,
         product_file_hash=row.product_file_hash,
         platform_terms_version=row.platform_terms_version,
         licence_hash=row.licence_hash,
         issued_at=row.issued_at,
     )
+
+
+async def licence_for_order(
+    session: AsyncSession, order_id: uuid.UUID, user_id: uuid.UUID
+) -> LicenceOut | None:
+    """The licence this order gave this user, for the HOME Bought row."""
+    row = (
+        await session.execute(
+            _query().where(
+                License.original_order_id == order_id, License.grantee_user_id == user_id
+            )
+        )
+    ).first()
+    return None if row is None else _out(row)
 
 
 def certificate_rows(row: Row[Any], owner_username: str) -> list[tuple[str, str]]:

@@ -7,8 +7,9 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=512"]
         # The generated OpenAPI contracts are text, reviewed and drift-checked in CI
-        # (export_openapi --check); the size check is for accidental binaries.
-        exclude: ^backend/openapi/[a-z0-9-]+\.json$
+        # (export_openapi --check); the size check is for accidental binaries. The owner's
+        # brand logo (720 x 720, already optimally compressed, 535 KB) is intentional (D-126).
+        exclude: ^(backend/openapi/[a-z0-9-]+\.json|(mobile|super-admin-mobile)/assets/brand/logo\.png)$
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml

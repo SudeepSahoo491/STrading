@@ -1,7 +1,9 @@
 """The Message Box (PDF §80; owner decisions D-078; D-079).
 
 ``GET /v1/notifications`` lists the caller's own notifications, newest first, optionally by
-category (``REPORT`` is the report section) or unread only, with the unread count. Everything
+category or unread only, with the unread count. A staff reply inside the caller's own support
+ticket (``SUPPORT_REPLY``) is not part of the Message Box: it is neither listed nor counted here
+and is read in that ticket's conversation (owner, C-8 amended for V1, D-102). Everything
 is read-only: the only change a user can make is marking an item read, once. A targeted admin
 alert shows its latest revision, marked "edited" (D-010). Restricted accounts keep access.
 """
@@ -19,6 +21,7 @@ from strading.core.errors import AppError, ErrorCode
 from strading.core.pagination import cursor_datetime, encode_cursor, invalid_cursor
 from strading.db.engine import Database
 from strading.db.models.notifications import AdminAlertRevision, Notification
+from strading.notifications.templates import DIRECT_REPLY_TEMPLATE
 from strading.notifications.views import (
     NotificationListOut,
     NotificationOut,
@@ -94,7 +97,10 @@ class MessageBoxService:
     ) -> NotificationListOut:
         statement = (
             select(Notification)
-            .where(Notification.user_id == auth.user_id)
+            .where(
+                Notification.user_id == auth.user_id,
+                Notification.template_code != DIRECT_REPLY_TEMPLATE,
+            )
             .order_by(Notification.created_at.desc(), Notification.id.desc())
             .limit(limit + 1)
         )
@@ -122,7 +128,11 @@ class MessageBoxService:
                 await session.execute(
                     select(func.count())
                     .select_from(Notification)
-                    .where(Notification.user_id == auth.user_id, Notification.read_at.is_(None))
+                    .where(
+                        Notification.user_id == auth.user_id,
+                        Notification.read_at.is_(None),
+                        Notification.template_code != DIRECT_REPLY_TEMPLATE,
+                    )
                 )
             ).scalar_one()
         return NotificationListOut(

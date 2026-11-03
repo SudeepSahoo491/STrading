@@ -14,8 +14,10 @@ import {
   type Column,
   DataTable,
   ErrorNote,
+  EvidenceButton,
   PagedTable,
   REASON,
+  RowAction,
   text,
   useLoad,
 } from "../components/ui";
@@ -124,6 +126,9 @@ export function ReviewCasePage() {
               { key: "integrity", label: "Integrity" },
             ]}
           />
+          {data.order.evidence.map((row) => (
+            <EvidenceButton key={String(row.evidence_id)} evidenceId={String(row.evidence_id)} />
+          ))}
           <ActionForm
             label="Verify payment"
             path={`/v1/admin/payment-review-cases/${enc(caseId)}/decision`}
@@ -195,6 +200,15 @@ export function OrderPage() {
               { key: "settlement", label: "Settlement" },
               { key: "payment", label: "Payment" },
             ]}
+          />
+          {data.evidence.map((row) => (
+            <EvidenceButton key={String(row.evidence_id)} evidenceId={String(row.evidence_id)} />
+          ))}
+          <ActionForm
+            label="Run automatic verification again"
+            path={`/v1/admin/orders/${enc(orderId)}/verification/run`}
+            fields={[]}
+            onDone={reload}
           />
           <h2>History</h2>
           <DataTable
@@ -279,6 +293,90 @@ export function RefundsPage() {
           { key: "refund_amount", label: "Refund" },
           { key: "created_at", label: "Opened" },
         ]}
+      />
+      <h2>Refund obligations</h2>
+      <PagedTable
+        path="/v1/admin/refund-obligations"
+        columns={LEDGER_COLUMNS}
+      />
+      <ActionForm
+        label="Settle a refund obligation"
+        path="/v1/admin/refund-obligations/settle"
+        options={{ idempotent: true }}
+        confirm="This records a settlement against the seller's obligation. Money moves outside the app."
+        fields={SETTLE_FIELDS}
+      />
+      <RowAction
+        label="Reverse an obligation entry"
+        idLabel="Entry ID"
+        path={(id) => `/v1/admin/refund-obligations/${id}/reverse`}
+        confirm="This adds a reversing entry. The original stays in the ledger."
+      />
+    </>
+  );
+}
+
+// ---- false UTR and penalties (D-076 item 4: the admin enters the exact amount) ------------------
+const LEDGER_COLUMNS: Column[] = [
+  { key: "entry_id", label: "Entry" },
+  { key: "user_id", label: "User" },
+  { key: "entry_type", label: "Type" },
+  { key: "amount", label: "Amount" },
+  { key: "reason", label: "Reason" },
+  { key: "created_at", label: "At" },
+];
+const SETTLE_FIELDS = [
+  { name: "user_id", label: "User ID", required: true },
+  { name: "amount_paise", label: "Amount (paise)", type: "number" as const, required: true },
+  REASON,
+];
+
+export function PenaltiesPage() {
+  return (
+    <>
+      <h1>False UTR & penalties</h1>
+      <h2>Incidents</h2>
+      <PagedTable
+        path="/v1/admin/false-utr-incidents"
+        columns={[
+          { key: "incident_id", label: "Incident" },
+          { key: "user_id", label: "User" },
+          { key: "incident_no", label: "No." },
+          { key: "attempted_amount", label: "Attempted" },
+          { key: "reason", label: "Reason" },
+          { key: "created_at", label: "At" },
+        ]}
+      />
+      <h2>Penalties</h2>
+      <PagedTable path="/v1/admin/penalties" columns={LEDGER_COLUMNS} />
+      <ActionForm
+        label="Set the exact penalty"
+        path="/v1/admin/penalties"
+        options={{ idempotent: true }}
+        confirm="This adds the penalty to the user's separate account obligation."
+        fields={[
+          { name: "incident_id", label: "Incident ID", required: true },
+          { name: "amount_paise", label: "Amount (paise)", type: "number", required: true },
+          REASON,
+        ]}
+      />
+      <RowAction
+        label="No penalty"
+        idLabel="Incident ID"
+        path={(id) => `/v1/admin/penalties/incidents/${id}/no-penalty`}
+      />
+      <ActionForm
+        label="Settle a penalty"
+        path="/v1/admin/penalties/settlements"
+        options={{ idempotent: true }}
+        confirm="This records a settlement against the user's penalty obligation."
+        fields={SETTLE_FIELDS}
+      />
+      <RowAction
+        label="Reverse a penalty entry"
+        idLabel="Entry ID"
+        path={(id) => `/v1/admin/penalties/${id}/reverse`}
+        confirm="This adds a reversing entry. The original stays in the ledger."
       />
     </>
   );
@@ -425,6 +523,11 @@ function CaseAction() {
             { name: "status", label: "Escalate to", type: "select", options: ["UNDER_REVIEW", "ACTION_REQUIRED"] },
             { name: "blocking", label: "Blocking (hold listings)", type: "checkbox" },
             { name: "outcome", label: "Close as", type: "select", options: ["RESOLVED", "REJECTED"] },
+            {
+              name: "block_product",
+              label: "Block the product: cancel its listings and send this reason to the seller",
+              type: "checkbox",
+            },
             REASON,
           ]}
         />
@@ -806,6 +909,19 @@ export function UserPage() {
         onDone={(result) => setPhone(String((result as { phone: string }).phone))}
       />
       {phone ? <p>Phone: {phone}</p> : null}
+      <ActionForm
+        label="Block this phone"
+        path={`/v1/admin/users/${enc(userId)}/phone-block`}
+        options={{ idempotent: true }}
+        confirm="This stops this phone number from signing in. It can be lifted later."
+        fields={[REASON]}
+      />
+      <ActionForm
+        label="Lift the phone block"
+        path={`/v1/admin/users/${enc(userId)}/phone-block/lift`}
+        options={{ idempotent: true }}
+        fields={[REASON]}
+      />
       <ActionForm
         label="Freeze, block or restore the account"
         path="/v1/admin/freezes"

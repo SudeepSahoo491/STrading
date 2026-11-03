@@ -27,6 +27,10 @@ def codes(report: IntegrityReport) -> set[str]:
     return {signal["code"] for signal in report.signals}
 
 
+def kinds(report: IntegrityReport) -> dict[str, str]:
+    return {signal["code"]: signal["kind"] for signal in report.signals}
+
+
 @pytest.fixture(scope="module")
 def base() -> Image.Image:
     return payment_screenshot()
@@ -87,21 +91,35 @@ def test_a_png_that_went_through_jpeg_is_re_encoded(
         png = save(opened.convert("RGB"), tmp_path / "re.png")
     report = analyze(png, "image/png")
     assert "RE_ENCODED_FROM_JPEG" in codes(report)
-    assert report.status == "INCONCLUSIVE"  # uncertain: staff review, never a rejection
+    # D-119: re-saving alone is a warning for staff, never a hold.
+    assert (report.status, report.risk_score) == ("CLEAN", 0)
+    assert kinds(report)["RE_ENCODED_FROM_JPEG"] == "WARNING"
 
 
-def test_editing_software_metadata_is_a_signal_not_proof(tmp_path: Path, base: Image.Image) -> None:
+def test_editing_software_metadata_is_a_warning_not_proof(
+    tmp_path: Path, base: Image.Image
+) -> None:
     report = analyze(
         save(base, tmp_path / "ps.jpg", quality=92, exif=photoshop_exif()), "image/jpeg"
     )
     assert "EDITING_SOFTWARE_METADATA" in codes(report)
-    assert report.status == "INCONCLUSIVE"  # metadata alone never makes it suspicious
+    assert report.status == "CLEAN"  # D-119: metadata alone never holds an order
+    assert kinds(report)["EDITING_SOFTWARE_METADATA"] == "WARNING"
 
 
-def test_very_low_quality_goes_to_review(tmp_path: Path, base: Image.Image) -> None:
+def test_very_low_quality_is_a_warning(tmp_path: Path, base: Image.Image) -> None:
     report = analyze(save(base, tmp_path / "q30.jpg", quality=30), "image/jpeg")
     assert codes(report) == {"LOW_QUALITY_RECOMPRESSION"}
-    assert report.status == "INCONCLUSIVE"
+    assert report.status == "CLEAN"  # D-119
+
+
+def test_a_warning_does_not_hide_an_edit(tmp_path: Path, base: Image.Image) -> None:
+    # A pasted region in a re-saved screenshot with editor metadata is still suspicious.
+    original = save(base, tmp_path / "q70.jpg", quality=70, exif=photoshop_exif())
+    report = analyze(patch_pasted(original, tmp_path / "pasted.jpg"), "image/jpeg")
+    assert "ELA_REGION_INCONSISTENT" in codes(report)
+    assert report.status == "SUSPICIOUS"
+    assert kinds(report)["ELA_REGION_INCONSISTENT"] == "EVIDENCE"
 
 
 def test_a_tiny_image_is_uncertain(tmp_path: Path, base: Image.Image) -> None:

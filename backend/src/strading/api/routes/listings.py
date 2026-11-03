@@ -5,7 +5,8 @@ D-049, D-051, D-052).
   consent policy is published they answer ``503`` (Q-040). Mutations need an
   ``Idempotency-Key`` (D-041); keys on ``/listings/{id}/...`` are scoped to the path.
 * ``GET /v1/listings`` is the listing discovery endpoint (D-049 item 3): available listings
-  only, server-side price band and price sort, no free-text search and no seller identity.
+  only, server-side price band and price sort, an optional search by product title (owner
+  D-124, superseding D-049's "no free-text search") and no seller identity.
 * ``GET /v1/listings/{id}``: the seller's own view for the seller; the public detail for
   everyone else, and ``404`` for anyone else while the listing is not available.
 * Buying (the buyer hold), sale completion, control results and staff decisions are
@@ -91,10 +92,14 @@ async def discover_listings(
     sort: Literal["newest", "price_asc", "price_desc"] = "newest",
     cursor: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    q: Annotated[str | None, Query(min_length=2, max_length=60)] = None,
 ) -> SuccessEnvelope[DiscoveryOut]:
-    """Available listings, filtered by a PDF price band and sorted on the server."""
+    """Available listings, filtered by a PDF price band and, when ``q`` is given, by product
+    title (owner D-124), and sorted on the server."""
     return success(
-        await service.discover(auth, price_band=price_band, sort=sort, cursor=cursor, limit=limit)
+        await service.discover(
+            auth, price_band=price_band, sort=sort, cursor=cursor, limit=limit, query=q
+        )
     )
 
 

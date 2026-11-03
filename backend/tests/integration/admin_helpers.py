@@ -88,6 +88,9 @@ def code_for(secret: str, clock: FakeClock) -> str:
     return totp_code(raw, totp_step(clock.now))
 
 
+ACTION_PASSWORD = "Action-Pass-Strong-77"  # local test value (D-121)
+
+
 @dataclass
 class Credentials:
     username: str
@@ -102,6 +105,7 @@ class Credentials:
 class AdminClient:
     def __init__(self, client: httpx2.AsyncClient, app: FastAPI, clock: FakeClock) -> None:
         self.http = client
+        self.action_set: set[str] = set()
         self.app = app
         self.clock = clock
         self.csrf: str | None = None
@@ -180,11 +184,31 @@ class AdminClient:
         self.csrf = data["csrf_token"]
         return dict(data)
 
+    async def set_action_password(self, creds: Credentials) -> None:
+        """D-121: the separate action password, set once with the sign-in password."""
+        self.clock.advance(31)  # a fresh authenticator step
+        await self.ok(
+            "post",
+            "/v1/admin/auth/action-password",
+            {
+                "password": creds.password,
+                "totp_code": code_for(creds.totp_secret, self.clock),
+                "action_password": ACTION_PASSWORD,
+            },
+        )
+        self.action_set.add(creds.username)
+        self.clock.advance(31)
+
     async def step_up(self, creds: Credentials) -> None:
+        if creds.username not in self.action_set:
+            await self.set_action_password(creds)
         await self.ok(
             "post",
             "/v1/admin/auth/step-up",
-            {"password": creds.password, "totp_code": code_for(creds.totp_secret, self.clock)},
+            {
+                "action_password": ACTION_PASSWORD,
+                "totp_code": code_for(creds.totp_secret, self.clock),
+            },
         )
 
 

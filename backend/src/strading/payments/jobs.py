@@ -17,7 +17,8 @@ Cloud Scheduler arrive (D-014, P12); tests call them directly.
   (PDF §17), floor 4 and a red-flag case at 4 (D-062 item 5). A step is skipped when the seller
   had submitted evidence before it was due and that evidence was accepted; it waits while such
   evidence is still being checked. Steps stop once the seller's evidence is accepted or staff
-  end the order (D-059).
+  end the order (D-059). When the late window (16 h to 64 h, D-119) ends without seller
+  evidence, a review case opens once for SUPER_ADMIN.
 * ``run_verifications``: every ``VERIFYING`` order runs the ``TransactionVerificationService``.
 * P7: no commission job: a referral commission is credited in the finalization transaction
   itself (owner, D-080 item 5). The first-1000 bonus has no job either: it is granted in the
@@ -50,10 +51,12 @@ from strading.db.models.evidence import (
     TransactionVerificationRecord,
 )
 from strading.db.models.identity import User
+from strading.db.models.listings import Listing
 from strading.db.models.orders import Order
 from strading.db.models.products import Upload
 from strading.fraud import listing_checks
 from strading.listings import lifecycle
+from strading.listings.policies import LIFETIME_KEY, ListingLifetime
 from strading.ops.outbox import enqueue_event
 from strading.orders.evidence import verification_event
 from strading.orders.policies import (
@@ -67,7 +70,9 @@ from strading.orders.service import release_listing
 from strading.orders.transitions import freeze_settlement, lock_order, move_order
 from strading.payments.verification import (
     REVIEW_REQUESTED,
+    SELLER_WINDOW_CLOSED,
     TransactionVerificationService,
+    open_review_case,
     request_review,
     verification_held,
 )
@@ -399,7 +404,45 @@ async def _timer_steps_for(session: AsyncSession, order_id: uuid.UUID) -> int:
                 "points_tenths": deduction.points_after,
             },
         )
+    window = timeouts.value.seller_window(clock, now)
+    if window.state == "CLOSED" and order.seller_evidence_status != "SUBMITTED":
+        await _late_window_closed(session, order)
     return applied
+
+
+async def _late_window_closed(session: AsyncSession, order: Order) -> None:
+    """The late window ended without seller evidence (owner, D-119): a review case opens once,
+    so SUPER_ADMIN resolves the order. The order itself stays where it is; the penalty steps
+    continue as before."""
+    done = await session.execute(
+        select(PaymentVerificationEvent.id).where(
+            PaymentVerificationEvent.order_id == order.id,
+            PaymentVerificationEvent.event_type == SELLER_WINDOW_CLOSED,
+        )
+    )
+    if done.first() is not None:
+        return
+    case_public_id = await open_review_case(
+        session, order, reasons=[SELLER_WINDOW_CLOSED], priority=60
+    )
+    await verification_event(
+        session, order.id, SELLER_WINDOW_CLOSED, actor=ACTOR.actor_id or "system"
+    )
+    await record_audit(
+        session,
+        actor=ACTOR,
+        action="payment.review_opened_automatically",
+        resource_type="order",
+        resource_id=order.public_id,
+        after={"case_id": case_public_id, "kind": SELLER_WINDOW_CLOSED},
+    )
+    await enqueue_event(
+        session,
+        aggregate_type="order",
+        aggregate_id=order.public_id,
+        event_type="seller.late_window_closed",
+        payload={"order_id": order.public_id, "case_id": case_public_id},
+    )
 
 
 # ---- verification (D-060) ---------------------------------------------------------------------
@@ -495,4 +538,38 @@ async def run_once(db: Database) -> dict[str, object]:
             "reviews_opened": await open_requested_reviews(db),
             # P8: the behaviour, fraud-risk and blocking-case checks of new listings (D-076).
             "listing_checks": await listing_checks.run_listing_checks(db),
+            # D-122 item 2: unsold listings end after their time for sale.
+            "listings_ended": await end_unsold_listings(db),
         }
+
+
+async def end_unsold_listings(db: Database) -> int:
+    """End the published listings older than the owner's time for sale; their reserved
+    capacity returns to the seller (D-122 item 2)."""
+    async with db.transaction() as session:
+        lifetime = await required(session, LIFETIME_KEY, ListingLifetime)
+        cutoff = await _db_now(session) - timedelta(hours=lifetime.value.for_sale_hours)
+        candidates = list(
+            (
+                await session.execute(
+                    select(Listing.id, Listing.public_id)
+                    .where(Listing.status == "PUBLISHED", Listing.published_at <= cutoff)
+                    .order_by(Listing.published_at)
+                    .limit(BATCH)
+                )
+            ).all()
+        )
+    ended = 0
+    for listing_id, public in candidates:
+        async with db.transaction() as session:
+            if await lifecycle.end_unsold(session, listing_id=listing_id, actor=ACTOR):
+                await record_audit(
+                    session,
+                    actor=ACTOR,
+                    action="listing.ended_unsold",
+                    resource_type="listing",
+                    resource_id=public,
+                    after={"for_sale_hours": lifetime.value.for_sale_hours},
+                )
+                ended += 1
+    return ended

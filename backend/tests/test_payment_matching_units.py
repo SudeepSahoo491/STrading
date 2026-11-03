@@ -89,6 +89,33 @@ def test_a_utr_mismatch_is_a_mismatch() -> None:
     assert "UTR_MATCH_FAILED" in result.review_reasons
 
 
+@pytest.mark.parametrize("over", [1, 99, 100, 200_000])
+def test_an_overpayment_is_never_a_success(over: int) -> None:
+    paid = AMOUNT + over
+    result = match(
+        facts(
+            amount_tolerance_paise=99,
+            buyer=_side("BUYER", amount_paise=paid, ocr=_ocr(amount_paise=paid)),
+            seller=_side("SELLER", amount_paise=paid, ocr=_ocr(amount_paise=paid)),
+        )
+    )
+    assert result.result == "MISMATCHED"
+    assert "OVERPAYMENT" in result.review_reasons
+
+
+@pytest.mark.parametrize("over", [1, 99, 100, 200_000])
+def test_a_screenshot_above_the_order_is_never_a_success(over: int) -> None:
+    high = _ocr(amount_paise=AMOUNT + over)
+    result = match(
+        facts(
+            amount_tolerance_paise=99,
+            buyer=_side("BUYER", ocr=high),
+            seller=_side("SELLER", ocr=high),
+        )
+    )
+    assert result.result != "MATCHED"
+
+
 def test_amounts_must_match_each_other_and_the_order() -> None:
     both_low = facts(
         buyer=_side("BUYER", amount_paise=100_000, ocr=_ocr(amount_paise=100_000)),

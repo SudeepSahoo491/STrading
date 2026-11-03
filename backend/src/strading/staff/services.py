@@ -46,6 +46,9 @@ class StaffServices:
     absolute_lifetime: timedelta
     step_up_max_age: timedelta
     flow_ttl: timedelta
+    android_session_lifetime: timedelta = timedelta(hours=12)
+    android_access_ttl: timedelta = timedelta(minutes=10)
+    android_refresh_grace: timedelta = timedelta(seconds=60)
     clock: Clock = utc_now
 
     @property
@@ -128,6 +131,9 @@ def build_staff_services(settings: Settings) -> tuple[StaffServices | None, list
             absolute_lifetime=timedelta(seconds=settings.admin_session_absolute_seconds),
             step_up_max_age=timedelta(seconds=settings.admin_step_up_max_age_seconds),
             flow_ttl=timedelta(seconds=settings.admin_flow_ttl_seconds),
+            android_session_lifetime=timedelta(seconds=settings.admin_android_session_seconds),
+            android_access_ttl=timedelta(seconds=settings.admin_android_access_ttl_seconds),
+            android_refresh_grace=timedelta(seconds=settings.admin_android_refresh_grace_seconds),
         ),
         [],
     )

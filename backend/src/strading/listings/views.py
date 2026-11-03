@@ -129,6 +129,8 @@ class DiscoveryOut(StrictModel):
     price_bands: list[PriceBandOut]
     price_band: str | None
     sort: str
+    # The title search the server applied (owner D-124), normalized; None without one.
+    query: str | None = None
 
 
 class ListingLimitOut(StrictModel):

@@ -8,6 +8,7 @@ import pytest
 
 from strading.staff.crypto import TOTP_STEP_SECONDS
 from tests.integration.admin_helpers import (
+    ACTION_PASSWORD,
     PASSWORD,
     PRIMARY,
     SECONDARY,
@@ -221,13 +222,14 @@ async def test_an_authenticator_code_is_never_accepted_twice(db_urls: DbUrls) ->
     async with admin_env(db_urls) as env, env.client() as client:
         creds = await bootstrap(env, client)
         await client.login(creds)
+        await client.set_action_password(creds)
         code = code_for(creds.totp_secret, env.clock)
         first = await client.post(
-            "/v1/admin/auth/step-up", {"password": PASSWORD, "totp_code": code}
+            "/v1/admin/auth/step-up", {"action_password": ACTION_PASSWORD, "totp_code": code}
         )
         assert first.status_code == 200
         replay = await client.post(
-            "/v1/admin/auth/step-up", {"password": PASSWORD, "totp_code": code}
+            "/v1/admin/auth/step-up", {"action_password": ACTION_PASSWORD, "totp_code": code}
         )
         assert replay.status_code == 401
 
@@ -332,11 +334,44 @@ async def test_step_up_is_required_and_expires(db_urls: DbUrls) -> None:
         )
         assert need.status_code == 403
         assert _code(need) == "STAFF_STEP_UP_REQUIRED"
+        # D-121: no action password yet, then the wrong one, then the sign-in password.
+        missing = await client.post(
+            "/v1/admin/auth/step-up",
+            {
+                "action_password": ACTION_PASSWORD,
+                "totp_code": code_for(creds.totp_secret, env.clock),
+            },
+        )
+        assert missing.status_code == 409
+        assert _code(missing) == "ACTION_PASSWORD_REQUIRED"
+        same = await client.post(
+            "/v1/admin/auth/action-password",
+            {
+                "password": creds.password,
+                "totp_code": code_for(creds.totp_secret, env.clock),
+                "action_password": creds.password,
+            },
+        )
+        assert same.status_code == 422
+        await client.set_action_password(creds)
         bad = await client.post(
             "/v1/admin/auth/step-up",
-            {"password": "wrong-password-x", "totp_code": code_for(creds.totp_secret, env.clock)},
+            {
+                "action_password": "wrong-password-x",
+                "totp_code": code_for(creds.totp_secret, env.clock),
+            },
         )
         assert bad.status_code == 401
+        env.clock.advance(31)
+        sign_in = await client.post(
+            "/v1/admin/auth/step-up",
+            {
+                "action_password": creds.password,
+                "totp_code": code_for(creds.totp_secret, env.clock),
+            },
+        )
+        assert sign_in.status_code == 401
+        env.clock.advance(31)
         await client.step_up(creds)
         env.clock.advance(5 * 60 + 1)
         assert (await client.get("/v1/admin/auth/session")).status_code == 200

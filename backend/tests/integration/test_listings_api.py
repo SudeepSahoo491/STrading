@@ -398,7 +398,7 @@ async def test_discovery_bands_sorting_paging_and_availability(db_urls: DbUrls) 
         assert await listed("?sort=price_desc") == sorted(prices, reverse=True)
         assert (await env.api.discover(bob, "?price_band=100_30000")).status_code == 422
         assert (await env.api.discover(bob, "?sort=random")).status_code == 422
-        assert (await env.api.discover(bob, "?q=sunset")).status_code == 200  # ignored: no search
+        assert await listed("?q=nothing-has-this-title") == []  # the title search (D-124)
 
         # Paging with a server cursor.
         page1 = (await env.api.discover(bob, "?sort=price_asc&limit=3")).json()["data"]
@@ -446,6 +446,52 @@ async def test_discovery_bands_sorting_paging_and_availability(db_urls: DbUrls) 
         assert (await env.api.call("GET", f"/v1/listings/{ids[120_000]}", bob)).status_code == 404
         await set_user_status(db_urls.migrator, "SUSPENDED", user_id=alice_id)
         assert await listed("") == []
+
+
+async def test_discovery_searches_by_product_title(db_urls: DbUrls) -> None:
+    """Owner D-124: the Buy tab searches available listings by product title, case-insensitive,
+    with % and _ matched literally, together with the band and sort."""
+    await enable_pooled(db_urls)
+    async with p5_env(db_urls) as env:
+        alice = await env.api.member(PHONES[15], "alice")
+        bob = await env.api.member(PHONES[16], "bob")
+        await capacity_for(env, alice.public_id, bob.public_id, principal=10_000_000, reward=0)
+        alice_id = await user_id(db_urls, alice.public_id)
+        for title, price in (
+            ("Sunset over Goa", 15_000),
+            ("Mountain SUNSET pack", 250_000),
+            ("City lights", 50_000),
+            ("100% pure_art", 60_000),
+        ):
+            product = await seed_product(db_urls, alice_id, title=title)
+            listing = (await env.api.original(alice, product, price)).json()["data"]["listing_id"]
+            assert (await env.api.publish(alice, listing)).status_code == 200
+            assert await pass_p8_controls(db_urls, listing) == "PUBLISHED"
+
+        async def titles(query: str) -> list[str]:
+            response = await env.api.discover(bob, query)
+            assert response.status_code == 200, response.text
+            return [c["title"] for c in response.json()["data"]["items"]]
+
+        assert await titles("?q=sunset&sort=price_asc") == [
+            "Sunset over Goa",
+            "Mountain SUNSET pack",
+        ]
+        assert await titles("?q=%20%20SunSet%20&sort=price_asc") == [
+            "Sunset over Goa",
+            "Mountain SUNSET pack",
+        ]
+        assert await titles("?q=sunset&price_band=2000_10000") == ["Mountain SUNSET pack"]
+        assert await titles("?q=100%25") == ["100% pure_art"]
+        assert await titles("?q=e_a") == ["100% pure_art"]  # _ is literal, not a wildcard
+        assert await titles("?q=%25%25") == []
+        echoed = (await env.api.discover(bob, "?q=%20city%20%20lights")).json()["data"]
+        assert echoed["query"] == "city lights"
+        assert [c["title"] for c in echoed["items"]] == ["City lights"]
+        too_long = await env.api.discover(bob, "?q=" + "x" * 61)
+        assert too_long.status_code == 422
+        assert (await env.api.discover(bob, "?q=a")).status_code == 422  # two characters at least
+        assert (await env.api.discover(bob, "?q=%20a%20")).status_code == 422  # after trimming
 
 
 async def test_draft_pending_and_cancelled_listings_are_never_discoverable(db_urls: DbUrls) -> None:

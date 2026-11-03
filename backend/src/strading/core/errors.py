@@ -41,6 +41,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
+    MAINTENANCE_MODE = "MAINTENANCE_MODE"  # D-119: the SUPER_ADMIN switched maintenance on
     # P3: identity, sessions and authorization.
     SESSION_REVOKED = "SESSION_REVOKED"
     STEP_UP_REQUIRED = "STEP_UP_REQUIRED"
@@ -57,6 +58,7 @@ class ErrorCode(StrEnum):
     PRICE_LIMIT_EXCEEDED = "PRICE_LIMIT_EXCEEDED"
     PRICE_BELOW_MINIMUM = "PRICE_BELOW_MINIMUM"
     LISTING_UNAVAILABLE = "LISTING_UNAVAILABLE"
+    ORDER_ALREADY_LOCKED = "ORDER_ALREADY_LOCKED"
     # P6: orders, manual payment and evidence (§14–§18; D-055 to D-062).
     PAYMENT_ROUTE_UNAVAILABLE = "PAYMENT_ROUTE_UNAVAILABLE"
     CANCEL_LIMIT_REACHED = "CANCEL_LIMIT_REACHED"
@@ -70,7 +72,9 @@ class ErrorCode(StrEnum):
     ACCESS_GRANT_EXPIRED = "ACCESS_GRANT_EXPIRED"
     # P10: the admin API (D-082, D-083, D-087).
     ADMIN_SIGN_IN_FAILED = "ADMIN_SIGN_IN_FAILED"
+    ACTION_PASSWORD_REQUIRED = "ACTION_PASSWORD_REQUIRED"  # noqa: S105 - an error code
     ADMIN_FLOW_INVALID = "ADMIN_FLOW_INVALID"
+    ADMIN_DEVICE_REVOKED = "ADMIN_DEVICE_REVOKED"
     STAFF_STEP_UP_REQUIRED = "STAFF_STEP_UP_REQUIRED"
     CSRF_FAILED = "CSRF_FAILED"
 
@@ -91,6 +95,7 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.RATE_LIMITED: (429, "Too many requests. Please try again later."),
     ErrorCode.INTERNAL_ERROR: (500, "An unexpected error occurred. Please try again later."),
     ErrorCode.SERVICE_UNAVAILABLE: (503, "The service is temporarily unavailable."),
+    ErrorCode.MAINTENANCE_MODE: (503, "STrading is under maintenance. Please try again later."),
     ErrorCode.SESSION_REVOKED: (401, "This session has ended. Please sign in again."),
     ErrorCode.STEP_UP_REQUIRED: (403, "Please verify your phone number again to continue."),
     ErrorCode.INTEGRITY_CHECK_FAILED: (403, "This device could not be verified."),
@@ -110,6 +115,7 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.PRICE_LIMIT_EXCEEDED: (422, "The price is above the maximum you can set."),
     ErrorCode.PRICE_BELOW_MINIMUM: (422, "The price is below the minimum listing price."),
     ErrorCode.LISTING_UNAVAILABLE: (409, "This listing is no longer available."),
+    ErrorCode.ORDER_ALREADY_LOCKED: (409, "Order already locked."),
     ErrorCode.PAYMENT_ROUTE_UNAVAILABLE: (
         409,
         "This payment method is not available for this listing right now.",
@@ -141,6 +147,8 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ),
     ErrorCode.ACCESS_GRANT_EXPIRED: (403, "This access has expired. Please open it again."),
     ErrorCode.ADMIN_SIGN_IN_FAILED: (401, "The sign-in details are not correct."),
+    ErrorCode.ACTION_PASSWORD_REQUIRED: (409, "Set your action password first."),
+    ErrorCode.ADMIN_DEVICE_REVOKED: (409, "This device key can no longer be used."),
     ErrorCode.ADMIN_FLOW_INVALID: (
         401,
         "This verification is invalid or has expired. Please start again.",

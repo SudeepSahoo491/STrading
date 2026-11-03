@@ -7,7 +7,8 @@ Seeded by migration 0008, with the source of each value:
 * ``orders.manual_payment``: the 29-minute order lock and buyer evidence deadline (owner,
   D-056; the PDF sets no duration).
 * ``orders.seller_evidence_timeouts``: 12 h freeze and -2, 48 h -2, every further 24 h -2
-  (PDF §0A, §17, §18, §21A).
+  (PDF §0A, §17, §18, §21A); version 2 (migration 0024) adds the late window, 16 h to 64 h
+  (owner, D-119).
 * ``orders.cancellation``: at most 4 buyer cancellations per hour (PDF §17).
 * ``payments.destination_health``: 3 distinct buyers within 1 hour (owner, D-062 item 3).
 * ``behaviour.rules``: start 10 (PDF §0A), floor 4 and the red flag at 4 (owner, D-062).
@@ -21,6 +22,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -53,6 +56,13 @@ class ManualPaymentPolicy(BaseModel):
     currency: Literal["INR"]
 
 
+@dataclass(frozen=True, slots=True)
+class SellerWindow:
+    state: Literal["ON_TIME", "NOT_YET", "LATE", "CLOSED"]
+    opens_at: datetime | None  # the late window
+    closes_at: datetime | None  # the deadline while ON_TIME, else the late window's end
+
+
 class TimeoutStep(BaseModel):
     model_config = _Strict
 
@@ -69,6 +79,34 @@ class SellerTimeoutPolicy(BaseModel):
     repeat_rule_code: RuleCode
     repeat_every_hours: int = Field(strict=True, ge=1, le=24 * 30)
     repeat_points_tenths: int = Field(strict=True, ge=-1000, le=0)
+    # D-119: a seller who missed the deadline may still send evidence in a late window, which
+    # opens this many hours after the clock started and stays open ``late_window_hours``. Both
+    # absent in versions before D-119, when evidence was accepted at any time.
+    late_opens_after_hours: int | None = Field(default=None, strict=True, ge=1, le=24 * 30)
+    late_window_hours: int | None = Field(default=None, strict=True, ge=1, le=24 * 30)
+
+    def late_window(self, clock: datetime) -> tuple[datetime, datetime] | None:
+        """When the late window opens and closes for a seller clock started at ``clock``."""
+        if self.late_opens_after_hours is None or self.late_window_hours is None:
+            return None
+        opens = clock + timedelta(hours=self.late_opens_after_hours)
+        return opens, opens + timedelta(hours=self.late_window_hours)
+
+    def seller_window(self, clock: datetime, now: datetime) -> SellerWindow:
+        """Whether the seller may send evidence now (D-119): ``ON_TIME`` before the deadline,
+        ``NOT_YET`` between the deadline and the late window, ``LATE`` inside it and ``CLOSED``
+        after it."""
+        if now < clock + timedelta(hours=self.freeze_after_hours):
+            return SellerWindow("ON_TIME", None, clock + timedelta(hours=self.freeze_after_hours))
+        late = self.late_window(clock)
+        if late is None:
+            return SellerWindow("LATE", None, None)
+        opens, closes = late
+        if now < opens:
+            return SellerWindow("NOT_YET", opens, closes)
+        if now < closes:
+            return SellerWindow("LATE", opens, closes)
+        return SellerWindow("CLOSED", opens, closes)
 
     def due_steps(self, elapsed_hours_floor: int) -> list[tuple[str, int, int, int]]:
         """Every step due after ``elapsed_hours_floor`` whole hours: ``(rule, step_no,
@@ -135,6 +173,18 @@ class MatchingPolicy(BaseModel):
     ocr_min_confidence: int = Field(strict=True, ge=0, le=100)
     integrity_block_score: int = Field(strict=True, ge=1, le=100)
     integrity_review_score: int = Field(strict=True, ge=0, le=100)
+    # How far below the expected amount an amount may be: a payment app's charge (D-112).
+    amount_tolerance_paise: int = Field(default=0, strict=True, ge=0, le=99)
+    # How far apart the two screenshots' times may be (D-113). A credit can show later.
+    time_tolerance_minutes: int | None = Field(default=None, strict=True, ge=0, le=60)
+
+
+class EvidenceRetentionPolicy(BaseModel):
+    """Hours a payment screenshot stays on the server after its order ended (D-118)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    delete_after_hours: int = Field(strict=True, ge=1, le=24 * 365)
 
 
 class FraudSignalPolicy(BaseModel):

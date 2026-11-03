@@ -476,7 +476,7 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - Sections:
     - **Bought:** product, price, date, licence, resale eligibility
     - **Sold:** product, sale price, date, settlement status
-    - **Listed for Sale:** product, asking price, status, remaining listing limit if applicable
+    - **Listed for Sale:** product, asking price, status. *(PDF §24 also lists the remaining listing limit "if applicable"; by owner decisions D-065 item 1 and D-084, remaining selling capacity is never shown on Home, only on the Sell price step and in the Balance Record.)*
   - Never shows pooled capacity as an "asset balance".
   - **Top-right message box**: receives every app update, buy/sell completion messages, and the seller's "+5 reward" after successful UTR verification.
 - **BUY:**
@@ -742,7 +742,7 @@ Suggested Flutter structure:
 - `lib/core/{config,networking,security,errors,storage,routing,theme}`
 - `lib/features/{auth,home,marketplace,product,checkout,sell,licences,rewards,team,support,profile,notifications}`
 
-The app flow is UI → Controller/ViewModel → Repository → API client → HTTPS → Backend. The admin is a separate web frontend. The PDF allows "the preferred language architecture you think good, seeing the sample examples in screenshot". The screenshots are **not included in the PDF** (❓ Q-015).
+The app flow is UI → Controller/ViewModel → Repository → API client → HTTPS → Backend. The admin is a separate web frontend. The PDF allows "the preferred language architecture you think good, seeing the sample examples in screenshot". The screenshots are **not included in the PDF**; Q-015 is resolved by D-088: the approved "Cyprus Clay" design is in `docs/design/`, and the owner's reference screenshots remain inspiration only.
 
 ---
 

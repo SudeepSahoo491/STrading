@@ -81,7 +81,8 @@ class TokensOut(StrictModel):
     access_token: str
     access_token_expires_in: int
     refresh_token: str
-    refresh_token_expires_in: int
+    # Null: the refresh token has no time-based expiry (D-099).
+    refresh_token_expires_in: int | None
 
 
 class DocumentOut(StrictModel):

@@ -115,6 +115,27 @@ class PromotionGrant(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class PromotionGrantClaim(Base):
+    """The user's claim of a grant (owner D-124; migration 0028). Append-only, one per grant;
+    written only by ``ledger.claim_promotional_bonus`` with the capacity credit."""
+
+    __tablename__ = "promotion_grant_claims"
+    __table_args__ = (
+        UniqueConstraint("public_id"),
+        UniqueConstraint("grant_id"),
+        {"schema": "ledger"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(16))
+    grant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ledger.promotion_grants.id")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
+    actor: Mapped[str] = mapped_column(String(64))
+    claimed_at: Mapped[datetime] = _now()
+
+
 class PromotionGrantEvent(Base):
     __tablename__ = "promotion_grant_events"
     __table_args__ = (

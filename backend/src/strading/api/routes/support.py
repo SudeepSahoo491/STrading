@@ -6,9 +6,13 @@
 * ``POST /v1/support/tickets/{id}/messages``: add a message (and up to five attachments).
 * ``POST /v1/support/attachment-uploads``: a signed upload for a support or report attachment
   (the approved V1 formats and sizes; checked again by the media pipeline).
+* ``GET /v1/support/replies/unread`` and ``POST /v1/support/tickets/{id}/replies/read``: the
+  unread state of staff replies, which live in the ticket conversation, not in the Message Box
+  (owner, C-8 amended for V1, D-102).
 
-Mutations need an ``Idempotency-Key``. Restricted accounts keep full access (D-076). Priority,
-status and the ticket owner are server values; the client cannot set them.
+Ticket, message and upload mutations need an ``Idempotency-Key``; marking replies read is
+idempotent by nature, like marking a notification read. Restricted accounts keep full access
+(D-076). Priority, status and the ticket owner are server values; the client cannot set them.
 """
 
 from __future__ import annotations
@@ -33,7 +37,13 @@ from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome, idempo
 from strading.products.views import UploadOut
 from strading.support.tickets import SupportService
 from strading.support.uploads import UploadGrants
-from strading.support.views import TicketCategory, TicketDetailOut, TicketListOut
+from strading.support.views import (
+    RepliesReadOut,
+    ReplyStatusOut,
+    TicketCategory,
+    TicketDetailOut,
+    TicketListOut,
+)
 
 router = APIRouter(prefix="/v1/support", tags=["support"])
 _WRITE_ERRORS = error_responses(401, 404, 409, 422, 429, 503)
@@ -139,6 +149,31 @@ async def get_ticket(
     ticket_id: TicketId, auth: CurrentAuth, service: Support
 ) -> SuccessEnvelope[TicketDetailOut]:
     return success(await service.get_ticket(auth, ticket_id))
+
+
+@router.get(
+    "/replies/unread",
+    response_model=SuccessEnvelope[ReplyStatusOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
+async def reply_status(auth: CurrentAuth, service: Support) -> SuccessEnvelope[ReplyStatusOut]:
+    """Whether a staff reply in the caller's own tickets is still unread (D-102)."""
+    return success(await service.reply_status(auth))
+
+
+@router.post(
+    "/tickets/{ticket_id}/replies/read",
+    response_model=SuccessEnvelope[RepliesReadOut],
+    responses=_READ_ERRORS,
+)
+async def mark_replies_read(
+    ticket_id: TicketId, auth: CurrentAuth, service: Support
+) -> SuccessEnvelope[RepliesReadOut]:
+    """Marks the staff replies of the caller's own ticket read once its conversation was
+    shown (D-102). Idempotent, like marking a notification read, so no ``Idempotency-Key``;
+    another user's ticket is ``404``."""
+    return success(await service.mark_replies_read(auth, ticket_id))
 
 
 @router.post(

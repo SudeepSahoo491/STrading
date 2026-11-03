@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.core.ids import uuid7
 from strading.core.masking import mask_mapping
-from strading.core.request_context import get_request_id
+from strading.core.request_context import get_audit_client, get_request_id
 from strading.db.models.audit import AuditLog
 
 ActorType = Literal["USER", "ADMIN", "SYSTEM"]
@@ -52,6 +52,9 @@ async def record_audit(
 ) -> uuid.UUID:
     """Append one audit entry. Chain fields are assigned by the database trigger."""
     audit_id = uuid7()
+    client = get_audit_client()
+    if client is not None:
+        after = {**(after or {}), "staff_client": client}
     await session.execute(
         insert(AuditLog).values(
             id=audit_id,

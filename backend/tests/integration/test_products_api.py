@@ -16,7 +16,7 @@ import pytest
 from strading.products.policies import DECLARATION_POLICY_KEY
 from tests import media_samples as s
 from tests.integration.conftest import Clamd, DbUrls, GcsEmulator
-from tests.integration.db_helpers import execute
+from tests.integration.db_helpers import execute, expect_sqlstate
 from tests.integration.product_helpers import (
     BUCKETS,
     DECLARATION_TEXTS,
@@ -126,22 +126,24 @@ async def test_create_upload_process_declare_submit(env: P4Env) -> None:  # noqa
 
     submitted = await env.api.submit(alice, product_id)
     assert submitted.status_code == 200, submitted.text
-    assert submitted.json()["data"]["status"] == "PENDING_MODERATION"
+    assert submitted.json()["data"]["status"] == "APPROVED"  # D-118: no approval for ORIGINAL
     assert (await env.api.declare(alice, product_id, ORIGINAL)).status_code == 409
     assert (await env.api.upload(alice, product_id, "image/png", 10)).status_code == 409
 
     rows = await execute(
         env.db_urls.migrator,
-        "SELECT m.status, m.reason, p.status, rp.original_file_hash = v.file_hash_sha256, "
+        "SELECT p.status, rp.verification_status, rp.original_file_hash = v.file_hash_sha256, "
         "d.policy_version, d.text_sha256 = encode(sha256(convert_to(:text, 'UTF8')), 'hex') "
-        "FROM core.products p JOIN core.moderation_cases m ON m.product_id = p.id "
+        "FROM core.products p "
         "JOIN core.rights_provenance rp ON rp.product_id = p.id "
         "JOIN core.product_versions v ON v.id = p.current_version_id "
         "JOIN core.rights_declarations d ON d.id = rp.current_declaration_id "
         "WHERE p.public_id = :pid",
         {"pid": product_id, "text": DECLARATION_TEXTS["ORIGINAL_CREATION"]},
     )
-    assert rows == [("OPEN", "PRE_PUBLICATION_REVIEW", "PENDING_MODERATION", True, 1, True)]
+    assert rows == [("APPROVED", "ACCEPTED", True, 1, True)]
+    cases = await execute(env.db_urls.migrator, "SELECT count(*) FROM core.moderation_cases")
+    assert cases == [(0,)]
     audit = await execute(
         env.db_urls.admin, "SELECT action FROM audit.audit_logs ORDER BY chain_position"
     )
@@ -149,16 +151,19 @@ async def test_create_upload_process_declare_submit(env: P4Env) -> None:  # noqa
     for action in (
         "product.created",
         "rights.declaration_recorded",
-        "product.submitted_for_moderation",
+        "product.approved_automatically",
     ):
         assert action in actions
-    # Processing never made anything sellable (owner clarification 5).
-    sellable = await execute(
-        env.db_urls.migrator,
-        "SELECT count(*) FROM core.products "
-        "WHERE status = 'APPROVED' OR moderation_status = 'APPROVED'",
+    # The consumer role cannot change a status by itself, and the function refuses anything but
+    # a ready ORIGINAL draft.
+    await expect_sqlstate(
+        env.db_urls.app,
+        "UPDATE core.products SET status = 'FROZEN' WHERE status = 'APPROVED'",
+        "42501",
     )
-    assert sellable == [(0,)]
+    await expect_sqlstate(
+        env.db_urls.app, "SELECT core.approve_original_product(id) FROM core.products", "42501"
+    )
 
 
 # ------------------------------------------------------------------- fail closed

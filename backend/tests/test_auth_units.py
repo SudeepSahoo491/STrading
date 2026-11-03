@@ -300,7 +300,7 @@ def test_integrity_stub_is_refused_in_hardened_environments(env: str) -> None:
 
 
 def test_refresh_lifetime_defaults_to_30_days() -> None:
-    assert Settings(env="test").refresh_token_ttl_days == 30
+    assert Settings(env="test").refresh_token_ttl_days is None  # D-099: persistent sign-in
 
 
 # --------------------------------------------------------------------- service assembly

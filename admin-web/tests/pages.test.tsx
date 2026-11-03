@@ -48,6 +48,17 @@ describe("protected pages", () => {
   });
 });
 
+describe("every operation the API offers has a tool", () => {
+  it("shows the false UTR incidents and penalty actions", async () => {
+    mockApi((call) =>
+      call.url.endsWith("/auth/session") ? ok(SESSION) : ok({ items: [], next_cursor: null }),
+    );
+    renderAt("/penalties");
+    expect(await screen.findByRole("heading", { name: "False UTR & penalties" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Set the exact penalty" })).toBeVisible();
+  });
+});
+
 describe("user content is rendered as text (XSS, §49)", () => {
   it("never turns a ticket message into markup", async () => {
     const attack = "<img src=x onerror=\"alert(1)\"><script>alert(2)</script>";

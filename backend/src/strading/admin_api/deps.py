@@ -27,6 +27,7 @@ from fastapi import Depends, Request
 from strading.audit.writer import record_audit
 from strading.auth.staff import StaffPrincipal
 from strading.core.errors import AppError, ErrorCode
+from strading.core.request_context import bind_audit_client
 from strading.db.engine import Database
 from strading.staff import sessions
 from strading.staff.permissions import Capability, has_capability
@@ -36,6 +37,9 @@ from strading.staff.sessions import StaffContext
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE: Final = "__Host-strading-admin"
+# The Android Super Admin app's access token (P11A, D-106). Not ``Authorization``: that header
+# stays refused, so a consumer bearer token can never reach this API.
+ANDROID_TOKEN_HEADER: Final = "X-Staff-Session"  # noqa: S105 - a header name
 CSRF_HEADER: Final = "X-CSRF-Token"
 UNSAFE_METHODS: Final = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _CONTEXT_STATE: Final = "staff_context"
@@ -73,9 +77,22 @@ async def staff_context(request: Request) -> StaffContext:
         # The admin API never accepts bearer tokens: a consumer token is refused outright.
         raise AppError(ErrorCode.UNAUTHENTICATED)
     token = request.cookies.get(SESSION_COOKIE)
-    if not token:
+    android_token = request.headers.get(ANDROID_TOKEN_HEADER)
+    if token and android_token:
+        raise AppError(ErrorCode.UNAUTHENTICATED)  # one credential only, never a mix
+    if android_token:
+        context = await sessions.authenticate_android(database(request), services, android_token)
+        bind_audit_client(
+            {
+                "type": "ANDROID",
+                "session": context.session_public_id,
+                "device": context.device_public_id or "",
+            }
+        )
+    elif token:
+        context = await sessions.authenticate(database(request), services, token)
+    else:
         raise AppError(ErrorCode.UNAUTHENTICATED)
-    context = await sessions.authenticate(database(request), services, token)
     setattr(request.state, _CONTEXT_STATE, context)
     return context
 
@@ -93,7 +110,8 @@ async def _common(request: Request, context: StaffContext) -> StaffServices:
         limit=services.settings.admin_api_limit_per_staff_per_minute,
         window_seconds=60,
     )
-    if request.method in UNSAFE_METHODS:
+    # CSRF defends a cookie the browser sends by itself; the Android header is never automatic.
+    if request.method in UNSAFE_METHODS and context.client_type == "WEB":
         sessions.check_csrf(context, request.headers.get(CSRF_HEADER))
     return services
 

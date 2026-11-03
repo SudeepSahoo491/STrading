@@ -53,15 +53,19 @@ from strading.db.models.products import Product
 from strading.db.models.rewards import Settlement, SettlementEvent
 from strading.db.public_ids import insert_with_public_id
 from strading.domain.money import apply_rate_bps, money_json
+from strading.licences.service import licence_for_order
 from strading.listings import lifecycle
 from strading.ops.outbox import enqueue_event
 from strading.orders.policies import (
     CANCELLATION_KEY,
     FEE_KEY,
     MANUAL_PAYMENT_KEY,
+    SELLER_TIMEOUTS_KEY,
     CancellationPolicy,
     ManualPaymentPolicy,
     MarketplaceFee,
+    SellerTimeoutPolicy,
+    SellerWindow,
     required,
 )
 from strading.orders.rewards import snapshot_rewards
@@ -70,9 +74,11 @@ from strading.orders.transitions import actor_label, add_history, move_order
 from strading.orders.views import (
     MESSAGE_HELD,
     MESSAGE_HELP_REQUESTED,
+    MESSAGE_SALE_COMPLETED,
     MESSAGE_UNDERPAID,
     MESSAGES,
     InstructionOut,
+    LateWindowOut,
     NextAction,
     OrderListOut,
     OrderOut,
@@ -131,15 +137,17 @@ def role_of(order: Order, auth: AuthContext) -> str:
     return "BUYER" if order.buyer_user_id == auth.user_id else "SELLER"
 
 
-def next_action(  # noqa: PLR0911 - a decision table over the D-055 states
+def next_action(  # noqa: PLR0911, PLR0912 - a decision table over the D-055 states
     order: Order,
     role: str,
     *,
     review_requested_from: str | None,
     held: bool = False,
     shortfall_paise: int | None = None,
+    seller_window: str | None = None,
 ) -> NextAction:
-    """What the party can do next, from the backend state only (§62)."""
+    """What the party can do next, from the backend state only (§62). ``seller_window`` is the
+    D-119 window state for a seller still owing evidence."""
     status = order.status
     if held and status == "VERIFYING":
         return "REQUEST_HELP"  # D-068: either party may ask staff to review
@@ -169,15 +177,21 @@ def next_action(  # noqa: PLR0911 - a decision table over the D-055 states
         if order.seller_evidence_status == "SUBMITTED":
             return "WAIT_FOR_EVIDENCE_CHECK"
         if order.seller_evidence_status in {"NONE", "REJECTED"}:
+            if seller_window == "NOT_YET":
+                return "WAIT_FOR_LATE_WINDOW"
+            if seller_window == "CLOSED":
+                return "WAIT_FOR_VERIFICATION"
             return "SUBMIT_EVIDENCE"
     if status in {"AWAITING_SELLER_EVIDENCE", "VERIFYING", "UNDER_REVIEW", "FROZEN"}:
         return "WAIT_FOR_VERIFICATION"
     return "NONE"
 
 
-def _message(order: Order, *, held: bool, shortfall: int | None) -> str:
+def _message(order: Order, role: str, *, held: bool, shortfall: int | None) -> str:
     if shortfall is not None and order.status == "UNDER_REVIEW":
         return MESSAGE_UNDERPAID
+    if role == "SELLER" and order.status == "COMPLETED":
+        return MESSAGE_SALE_COMPLETED
     return MESSAGE_HELD if held else MESSAGES.get(order.status, "")
 
 
@@ -438,23 +452,89 @@ class OrderService:
                 created, row_id = _decode_cursor(cursor)
                 statement = statement.where(tuple_(Order.created_at, Order.id) < (created, row_id))
             rows = (await session.execute(statement)).all()
-        items = [
-            OrderSummaryOut(
-                order_id=order.public_id,
-                role=role_of(order, auth),  # type: ignore[arg-type]
-                status=order.status,
-                title=title,
-                amount=_money(order.amount_paise),
-                payment_route=order.payment_route,  # type: ignore[arg-type]
-                created_at=order.created_at,
-            )
-            for order, title in rows[:limit]
-        ]
+            items = [
+                await self._summary(session, order, title, auth) for order, title in rows[:limit]
+            ]
         next_cursor = None
         if len(rows) > limit:
             last = rows[limit - 1][0]
             next_cursor = _encode_cursor(last.created_at, last.id)
         return OrderListOut(items=items, next_cursor=next_cursor)
+
+    async def _summary(
+        self, session: AsyncSession, order: Order, title: str, auth: AuthContext
+    ) -> OrderSummaryOut:
+        status = await self._status(session, order, auth)
+        role = role_of(order, auth)
+        licence = (
+            await licence_for_order(session, order.id, auth.user_id) if role == "BUYER" else None
+        )
+        return OrderSummaryOut(
+            order_id=order.public_id,
+            role=role,  # type: ignore[arg-type]
+            status=order.status,
+            next_action=status.next_action,
+            title=title,
+            amount=_money(order.amount_paise),
+            payment_route=order.payment_route,  # type: ignore[arg-type]
+            lock_expires_at=order.lock_expires_at,
+            seller_evidence_deadline=await self._seller_deadline(session, order, role),
+            settlement_status=await self._settlement_status(session, order, role),
+            license_id=licence.license_id if licence else None,
+            licence_type_code=licence.licence_type_code if licence else None,
+            resale_eligible=licence.resale_eligible if licence else None,
+            created_at=order.created_at,
+        )
+
+    async def _seller_deadline(
+        self, session: AsyncSession, order: Order, role: str
+    ) -> datetime | None:
+        """When the first deduction falls if the seller's evidence has not arrived (D-3). The
+        clock is the server's own; the app only shows it."""
+        clock = order.seller_evidence_clock_started_at
+        waiting = order.status == "AWAITING_SELLER_EVIDENCE" or (
+            order.status == "FROZEN" and order.frozen_from_status == "AWAITING_SELLER_EVIDENCE"
+        )
+        if role != "SELLER" or clock is None or not waiting:
+            return None
+        if order.seller_evidence_status not in {"NONE", "REJECTED"}:
+            return None
+        timeouts = await required(session, SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy)
+        return clock + timedelta(hours=timeouts.value.freeze_after_hours)
+
+    async def _seller_window(
+        self, session: AsyncSession, order: Order, role: str
+    ) -> SellerWindow | None:
+        """The D-119 window for a seller who still owes evidence, else ``None``."""
+        clock = order.seller_evidence_clock_started_at
+        waiting = order.status == "AWAITING_SELLER_EVIDENCE" or (
+            order.status == "FROZEN" and order.frozen_from_status == "AWAITING_SELLER_EVIDENCE"
+        )
+        if role != "SELLER" or clock is None or not waiting:
+            return None
+        if order.seller_evidence_status not in {"NONE", "REJECTED"}:
+            return None
+        timeouts = await required(session, SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy)
+        return timeouts.value.seller_window(clock, self._auth.clock())
+
+    @staticmethod
+    def _late_window_out(window: SellerWindow | None) -> LateWindowOut | None:
+        if window is None or window.state == "ON_TIME" or window.opens_at is None:
+            return None
+        return LateWindowOut(
+            state=window.state,
+            opens_at=window.opens_at,
+            closes_at=window.closes_at,  # type: ignore[arg-type]
+        )
+
+    async def _settlement_status(
+        self, session: AsyncSession, order: Order, role: str
+    ) -> str | None:
+        if role != "SELLER":
+            return None
+        return (
+            await session.execute(select(Settlement.status).where(Settlement.order_id == order.id))
+        ).scalar_one_or_none()
 
     async def verification_status(
         self, auth: AuthContext, order_public_id: str
@@ -468,18 +548,24 @@ class OrderService:
     ) -> VerificationStatusOut:
         from strading.payments.verification import verification_held  # noqa: PLC0415 - cycle
 
-        requested, shortfall = await self._review_request(session, order.id)
+        requested, shortfall, _case = await self._review_request(session, order.id)
         held = await verification_held(session, order)
         role = role_of(order, auth)
         shortfall = shortfall if role == "BUYER" else None
+        window = await self._seller_window(session, order, role)
         return VerificationStatusOut(
             order_id=order.public_id,
             status=order.status,
-            message=_message(order, held=held, shortfall=shortfall),
+            message=_message(order, role, held=held, shortfall=shortfall),
             buyer_evidence_status=order.buyer_evidence_status,  # type: ignore[arg-type]
             seller_evidence_status=order.seller_evidence_status,  # type: ignore[arg-type]
             next_action=next_action(
-                order, role, review_requested_from=requested, held=held, shortfall_paise=shortfall
+                order,
+                role,
+                review_requested_from=requested,
+                held=held,
+                shortfall_paise=shortfall,
+                seller_window=None if window is None else window.state,
             ),
         )
 
@@ -519,20 +605,22 @@ class OrderService:
 
     async def _review_request(
         self, session: AsyncSession, order_id: uuid.UUID
-    ) -> tuple[str | None, int | None]:
-        """Who staff (or an underpayment, D-080 item 7) asked for more evidence, and the amount
-        the buyer still has to pay, if any."""
+    ) -> tuple[str | None, int | None, str | None]:
+        """Who staff (or an underpayment, D-080 item 7) asked for more evidence, the amount the
+        buyer still has to pay, if any, and the case the evidence goes to."""
         row = (
             await session.execute(
                 select(
-                    PaymentReviewCase.requested_party, PaymentReviewCase.payment_shortfall_paise
+                    PaymentReviewCase.requested_party,
+                    PaymentReviewCase.payment_shortfall_paise,
+                    PaymentReviewCase.public_id,
                 ).where(
                     PaymentReviewCase.order_id == order_id,
                     PaymentReviewCase.status == "AWAITING_EVIDENCE",
                 )
             )
         ).one_or_none()
-        return (None, None) if row is None else (row[0], row[1])
+        return (None, None, None) if row is None else (row[0], row[1], row[2])
 
     async def order_view(self, session: AsyncSession, order: Order, auth: AuthContext) -> OrderOut:
         role = role_of(order, auth)
@@ -547,9 +635,10 @@ class OrderService:
         ).scalar_one()
         from strading.payments.verification import verification_held  # noqa: PLC0415 - cycle
 
-        requested, shortfall = await self._review_request(session, order.id)
+        requested, shortfall, case_id = await self._review_request(session, order.id)
         shortfall = shortfall if role == "BUYER" else None
         held = await verification_held(session, order)
+        window = await self._seller_window(session, order, role)
         instruction = await self._instruction(session, order, role, shortfall=shortfall)
         completed = order.status == "COMPLETED"
         pending = order.status in PENDING_DISPLAY or order.status == "FROZEN"
@@ -557,9 +646,14 @@ class OrderService:
             order_id=order.public_id,
             role=role,  # type: ignore[arg-type]
             status=order.status,
-            message=_message(order, held=held, shortfall=shortfall),
+            message=_message(order, role, held=held, shortfall=shortfall),
             next_action=next_action(
-                order, role, review_requested_from=requested, held=held, shortfall_paise=shortfall
+                order,
+                role,
+                review_requested_from=requested,
+                held=held,
+                shortfall_paise=shortfall,
+                seller_window=None if window is None else window.state,
             ),
             listing_id=listing_public_id,
             product_id=product_public_id,
@@ -593,6 +687,10 @@ class OrderService:
                 if requested == role
                 else None
             ),
+            review_case_id=case_id if requested == role else None,
+            seller_evidence_deadline=await self._seller_deadline(session, order, role),
+            seller_late_window=self._late_window_out(window),
+            settlement_status=await self._settlement_status(session, order, role),
             created_at=order.created_at,
             completed_at=order.completed_at,
             cancelled_at=order.cancelled_at,

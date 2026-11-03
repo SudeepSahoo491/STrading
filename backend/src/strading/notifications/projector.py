@@ -35,6 +35,7 @@ from strading.db.engine import Database
 from strading.db.models.behaviour import BehaviourEvent
 from strading.db.models.conduct import ContentReport
 from strading.db.models.identity import User
+from strading.db.models.listings import Listing
 from strading.db.models.notifications import Notification, NotificationDelivery
 from strading.db.models.ops import EventConsumption, OutboxEvent
 from strading.db.models.orders import Order
@@ -43,7 +44,8 @@ from strading.db.models.referrals import ReferralCommission
 from strading.db.models.refunds import RefundCase
 from strading.db.models.rewards import RewardLedgerEntry
 from strading.db.models.support import SupportTicket
-from strading.notifications.templates import SYSTEM_TEMPLATES, TEMPLATE_VERSION
+from strading.domain.money import money_json
+from strading.notifications.templates import AMOUNT_TEMPLATES, SYSTEM_TEMPLATES, TEMPLATE_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +61,13 @@ OUTBOX_TYPES: Final = frozenset(
         "product.moderated",
         "product.reported",
         "report.case_closed",
+        "listing.blocked",
         "support.reply_posted",
         "user.new_device_sign_in",
         "user.session_replaced",
         "referral.commission_confirmed",
         "referral.milestone_claimed",
-        "promotion.bonus_granted",
+        "promotion.bonus_claimed",  # D-124; a grant alone is no longer announced
         "penalty.applied",
         "refund.obligation_recorded",
         "behaviour.intervention_case_opened",
@@ -99,6 +102,8 @@ class Planned:
     template: str
     target_type: str | None = None
     target_public_id: str | None = None
+    note: str | None = None  # the staff reason, added to the template's text
+    amount_paise: int | None = None  # the user's own claimed amount (AMOUNT_TEMPLATES, D-124)
 
 
 async def _watermark(session: AsyncSession) -> datetime | None:
@@ -126,7 +131,7 @@ async def _user(session: AsyncSession, user_public_id: str) -> uuid.UUID | None:
     ).scalar_one_or_none()
 
 
-async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # noqa: PLR0911, PLR0912
+async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # noqa: PLR0911, PLR0912, PLR0915
     """Recipients and templates for one outbox event (an empty list projects nothing)."""
     payload: dict[str, Any] = event.payload or {}
     kind = event.event_type
@@ -136,6 +141,7 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
         "payment.additional_evidence_requested",
         "payment.underpaid",
         "seller.evidence_overdue",
+        "seller.late_window_closed",
     }:
         order_id = str(payload.get("order_id") or event.aggregate_id)
         parties = await _order_parties(session, order_id)
@@ -163,6 +169,11 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
             return [Planned(user, "ADDITIONAL_EVIDENCE_REQUIRED", *target)]
         if kind == "payment.underpaid":
             return [Planned(parties.buyer_user_id, "PAYMENT_UNDERPAID", *target)]
+        if kind == "seller.late_window_closed":
+            return [
+                Planned(parties.buyer_user_id, "SELLER_LATE_WINDOW_CLOSED_BUYER", *target),
+                Planned(parties.seller_user_id, "SELLER_LATE_WINDOW_CLOSED_SELLER", *target),
+            ]
         return [Planned(parties.seller_user_id, "SELLER_EVIDENCE_OVERDUE", *target)]
     if kind == "product.moderated":
         product = (
@@ -175,6 +186,16 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
             return []
         template = "LISTING_APPROVED" if decision == "APPROVED" else "LISTING_REJECTED"
         return [Planned(product, template, "PRODUCT", event.aggregate_id)]
+    if kind == "listing.blocked":
+        seller = (
+            await session.execute(
+                select(Listing.seller_user_id).where(Listing.public_id == event.aggregate_id)
+            )
+        ).scalar_one_or_none()
+        if seller is None:
+            return []
+        reason = str(payload.get("reason") or "")
+        return [Planned(seller, "LISTING_BLOCKED", "LISTING", event.aggregate_id, reason)]
     if kind in {"product.reported", "report.case_closed"}:
         report_ids = payload.get("report_ids") or [payload.get("report_id")]
         rows = (
@@ -226,6 +247,21 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
             Planned(refund.buyer_user_id, template, *target),
             Planned(refund.seller_user_id, template, *target),
         ]
+    if kind == "promotion.bonus_claimed":
+        # Owner D-124: "You have claimed ₹X…", leading to the bonus rule book in the app.
+        claimant = await _user(session, str(payload.get("user_id") or ""))
+        amount = payload.get("amount_paise")
+        if claimant is None or not isinstance(amount, int) or amount <= 0:
+            return []
+        return [
+            Planned(
+                claimant,
+                "PROMOTION_BONUS_CLAIMED",
+                "BONUS_RULES",
+                event.aggregate_id,
+                amount_paise=amount,
+            )
+        ]
     # Events whose aggregate (or payload) names the recipient user.
     user_public = str(payload.get("user_id") or event.aggregate_id)
     user = await _user(session, user_public)
@@ -234,7 +270,6 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
     user_template = {
         "user.new_device_sign_in": "ACCOUNT_SECURITY_ALERT",
         "user.session_replaced": "SESSION_REPLACED_ALERT",
-        "promotion.bonus_granted": "PROMOTION_BONUS_GRANTED",
         "referral.milestone_claimed": "MILESTONE_CLAIMED",
         "penalty.applied": "ACCOUNT_OBLIGATION_RECORDED",
         "refund.obligation_recorded": "ACCOUNT_OBLIGATION_RECORDED",
@@ -254,6 +289,11 @@ async def insert_notification(
     """Insert one system notification (and its push delivery when pushable). Returns its ID, or
     ``None`` when this recipient already has the notification for this source."""
     template = SYSTEM_TEMPLATES[planned.template]
+    body = template.body
+    if planned.template in AMOUNT_TEMPLATES:
+        if planned.amount_paise is None:
+            return None
+        body = body.format(amount=money_json(planned.amount_paise)["display"])
     notification_id = uuid7()
     inserted = (
         await session.execute(
@@ -267,7 +307,7 @@ async def insert_notification(
                 template_code=planned.template,
                 template_version=TEMPLATE_VERSION,
                 title=template.title,
-                body=template.body,
+                body=f"{body}\n\nReason: {planned.note}" if planned.note else body,
                 target_type=planned.target_type,
                 target_public_id=planned.target_public_id,
                 source_type=source_type,

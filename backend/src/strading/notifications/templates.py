@@ -39,7 +39,17 @@ Category = Literal[
     "ALERT",
     "ANNOUNCEMENT",
 ]
-TargetType = Literal["ORDER", "LISTING", "PRODUCT", "TICKET", "REPORT", "CASE", "REFUND", "REVIEW"]
+TargetType = Literal[
+    "ORDER", "LISTING", "PRODUCT", "TICKET", "REPORT", "CASE", "REFUND", "REVIEW", "BONUS_RULES"
+]
+# Templates whose body names the user's own claimed amount (owner D-124). ``{amount}`` is
+# filled from the event, never pushed.
+AMOUNT_TEMPLATES: Final = frozenset({"PROMOTION_BONUS_CLAIMED"})
+
+# A staff reply inside the user's own support ticket (owner, C-8 amended for V1, D-102): it
+# belongs to that ticket's conversation, so it is not a Message Box row and is not counted
+# in the Message Box unread count; Customer Care shows it with its own unread dot.
+DIRECT_REPLY_TEMPLATE: Final = "SUPPORT_REPLY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +125,20 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
     "SELLER_EVIDENCE_OVERDUE": Template(
         "PAYMENT",
         "Seller payment evidence overdue",
-        "Your payment confirmation for a sale is overdue. Please submit it from the order page.",
+        "Your payment confirmation for a sale is overdue. The order page shows when you can "
+        "still send it.",
+    ),
+    # D-119: the late window ended without the seller's evidence.
+    "SELLER_LATE_WINDOW_CLOSED_SELLER": Template(
+        "PAYMENT",
+        "Time to send evidence has ended",
+        "The time to send your payment confirmation for this sale has ended. Our team will "
+        "review the order.",
+    ),
+    "SELLER_LATE_WINDOW_CLOSED_BUYER": Template(
+        "PAYMENT",
+        "Payment verification pending",
+        "The seller did not confirm your payment in time. Our team will review the order.",
     ),
     # ---- behaviour (§21A, §80) ----
     "BEHAVIOUR_POINTS_INCREASED": Template(
@@ -161,6 +184,13 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
         "Promotional bonus added",
         "A promotional bonus was added to your resale listing limit. It is not cash.",
     ),
+    # Owner D-124: shown after the user claims the bonus; the app opens the rule book from it.
+    "PROMOTION_BONUS_CLAIMED": Template(
+        "REWARD",
+        "Bonus claimed",
+        "You have claimed {amount}. You can use it during your product listing. You can read "
+        "the rule book from here.",
+    ),
     # ---- listings and products (message box only) ----
     "LISTING_APPROVED": Template(
         "LISTING", "Listing approved", "Your product was approved for the marketplace."
@@ -169,6 +199,11 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
         "LISTING",
         "Listing rejected",
         "Your product was not approved. Open the product for details.",
+    ),
+    "LISTING_BLOCKED": Template(
+        "LISTING",
+        "Listing cancelled",
+        "Your listing was cancelled after a report. Its selling limit is available again.",
     ),
     # ---- reports (message box, report section) ----
     "REPORT_RECEIVED": Template(

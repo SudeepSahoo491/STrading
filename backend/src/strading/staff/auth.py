@@ -13,7 +13,8 @@ approved by D-082, D-083 item 3; engineering D-087).
   the same answer after the same work, and every sign-in, successful or failed, is audited (§67).
 * **Step-up** re-checks the password and a fresh authenticator code; it lasts 5 minutes.
 * **Password change** needs a fresh step-up, revokes every other session of the account, and
-  alerts every channel (D-082 item 5).
+  alerts every channel (D-082 item 5). A change made from the Android app also ends that app's
+  own session, so a fresh sign-in follows (owner, D-105).
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from strading.db.models.staff import (
     AdminTotpFactor,
     AdminUser,
 )
-from strading.staff import flows
+from strading.staff import android, flows
 from strading.staff.crypto import (
     SECRET_KEY_VERSION,
     PasswordPolicyError,
@@ -76,6 +77,10 @@ class SignInRefused(Exception):  # noqa: N818 - a refusal, not a programming err
 
 class StepUpRefused(Exception):  # noqa: N818
     """The password or the authenticator code was wrong."""
+
+
+class ActionPasswordMissing(Exception):  # noqa: N818
+    """No action password is set yet (D-121): it must be set before the first verification."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,21 +363,79 @@ async def complete_login(
     return issued, user
 
 
+async def complete_android_login(
+    session: AsyncSession,
+    services: StaffServices,
+    flow: AdminAuthFlow,
+    *,
+    flow_token: str,
+    totp_code: str,
+    public_key: str,
+    key_proof: str,
+    security_level: android.SecurityLevel,
+    user_agent: str | None,
+) -> tuple[android.IssuedTokens, AdminUser]:
+    """The same D-082 sign-in as the web; the app is for the Super Admin alone (D-083 item 4)."""
+    flows.require_complete(flow)
+    user = (
+        await session.execute(select(AdminUser).where(AdminUser.id == flow.admin_user_id))
+    ).scalar_one()
+    if user.status != "ACTIVE" or user.role != "SUPER_ADMIN":
+        raise FlowRefused
+    try:
+        device = await android.register_device(
+            session,
+            services,
+            admin_user_id=user.id,
+            flow_token=flow_token,
+            public_key_b64=public_key,
+            proof_b64=key_proof,
+            security_level=security_level,
+        )
+    except android.DeviceProofRefused:
+        raise FlowRefused from None
+    if not await check_account_totp(session, services, user.id, totp_code):
+        raise FlowRefused
+    issued = await android.create_android_session(
+        session, services, admin_user_id=user.id, device=device, user_agent=user_agent
+    )
+    await flows.consume(session, flow, now=services.clock())
+    await record_audit(
+        session,
+        actor=Actor("ADMIN", user.public_id),
+        action="admin.login",
+        resource_type="admin_session",
+        resource_id=issued.session_public_id,
+        after={
+            "client_type": "ANDROID",
+            "device": issued.device_public_id,
+            "expires_at": issued.absolute_expires_at.isoformat(),
+        },
+    )
+    await send_alerts(
+        session, admin_user_id=user.id, alert_type="NEW_SIGN_IN", channels=("ADMIN_PANEL",)
+    )
+    return issued, user
+
+
 # ---- step-up, logout, password, sessions ----------------------------------------------------
 async def step_up(
     session: AsyncSession,
     services: StaffServices,
     context: StaffContext,
     *,
-    password: str,
+    action_password: str,
     totp_code: str,
 ) -> datetime:
+    """D-121: the separate action password and a fresh authenticator code."""
     user = (
         await session.execute(
             select(AdminUser).where(AdminUser.id == context.admin_user_id).with_for_update()
         )
     ).scalar_one()
-    password_ok = await verify_password(user.password_hash, password)
+    if user.action_password_hash is None:
+        raise ActionPasswordMissing
+    password_ok = await verify_password(user.action_password_hash, action_password)
     if not password_ok or not await check_account_totp(session, services, user.id, totp_code):
         raise StepUpRefused
     now = services.clock()
@@ -385,6 +448,65 @@ async def step_up(
         resource_id=context.session_public_id,
     )
     return now
+
+
+async def set_action_password(
+    session: AsyncSession,
+    services: StaffServices,
+    context: StaffContext,
+    *,
+    password: str,
+    totp_code: str,
+    action_password: str,
+) -> None:
+    """Set or change the action password (D-121): proven by the sign-in password and a fresh
+    authenticator code, and never equal to the sign-in password."""
+    user = (
+        await session.execute(
+            select(AdminUser).where(AdminUser.id == context.admin_user_id).with_for_update()
+        )
+    ).scalar_one()
+    password_ok = await verify_password(user.password_hash, password)
+    if not password_ok or not await check_account_totp(session, services, user.id, totp_code):
+        raise StepUpRefused
+    if await verify_password(user.password_hash, action_password):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "The action password must be different from your sign-in password.",
+        )
+    action_hash = await checked_password_hash(action_password, username=context.username)
+    now = services.clock()
+    first = user.action_password_hash is None
+    await session.execute(
+        update(AdminUser)
+        .where(AdminUser.id == user.id)
+        .values(action_password_hash=action_hash, action_password_changed_at=now, updated_at=now)
+    )
+    await record_event(
+        session,
+        admin_user_id=user.id,
+        event_type="ACTION_PASSWORD_SET",
+        actor=context.actor,
+        reason="Action password set" if first else "Action password changed",
+    )
+    await record_audit(
+        session,
+        actor=context.actor,
+        action="admin.action_password_set",
+        resource_type="admin_user",
+        resource_id=context.staff_public_id,
+        after={"first": first},
+    )
+    await send_alerts(session, admin_user_id=user.id, alert_type="ACTION_PASSWORD_SET")
+
+
+async def has_action_password(session: AsyncSession, admin_user_id: uuid.UUID) -> bool:
+    value = (
+        await session.execute(
+            select(AdminUser.action_password_hash).where(AdminUser.id == admin_user_id)
+        )
+    ).scalar_one()
+    return value is not None
 
 
 async def record_step_up_failure(session: AsyncSession, context: StaffContext) -> None:
@@ -418,6 +540,16 @@ async def change_password(
     """Set a new password (the caller checked the fresh step-up). Returns the number of other
     sessions revoked."""
     now = services.clock()
+    action_hash = (
+        await session.execute(
+            select(AdminUser.action_password_hash).where(AdminUser.id == context.admin_user_id)
+        )
+    ).scalar_one()
+    if action_hash is not None and await verify_password(action_hash, new_password):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "The sign-in password must be different from your action password.",
+        )
     password_hash = await checked_password_hash(new_password, username=context.username)
     await session.execute(
         update(AdminUser)
@@ -429,7 +561,7 @@ async def change_password(
         context.admin_user_id,
         reason="PASSWORD_CHANGED",
         now=now,
-        keep=context.session_id,
+        keep=None if context.client_type == "ANDROID" else context.session_id,
     )
     await record_event(
         session,

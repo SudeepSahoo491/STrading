@@ -1,5 +1,13 @@
-"""The first-1000-users promotional bonus (owner decisions D-070, D-073, D-075 and D-076;
-D-074).
+"""The first-1000-users promotional bonus (owner decisions D-070, D-073, D-075, D-076 and
+D-124; D-074).
+
+**Claimed by the user (owner, D-124).** The grant below reserves the slot and draws the amount
+(₹800–₹999 since D-124; 10,000 slots, shown to users under its public "first 1000" name), but
+writes no capacity credit. The app shows the amount with a Claim button over Home; ``claim``
+runs the trusted function ``ledger.claim_promotional_bonus``, which writes the claim row and
+the ``PROMOTIONAL_BONUS`` credit (plus the lock entry when the grant is locked at that moment),
+and a ``promotion.bonus_claimed`` event puts "You have claimed …" in the Message Box. Before a
+claim, a lock or unlock is an event only: there is no credit yet to remove or restore.
 
 **Granted in the same transaction as the final terms acceptance. No worker, no queue, no
 delay.** Registration creates the account first and the mandatory terms are accepted
@@ -13,13 +21,12 @@ afterwards through ``/v1/consents``. When that consent completes the terms gate,
 2. it claims one slot atomically (``UPDATE … SET remaining_slots = remaining_slots - 1 …
    WHERE remaining_slots > 0``; the row lock serializes concurrent claims, never below zero,
    ``CLOSED`` at zero);
-3. it draws the amount from the database's strong random source, uniform over ₹300–₹500 in
-   whole rupees (201 values, no modulo bias), and writes the eligibility row, the immutable
-   grant, the ``GRANTED`` event and the ``PROMOTIONAL_BONUS`` capacity credit;
+3. it draws the amount from the database's strong random source, uniform over the campaign's
+   range in whole rupees (no modulo bias), and writes the eligibility row, the immutable grant
+   and the ``GRANTED`` event (the capacity credit waits for the claim, D-124);
 4. the status sets only the bonus's usable state: an account already under a temporary
-   restriction gets the grant ``LOCKED`` at once, with its event and capacity entry (an unblock
-   later restores it through ``apply_account_status``). The function's ``REVOKED`` branch for
-   ``PERMANENTLY_RESTRICTED`` can no longer run: that status is retired (D-076 item 2);
+   restriction gets the grant ``LOCKED`` at once, with its event (an unblock later restores it
+   through ``apply_account_status``);
 5. back here, the audit entries and the outbox events are added; then the consent commits.
 
 Any failure anywhere rolls the whole transaction back, consent included, so the slot stays
@@ -54,8 +61,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.audit.writer import Actor, record_audit
+from strading.auth.context import AuthContext
+from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import uuid7
-from strading.db.models.promotions import PromotionCampaign, PromotionGrant, PromotionGrantEvent
+from strading.db.models.promotions import (
+    PromotionCampaign,
+    PromotionGrant,
+    PromotionGrantClaim,
+    PromotionGrantEvent,
+)
 from strading.db.views import grant_states
 from strading.listings import capacity
 from strading.ops.outbox import enqueue_event
@@ -75,6 +89,10 @@ _CLAIM = text(
     "o_adjustment_public_id, o_state, o_status_cause, o_status_adjustment_public_id "
     "FROM ledger.claim_first_1000_bonus(:user_id, :policy_version, :actor)"
 )
+_USER_CLAIM = text(
+    "SELECT o_claim_public_id, o_grant_public_id, o_amount_paise, o_state, o_claimed_at, "
+    "o_created FROM ledger.claim_promotional_bonus(:user_id, :actor)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +111,17 @@ class UserBonus:
     amount_paise: int
     state: GrantState
     granted_at: datetime
+    claimed_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class BonusClaim:
+    claim_public_id: str
+    grant_public_id: str
+    amount_paise: int
+    state: GrantState
+    claimed_at: datetime
+    created: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,8 +190,8 @@ async def claim_on_terms_completed(
             "slot_no": claimed.slot_no,
             "amount_paise": claimed.amount_paise,
             "remaining_slots": claimed.remaining_slots,
-            "capacity_adjustment_id": row.o_adjustment_public_id,
             "consent_policy_version": consent_policy_version,
+            "claim_required": True,
         },
     )
     await enqueue_event(
@@ -185,8 +214,7 @@ async def claim_on_terms_completed(
             after={
                 "state": claimed.state,
                 "cause": row.o_status_cause,
-                "capacity_change_paise": -claimed.amount_paise,
-                "capacity_adjustment_id": row.o_status_adjustment_public_id,
+                "capacity_change_paise": 0,  # nothing is credited before the claim (D-124)
             },
             reason="Account restricted when the bonus was granted",
         )
@@ -296,14 +324,17 @@ async def _apply(
         source, amount = "PROMOTIONAL_BONUS_LOCK", -grant.amount_paise
     else:
         source, amount = "PROMOTIONAL_BONUS_UNLOCK", grant.amount_paise
-    await capacity.record_promotion_entry(
-        session,
-        user_id=grant.user_id,
-        source=source,
-        source_ref=event_id,
-        amount_paise=amount,
-        reason=f"{reason} ({grant.public_id})",
-    )
+    if await _claimed(session, grant_id):
+        await capacity.record_promotion_entry(
+            session,
+            user_id=grant.user_id,
+            source=source,
+            source_ref=event_id,
+            amount_paise=amount,
+            reason=f"{reason} ({grant.public_id})",
+        )
+    else:
+        amount = 0  # not claimed yet: nothing credited, so nothing to remove or restore (D-124)
     await record_audit(
         session,
         actor=actor,
@@ -386,8 +417,17 @@ async def apply_account_status(
     return None
 
 
+async def _claimed(session: AsyncSession, grant_id: uuid.UUID) -> bool:
+    found = (
+        await session.execute(
+            select(PromotionGrantClaim.id).where(PromotionGrantClaim.grant_id == grant_id)
+        )
+    ).first()
+    return found is not None
+
+
 async def user_bonus(session: AsyncSession, user_id: uuid.UUID) -> UserBonus | None:
-    """The caller's own bonus for the history and the Sell screen (never a balance)."""
+    """The caller's own bonus (never a balance); ``claimed_at`` is ``None`` until claimed."""
     row = (
         await session.execute(
             select(
@@ -395,10 +435,57 @@ async def user_bonus(session: AsyncSession, user_id: uuid.UUID) -> UserBonus | N
                 PromotionGrant.amount_paise,
                 grant_states.c.state,
                 PromotionGrant.created_at,
+                PromotionGrantClaim.claimed_at,
             )
             .join(grant_states, grant_states.c.grant_id == PromotionGrant.id)
             .join(PromotionCampaign, PromotionCampaign.id == PromotionGrant.campaign_id)
+            .outerjoin(PromotionGrantClaim, PromotionGrantClaim.grant_id == PromotionGrant.id)
             .where(PromotionCampaign.code == CAMPAIGN_CODE, PromotionGrant.user_id == user_id)
         )
     ).one_or_none()
     return None if row is None else UserBonus(*row)
+
+
+async def claim(session: AsyncSession, auth: AuthContext) -> BonusClaim:
+    """The user's claim (owner D-124), in the caller's transaction. A second claim returns the
+    first one unchanged. ``NOT_FOUND`` when the caller has no grant."""
+    row = (
+        await session.execute(_USER_CLAIM, {"user_id": auth.user_id, "actor": auth.user_public_id})
+    ).one_or_none()
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "There is no bonus to claim.")
+    claimed = BonusClaim(
+        claim_public_id=row.o_claim_public_id,
+        grant_public_id=row.o_grant_public_id,
+        amount_paise=row.o_amount_paise,
+        state=row.o_state,
+        claimed_at=row.o_claimed_at,
+        created=row.o_created,
+    )
+    if not claimed.created:
+        return claimed
+    actor = Actor("USER", auth.user_public_id)
+    await record_audit(
+        session,
+        actor=actor,
+        action="promotion.bonus_claimed",
+        resource_type="promotion_grant",
+        resource_id=claimed.grant_public_id,
+        after={
+            "claim_id": claimed.claim_public_id,
+            "amount_paise": claimed.amount_paise,
+            "state": claimed.state,
+        },
+    )
+    await enqueue_event(
+        session,
+        aggregate_type="promotion_grant",
+        aggregate_id=claimed.grant_public_id,
+        event_type="promotion.bonus_claimed",
+        payload={
+            "user_id": auth.user_public_id,
+            "amount_paise": claimed.amount_paise,
+            "grant_id": claimed.grant_public_id,
+        },
+    )
+    return claimed

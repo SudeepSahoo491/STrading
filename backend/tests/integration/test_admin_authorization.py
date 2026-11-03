@@ -25,6 +25,8 @@ from tests.integration.admin_helpers import (
 )
 from tests.integration.conftest import DbUrls
 from tests.integration.db_helpers import execute
+from tests.integration.listing_helpers import seed_licence, seed_product
+from tests.integration.order_helpers import seed_user
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -276,6 +278,21 @@ async def test_sensitive_routes_need_a_fresh_step_up(db_urls: DbUrls) -> None:
         # Ordinary reads stay available without step-up.
         assert (await boss.get("/v1/admin/users")).status_code == 200
         assert (await boss.get("/v1/admin/dashboard")).status_code == 200
+
+
+async def test_a_licence_record_opens(db_urls: DbUrls) -> None:
+    """A licence detail reads its integer version and an unset hash (found on the real stack)."""
+    seller = await seed_user(db_urls, "licence_seller")
+    buyer = await seed_user(db_urls, "licence_buyer")
+    product = await seed_product(db_urls, seller)
+    licence = await seed_licence(db_urls, buyer, product, grantor=seller)
+    async with super_admin(db_urls) as (_env, boss, _creds):
+        response = await boss.get(f"/v1/admin/licenses/{licence.public_id}")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["licence_id"] == licence.public_id
+    assert data["licence_version"] == 1
+    assert data["licence_hash"] is None
 
 
 async def test_lookups_never_reveal_existence(db_urls: DbUrls) -> None:

@@ -11,6 +11,8 @@ D-070; engineering D-087).
   fee are not editable (D-080 item 5, D-057).
 * **System health**: readiness of the database and Redis, the outbox backlog, the Message Box
   projection watermark and the audit chain head. No secrets or connection details.
+* **Maintenance mode** (SUPER_ADMIN, step-up, D-119 item 5): the ``platform.maintenance`` remote
+  config with its history. It affects the consumer API only, never this one.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ from strading.db.models.staff import AdminUser
 from strading.db.models.support import TICKET_OPEN, SupportTicket
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome
 from strading.runtime_config import RuntimeConfigError, set_flag, set_remote_config
-from strading.runtime_config.service import KNOWN_FLAGS, KNOWN_REMOTE_CONFIGS
+from strading.runtime_config.service import KNOWN_FLAGS, KNOWN_REMOTE_CONFIGS, MAINTENANCE_KEY
 
 router = APIRouter(prefix="/v1/admin", tags=["admin-system"])
 
@@ -72,6 +74,7 @@ ReadLicences = Annotated[StaffPrincipal, Depends(require("licences.read"))]
 ReadOwned = Annotated[StaffPrincipal, Depends(require("owned_items.read"))]
 ConfigGuard = Annotated[IdempotencyGuard, Depends(guard("config.set"))]
 FlagGuard = Annotated[IdempotencyGuard, Depends(guard("feature_flags.set"))]
+MaintenanceGuard = Annotated[IdempotencyGuard, Depends(guard("maintenance.set"))]
 
 
 class DashboardOut(StrictModel):
@@ -86,6 +89,8 @@ class DashboardOut(StrictModel):
     staff_awaiting_approval: int
     first_1000_remaining: int | None
     first_1000_status: str | None
+    # The campaign's real size (10,000 since D-124); shown to staff only, never to users.
+    first_1000_total: int | None = None
 
 
 class CheckOut(StrictModel):
@@ -201,8 +206,8 @@ class LicenceEventOut(StrictModel):
 
 
 class LicenceDetail(LicenceOut):
-    licence_hash: str
-    licence_version: str | None
+    licence_hash: str | None
+    licence_version: int
     platform_terms_version: str | None
     product_file_hash: str | None
     events: list[LicenceEventOut]
@@ -268,6 +273,7 @@ async def dashboard(principal: Dashboard, db: Db) -> SuccessEnvelope[DashboardOu
             ),
             first_1000_remaining=None if campaign is None else campaign.remaining_slots,
             first_1000_status=None if campaign is None else campaign.status,
+            first_1000_total=None if campaign is None else campaign.total_slots,
         )
     return success(out)
 
@@ -510,6 +516,96 @@ async def set_feature_flag(
         except RuntimeConfigError as exc:
             raise AppError(ErrorCode.CONFLICT_STATE, str(exc)) from None
         return IdempotentOutcome(200, VersionOut(key=body.key, version=version))
+
+    return await idem.run(operation)
+
+
+# ---- maintenance mode (D-119 item 5) ----------------------------------------------------------
+class MaintenanceChangeOut(StrictModel):
+    version: int
+    active: bool
+    message: str
+    changed_by: str
+    reason: str
+    changed_at: datetime
+
+
+class MaintenanceStateOut(StrictModel):
+    active: bool
+    message: str
+    version: int | None
+    changed_by: str | None
+    changed_at: datetime | None
+    history: list[MaintenanceChangeOut]
+
+
+class MaintenanceIn(StrictModel):
+    active: bool
+    message: Annotated[str, Field(max_length=300)] = ""
+    reason: Reason
+
+
+def _maintenance_change(row: RemoteConfig) -> MaintenanceChangeOut:
+    value = row.value if isinstance(row.value, dict) else {}
+    return MaintenanceChangeOut(
+        version=row.version,
+        active=bool(value.get("active")),
+        message=str(value.get("message") or ""),
+        changed_by=row.changed_by,
+        reason=row.reason,
+        changed_at=row.created_at,
+    )
+
+
+async def _maintenance_state(session: AsyncSession) -> MaintenanceStateOut:
+    rows = list(
+        (
+            await session.execute(
+                select(RemoteConfig)
+                .where(RemoteConfig.key == MAINTENANCE_KEY)
+                .order_by(RemoteConfig.version.desc())
+                .limit(50)
+            )
+        ).scalars()
+    )
+    history = [_maintenance_change(row) for row in rows]
+    current = history[0] if history else None
+    return MaintenanceStateOut(
+        active=False if current is None else current.active,
+        message="" if current is None else current.message,
+        version=None if current is None else current.version,
+        changed_by=None if current is None else current.changed_by,
+        changed_at=None if current is None else current.changed_at,
+        history=history,
+    )
+
+
+@router.get("/maintenance", response_model=SuccessEnvelope[MaintenanceStateOut], responses=ERRORS)
+async def maintenance_state(principal: ConfigRead, db: Db) -> SuccessEnvelope[MaintenanceStateOut]:
+    """The current maintenance state and who changed it, newest first."""
+    async with db.transaction() as session:
+        return success(await _maintenance_state(session))
+
+
+@router.post("/maintenance", response_model=SuccessEnvelope[MaintenanceStateOut], responses=ERRORS)
+async def set_maintenance(
+    body: MaintenanceIn, principal: ConfigManage, idem: MaintenanceGuard
+) -> JSONResponse:
+    """Switch maintenance on or off (SUPER_ADMIN, step-up, reason). Only the consumer API is
+    affected, so this endpoint always stays reachable."""
+
+    async def operation(session: AsyncSession) -> IdempotentOutcome:
+        try:
+            await set_remote_config(
+                session,
+                key=MAINTENANCE_KEY,
+                value={"active": body.active, "message": body.message.strip()},
+                actor=principal.actor,
+                reason=body.reason,
+            )
+        except RuntimeConfigError as exc:
+            raise AppError(ErrorCode.VALIDATION_ERROR, str(exc)) from None
+        return IdempotentOutcome(200, await _maintenance_state(session))
 
     return await idem.run(operation)
 

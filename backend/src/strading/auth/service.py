@@ -11,10 +11,11 @@ Flow (D-005, D-043):
    username), its auth identity and its first session in **one transaction**.
    ``UNIQUE(phone_lookup_hash)`` guarantees one account per phone even under races.
 
-Sessions (D-042): a refresh token lives 30 days from its issue, and every successful
-rotation issues a new one with a fresh 30 days. Presenting an already-rotated token is
-treated as theft: the whole session is revoked. Logout, per-session revoke and
-suspicious-session invalidation are server-side and take effect on the next request,
+Sessions (D-042, lifetime superseded by D-099): every successful refresh rotates the refresh
+token; by default a refresh token has no time-based expiry (persistent sign-in), so a session
+ends only on logout, revocation, reuse or another security event. Presenting an
+already-rotated token is treated as theft: the whole session is revoked. Logout, per-session
+revoke and suspicious-session invalidation are server-side and take effect on the next request,
 because every request re-reads the session. OTP-only: there are no consumer passwords
 (D-044). No device binding or proof-of-possession in V1 (D-065).
 
@@ -47,7 +48,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, exists, select, text, update
+from sqlalchemy import ColumnElement, exists, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -130,7 +131,7 @@ class TokenBundle:
     access_token: str
     access_token_expires_in: int
     refresh_token: str
-    refresh_token_expires_in: int
+    refresh_token_expires_in: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -559,7 +560,7 @@ class AuthService:
                     reason="A rotated refresh token was presented again.",
                 )
                 reuse_detected = row.session_public_id
-            elif row.expires_at <= now:
+            elif row.expires_at is not None and row.expires_at <= now:
                 raise AppError(ErrorCode.SESSION_REVOKED)
             elif row.status == "DELETED":
                 await self._revoke(session, row.session_id, "ACCOUNT_DELETED", now)
@@ -735,7 +736,7 @@ class AuthService:
         live_refresh = exists().where(
             RefreshToken.session_id == UserSession.id,
             RefreshToken.rotated_at.is_(None),
-            RefreshToken.expires_at > now,
+            or_(RefreshToken.expires_at.is_(None), RefreshToken.expires_at > now),
         )
         async with self._db.transaction() as session:
             rows = await session.execute(
@@ -1127,14 +1128,16 @@ class AuthService:
                 session_id=session_id,
                 token_hash=hash_secret(refresh_token),
                 issued_at=now,
-                expires_at=now + self._s.refresh_ttl,
+                expires_at=None if self._s.refresh_ttl is None else now + self._s.refresh_ttl,
             )
         )
         return TokenBundle(
             access_token=self._s.access_tokens.issue(claims, now=now),
             access_token_expires_in=int(self._s.access_tokens.ttl.total_seconds()),
             refresh_token=refresh_token,
-            refresh_token_expires_in=int(self._s.refresh_ttl.total_seconds()),
+            refresh_token_expires_in=None
+            if self._s.refresh_ttl is None
+            else int(self._s.refresh_ttl.total_seconds()),
         )
 
     async def _revoke(

@@ -320,3 +320,92 @@ async def test_support_replies_and_report_outcomes_reach_the_message_box(db_urls
         report_section = await env.api.get("/v1/notifications?category=REPORT", user)
         assert len(report_section.json()["data"]["items"]) == 2
         assert templates(await notifications(db_urls, creator)) == []  # a report proves nothing
+
+
+# ---- C-8 amended for V1 (D-102): one Message Box; direct ticket replies stay in the ticket ---
+
+
+async def _reply(db_urls: DbUrls, ticket_id: str, body: str = "Send the screenshot.") -> None:
+    async with admin_session(db_urls) as session:
+        await support_staff.reply(session, SUPER, ticket_public_id=ticket_id, body=body)
+
+
+async def test_direct_ticket_replies_are_not_message_box_rows_nor_counted(db_urls: DbUrls) -> None:
+    async with p9_env(db_urls) as env:
+        seller, buyer, _, _ = await purchase(env)
+        ticket = await open_ticket(env, buyer, category="OTHER")
+        await _reply(db_urls, ticket["ticket_id"])
+        await run_notifier(db_urls)
+        rows = await notifications(db_urls, buyer)
+        assert "SUPPORT_REPLY" in templates(rows)  # the producer still records it
+        general = [r for r in rows if r["template"] != "SUPPORT_REPLY"]
+        listed = await env.api.get("/v1/notifications?limit=50", buyer)
+        assert listed.status_code == 200, listed.text
+        data = listed.json()["data"]
+        assert "SUPPORT_REPLY" not in {item["template_code"] for item in data["items"]}
+        # Every other category stays in the one chronological list.
+        assert {item["template_code"] for item in data["items"]} == {r["template"] for r in general}
+        stamps = [item["created_at"] for item in data["items"]]
+        assert stamps == sorted(stamps, reverse=True)
+        assert data["unread_count"] == sum(1 for r in general if r["read_at"] is None)
+        support_section = await env.api.get("/v1/notifications?category=SUPPORT", buyer)
+        assert support_section.json()["data"]["items"] == []
+        assert seller  # the seller's box is untouched by the buyer's ticket
+
+
+async def test_unread_replies_clear_per_ticket_and_only_for_the_owner(db_urls: DbUrls) -> None:
+    async with p9_env(db_urls) as env:
+        user = await env.member("careuser")
+        other = await env.member("careother")
+        first = await open_ticket(env, user, category="OTHER")
+        second = await open_ticket(env, user, category="ACCOUNT", message="Second question.")
+        status = await env.api.get("/v1/support/replies/unread", user)
+        assert status.json()["data"] == {"has_unread_replies": False}
+        await _reply(db_urls, first["ticket_id"])
+        await _reply(db_urls, second["ticket_id"])
+        await run_notifier(db_urls)
+        status = await env.api.get("/v1/support/replies/unread", user)
+        assert status.json()["data"] == {"has_unread_replies": True}
+        assert (await env.api.get("/v1/support/replies/unread", other)).json()["data"] == {
+            "has_unread_replies": False
+        }
+
+        # Another account cannot clear (or learn about) this user's ticket.
+        foreign = await env.api.post(
+            f"/v1/support/tickets/{first['ticket_id']}/replies/read", other, key=False
+        )
+        assert foreign.status_code == 404, foreign.text
+        assert (await env.api.get("/v1/support/replies/unread", user)).json()["data"][
+            "has_unread_replies"
+        ]
+
+        # Reading one ticket leaves the other ticket's reply unread.
+        done = await env.api.post(
+            f"/v1/support/tickets/{first['ticket_id']}/replies/read", user, key=False
+        )
+        assert done.status_code == 200, done.text
+        assert done.json()["data"] == {"ticket_id": first["ticket_id"], "has_unread_replies": True}
+        rows = {r["target"]: r for r in await notifications(db_urls, user)}
+        assert rows[first["ticket_id"]]["read_at"] is not None
+        assert rows[second["ticket_id"]]["read_at"] is None
+
+        # Idempotent: repeating changes nothing.
+        again = await env.api.post(
+            f"/v1/support/tickets/{first['ticket_id']}/replies/read", user, key=False
+        )
+        assert again.json()["data"] == {"ticket_id": first["ticket_id"], "has_unread_replies": True}
+
+        last = await env.api.post(
+            f"/v1/support/tickets/{second['ticket_id']}/replies/read", user, key=False
+        )
+        assert last.json()["data"] == {
+            "ticket_id": second["ticket_id"],
+            "has_unread_replies": False,
+        }
+        assert (await env.api.get("/v1/support/replies/unread", user)).json()["data"] == {
+            "has_unread_replies": False
+        }
+        unknown = await env.api.post(
+            "/v1/support/tickets/TKT-000000000000/replies/read", user, key=False
+        )
+        assert unknown.status_code == 404

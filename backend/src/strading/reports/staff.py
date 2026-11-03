@@ -14,6 +14,7 @@ A report never punishes anyone by itself; these are human decisions, audited wit
 
 from __future__ import annotations
 
+import uuid
 from typing import Final, Literal
 
 from sqlalchemy import func, select, update
@@ -25,6 +26,7 @@ from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id
 from strading.db.models.conduct import REVIEW_OPEN, ContentReport, RiskReviewCase
 from strading.db.models.listings import Listing
+from strading.db.models.products import Product
 from strading.listings import lifecycle
 from strading.ops.outbox import enqueue_event
 
@@ -114,6 +116,46 @@ async def escalate(
     return held
 
 
+async def _block_product(
+    session: AsyncSession, staff: StaffPrincipal, product_id: uuid.UUID, reason: str
+) -> None:
+    """D-118: the product can no longer be sold, its open listings end, each seller is told why
+    and gets back the selling capacity the listing held."""
+    await session.execute(
+        update(Product)
+        .where(Product.id == product_id)
+        .values(status="FROZEN", updated_at=func.now())
+    )
+    listings = (
+        await session.execute(
+            select(Listing.id, Listing.public_id, Listing.seller_user_id).where(
+                Listing.product_id == product_id,
+                Listing.status.in_(("DRAFT", "PENDING_CONTROLS", "PUBLISHED", "FROZEN")),
+            )
+        )
+    ).all()
+    for listing in listings:
+        await lifecycle.cancel_blocked(
+            session, listing_id=listing.id, seller_id=listing.seller_user_id, actor=staff.actor
+        )
+        await enqueue_event(
+            session,
+            aggregate_type="listing",
+            aggregate_id=listing.public_id,
+            event_type="listing.blocked",
+            payload={"listing_id": listing.public_id, "reason": reason},
+        )
+    await record_audit(
+        session,
+        actor=staff.actor,
+        action="report.product_blocked",
+        resource_type="product",
+        resource_id=str(product_id),
+        after={"status": "FROZEN", "listings_cancelled": [row.public_id for row in listings]},
+        reason=reason,
+    )
+
+
 async def close(
     session: AsyncSession,
     principal: object,
@@ -121,10 +163,15 @@ async def close(
     case_public_id: str,
     outcome: Literal["RESOLVED", "REJECTED"],
     reason: str,
+    block_product: bool = False,
 ) -> None:
     staff: StaffPrincipal = require_staff_role(principal, MODERATION_ROLES)
     reason = _reason(reason)
     case = await _case(session, case_public_id)
+    if block_product:
+        if outcome != "RESOLVED":
+            raise AppError(ErrorCode.VALIDATION_ERROR, "Only an upheld report can block a product.")
+        await _block_product(session, staff, case.subject_id, reason)
     await session.execute(
         update(RiskReviewCase)
         .where(RiskReviewCase.id == case.id)

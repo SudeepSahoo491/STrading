@@ -22,10 +22,12 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     LargeBinary,
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -99,6 +101,9 @@ class AdminUser(Base):
     status: Mapped[str] = mapped_column(String(24))
     password_hash: Mapped[str] = mapped_column(Text)
     password_changed_at: Mapped[datetime] = _now()
+    # D-121: the separate password the in-app verification asks for (never the sign-in one).
+    action_password_hash: Mapped[str | None] = mapped_column(Text)
+    action_password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     phone_encrypted: Mapped[bytes] = mapped_column(LargeBinary())
     phone_key_version: Mapped[int] = mapped_column(SmallInteger)
     phone_lookup_hash: Mapped[bytes] = mapped_column(LargeBinary(), unique=True)
@@ -163,6 +168,7 @@ class AdminSession(Base):
     __tablename__ = "admin_sessions"
     __table_args__ = (
         Index("ix_admin_sessions_admin_user_id", "admin_user_id"),
+        Index("ix_admin_sessions_device_id", "device_id"),
         {"schema": "core"},
     )
 
@@ -181,6 +187,57 @@ class AdminSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(24))
     user_agent: Mapped[str | None] = mapped_column(String(256))
+    device_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.admin_devices.id")
+    )
+
+
+class AdminDevice(Base):
+    """A Keystore public key registered by the Android Super Admin app (P11A, D-106)."""
+
+    __tablename__ = "admin_devices"
+    __table_args__ = (
+        Index("ix_admin_devices_admin_user_id", "admin_user_id"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(16), unique=True)
+    admin_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.admin_users.id")
+    )
+    public_key: Mapped[bytes] = mapped_column(LargeBinary())
+    key_thumbprint: Mapped[bytes] = mapped_column(LargeBinary(), unique=True)
+    key_security_level: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoke_reason: Mapped[str | None] = mapped_column(String(24))
+
+
+class AdminSessionToken(Base):
+    """One rotation of an Android session: hashed access and refresh tokens (P11A, D-106)."""
+
+    __tablename__ = "admin_session_tokens"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id", "generation", name="uq_admin_session_tokens_session_generation"
+        ),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("core.admin_sessions.id")
+    )
+    generation: Mapped[int] = mapped_column(Integer())
+    access_hash: Mapped[bytes] = mapped_column(LargeBinary(), unique=True)
+    refresh_hash: Mapped[bytes] = mapped_column(LargeBinary(), unique=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    first_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rotation_nonce_hash: Mapped[bytes | None] = mapped_column(LargeBinary())
 
 
 class AdminBootstrapToken(Base):
@@ -211,6 +268,7 @@ class AdminAuthFlow(Base):
         UUID(as_uuid=True), ForeignKey("core.admin_bootstrap_tokens.id")
     )
     recovery_operation: Mapped[str | None] = mapped_column(String(32))
+    recovery_method: Mapped[str | None] = mapped_column(String(8))  # D-120: PHONE or GMAIL
     completed_steps: Mapped[list[str]] = mapped_column(ARRAY(String(24)), server_default="{}")
     phone_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary())
     phone_key_version: Mapped[int | None] = mapped_column(SmallInteger)

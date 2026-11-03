@@ -52,6 +52,12 @@ class EvidenceIn(StrictModel):
     upload_id: PublicId
 
 
+class SellerEvidenceIn(EvidenceIn):
+    """The seller types no amount: it is read from their screenshot (D-111)."""
+
+    amount_paise: AmountPaise | None = None  # type: ignore[assignment]
+
+
 class CancelIn(StrictModel):
     reason_code: Literal["DESTINATION_NOT_WORKING", "CHANGED_MIND", "OTHER"]
     reason_text: Note | None = None

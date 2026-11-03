@@ -1,9 +1,12 @@
-"""Owned Things (PDF §30, §45; owner decision D-071).
+"""Owned Things (PDF §30, §45; owner decisions D-071, D-099).
 
 The server stays authoritative: every open and every byte re-checks the licence, the owned
 item, the account and the product; a content session lives minutes and is bound to the user
 **and** backend session (no device binding); the bytes come from the API itself with
-``no-store`` and never as a storage URL; revocation shows up on sync. No offline access exists.
+``no-store`` and never as a storage URL; revocation shows up on sync. Since D-099 the session is
+the one-time delivery into the app's encrypted store: the app confirms it with the recorded
+SHA-256, the item then opens offline on the device and is not delivered again, and the server
+copy of the original is kept while sales, owed deliveries or resale may still need it.
 """
 
 from __future__ import annotations
@@ -21,9 +24,10 @@ from strading.owned.content_store import (
     GcsContentStore,
     StoredObject,
 )
+from strading.owned.retention import StorageDeleteError, retention_pass
 from tests.integration.auth_helpers import Account, bearer
 from tests.integration.conftest import DbUrls, GcsEmulator
-from tests.integration.db_helpers import execute, expect_sqlstate, set_user_status
+from tests.integration.db_helpers import database, execute, expect_sqlstate, set_user_status
 from tests.integration.listing_helpers import user_id
 from tests.integration.order_helpers import RUPEE, P6Env, owner_sql, p6_env, scalar
 from tests.integration.referral_helpers import completed_purchase
@@ -82,9 +86,10 @@ async def test_the_library_and_a_session_bound_stream(db_urls: DbUrls) -> None:
         assert item["access_status"] == "ACTIVE"
         assert item["licence_status"] == "ACTIVE"
         assert item["can_open"] is True
+        assert item["delivery_status"] == "PENDING"
         assert library["viewer"] == {
-            "online_authorization_required": True,
-            "offline_viewing_allowed": False,
+            "online_authorization_required": False,
+            "offline_viewing_allowed": True,
             "screenshots_allowed": False,
             "screen_recording_allowed": False,
             "download_allowed": False,
@@ -97,6 +102,11 @@ async def test_the_library_and_a_session_bound_stream(db_urls: DbUrls) -> None:
         session = opened.json()["data"]
         [file] = session["files"]
         assert file["content_url"] == f"/v1/content-sessions/{session['session_id']}/files/1"
+        # The trusted hash recorded when the file was checked (D-099).
+        recorded = await execute(
+            db_urls.migrator, "SELECT sha256 FROM core.product_files WHERE role = 'ORIGINAL'"
+        )
+        assert file["sha256"] in {r[0] for r in recorded}
         # No bucket, object key or storage URL ever reaches the client.
         text = json.dumps([library, session])
         for leak in (APPROVED_BUCKET, "storage.googleapis", "X-Goog", "a/", "http"):
@@ -310,3 +320,268 @@ async def test_content_streams_from_the_storage_emulator(
         )
         assert tail.status_code == 206
         assert tail.content == payload[-4:]
+
+
+# ---------------------------------------------------------------- D-099 device delivery
+async def _receipt(
+    env: P6Env, account: Account, licence: str, session_id: str, files: list[dict[str, Any]]
+) -> Any:
+    return await env.api.client.post(
+        f"/v1/owned-items/{licence}/delivery-receipt",
+        headers=bearer(account.access_token),
+        json={"session_id": session_id, "files": files},
+    )
+
+
+async def _deliver(env: P6Env, buyer: Account, licence: str) -> dict[str, Any]:
+    session: dict[str, Any] = (await _open(env, buyer, licence)).json()["data"]
+    confirmed = await _receipt(
+        env,
+        buyer,
+        licence,
+        session["session_id"],
+        [{"index": f["index"], "sha256": f["sha256"]} for f in session["files"]],
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    return session
+
+
+async def _events(db_urls: DbUrls) -> list[str]:
+    rows = await execute(
+        db_urls.migrator,
+        "SELECT event_type FROM core.owned_item_access_events ORDER BY created_at, id",
+    )
+    return [r[0] for r in rows]
+
+
+async def test_a_verified_delivery_is_recorded_once_and_not_repeated(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        env.app.state.content_store = FakeStore()
+        _, buyer, licence = await _owned(env)
+        session = (await _open(env, buyer, licence)).json()["data"]
+        [file] = session["files"]
+        body = await env.api.client.get(file["content_url"], headers=bearer(buyer.access_token))
+        assert body.status_code == 200
+        receipt = [{"index": 1, "sha256": file["sha256"]}]
+
+        confirmed = await _receipt(env, buyer, licence, session["session_id"], receipt)
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["data"]["delivery_status"] == "DELIVERED"
+        # A retry (lost answer, duplicate callback) changes nothing.
+        again = await _receipt(env, buyer, licence, session["session_id"], receipt)
+        assert again.status_code == 200
+        library = await env.api.client.get("/v1/owned-items", headers=bearer(buyer.access_token))
+        assert library.json()["data"]["items"][0]["delivery_status"] == "DELIVERED"
+        assert await scalar(env, "SELECT count(*) FROM core.owned_item_deliveries") == 1
+
+        # The item now opens on the device only: no new session, no more bytes.
+        reopened = await _open(env, buyer, licence)
+        assert reopened.status_code == 409
+        assert reopened.json()["error"]["message"] == "This item is already on your device."
+        bytes_again = await env.api.client.get(
+            file["content_url"], headers=bearer(buyer.access_token)
+        )
+        assert bytes_again.status_code == 409
+        assert (await _events(db_urls)).count("DELIVERY_CONFIRMED") == 1
+        assert "REDELIVERY_DENIED" in await _events(db_urls)
+        # The record is append-only.
+        await expect_sqlstate(
+            db_urls.app, "DELETE FROM core.owned_item_deliveries", sqlstate="42501"
+        )
+
+
+async def test_a_corrupt_or_incomplete_receipt_is_rejected_and_stays_retryable(
+    db_urls: DbUrls,
+) -> None:
+    async with p6_env(db_urls) as env:
+        env.app.state.content_store = FakeStore()
+        _, buyer, licence = await _owned(env)
+        session = (await _open(env, buyer, licence)).json()["data"]
+        good = session["files"][0]["sha256"]
+        bad = ("0" if good[0] != "0" else "1") + good[1:]
+        for files in (
+            [{"index": 1, "sha256": bad}],  # corrupt bytes
+            [{"index": 2, "sha256": good}],  # the wrong file
+            [{"index": 1, "sha256": good}, {"index": 1, "sha256": good}],  # duplicated
+        ):
+            refused = await _receipt(env, buyer, licence, session["session_id"], files)
+            assert refused.status_code == 409, refused.text
+            assert refused.json()["error"]["code"] == "CONFLICT_STATE"
+        malformed = await _receipt(
+            env, buyer, licence, session["session_id"], [{"index": 1, "sha256": "x"}]
+        )
+        assert malformed.status_code == 422
+        library = await env.api.client.get("/v1/owned-items", headers=bearer(buyer.access_token))
+        assert library.json()["data"]["items"][0]["delivery_status"] == "PENDING"
+        assert await scalar(env, "SELECT count(*) FROM core.owned_item_deliveries") == 0
+        assert "DELIVERY_REJECTED" in await _events(db_urls)
+        # The interrupted delivery is retried: a fresh session, then a good receipt.
+        retry = await _deliver(env, buyer, licence)
+        assert retry["session_id"] != session["session_id"]
+
+
+async def test_only_the_buyer_after_a_delivery_session_can_confirm(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        env.app.state.content_store = FakeStore()
+        seller, buyer, licence = await _owned(env)
+        hash_ = await scalar(env, "SELECT sha256 FROM core.product_files WHERE role = 'ORIGINAL'")
+        # No session was ever issued for this item.
+        no_session = await _receipt(
+            env, buyer, licence, "CSN-AAAAAAAAAAAA", [{"index": 1, "sha256": hash_}]
+        )
+        assert no_session.status_code == 409
+        session = (await _open(env, buyer, licence)).json()["data"]
+        # Someone else (the seller) cannot confirm the buyer's item.
+        foreign = await _receipt(
+            env, seller, licence, session["session_id"], [{"index": 1, "sha256": hash_}]
+        )
+        assert foreign.status_code == 404
+        # A revoked licence cannot be confirmed either.
+        await owner_sql(
+            db_urls,
+            "UPDATE core.licenses SET status = 'REVOKED' WHERE public_id = :p",
+            {"p": licence},
+        )
+        revoked = await _receipt(
+            env, buyer, licence, session["session_id"], [{"index": 1, "sha256": hash_}]
+        )
+        assert revoked.status_code == 403
+        assert revoked.json()["error"]["code"] == "LICENSE_INACTIVE"
+
+
+class RecordingStore:
+    """The retention pass's storage: records deletions, or fails while ``fail`` is set."""
+
+    def __init__(self) -> None:
+        self.deleted: list[tuple[str, str]] = []
+        self.fail = False
+
+    async def delete(self, bucket: str, key: str) -> bool:
+        if self.fail:
+            raise StorageDeleteError("unavailable")
+        self.deleted.append((bucket, key))
+        return True
+
+
+async def _retention(db_urls: DbUrls, store: RecordingStore) -> dict[str, int]:
+    async with database(db_urls.admin) as db:
+        return await retention_pass(db, store)
+
+
+_BOUGHT = "(SELECT product_id FROM core.licenses WHERE public_id = :p)"
+
+
+async def _set_product(db_urls: DbUrls, licence: str, status: str) -> None:
+    await owner_sql(
+        db_urls,
+        f"UPDATE core.products SET status = :s WHERE id = {_BOUGHT}",
+        {"p": licence, "s": status},
+    )
+
+
+async def _end_product_and_resale(db_urls: DbUrls, licence: str) -> None:
+    await _set_product(db_urls, licence, "REMOVED")
+    await owner_sql(db_urls, "UPDATE core.licenses SET resale_allowed = false")
+
+
+async def test_the_server_copy_stays_while_sales_deliveries_or_resale_need_it(
+    db_urls: DbUrls,
+) -> None:
+    async with p6_env(db_urls) as env:
+        env.app.state.content_store = FakeStore()
+        _, buyer, licence = await _owned(env)
+        store = RecordingStore()
+        # The product can still be listed again: kept.
+        assert (await _retention(db_urls, store))["originals_deleted"] == 0
+        # Ended, but the buyer has not received it yet ("keep until delivered"): kept.
+        await _end_product_and_resale(db_urls, licence)
+        assert (await _retention(db_urls, store))["originals_deleted"] == 0
+        # Delivered, but the licence permits resale (the next buyer needs the copy): kept.
+        await _set_product(db_urls, licence, "APPROVED")
+        await owner_sql(db_urls, "UPDATE core.licenses SET resale_allowed = true")
+        await _deliver(env, buyer, licence)
+        await _set_product(db_urls, licence, "REMOVED")
+        assert (await _retention(db_urls, store))["originals_deleted"] == 0
+        # An open listing of the same version also keeps it.
+        await owner_sql(db_urls, "UPDATE core.licenses SET resale_allowed = false")
+        await owner_sql(db_urls, "UPDATE core.listings SET status = 'PUBLISHED'")
+        assert (await _retention(db_urls, store))["originals_deleted"] == 0
+        assert store.deleted == []
+        assert await scalar(env, "SELECT count(*) FROM core.product_file_retention_events") == 0
+
+
+async def test_an_ended_product_loses_only_its_original_after_the_last_delivery(
+    db_urls: DbUrls,
+) -> None:
+    async with p6_env(db_urls) as env:
+        env.app.state.content_store = FakeStore()
+        _, buyer, licence = await _owned(env)
+        await _deliver(env, buyer, licence)
+        await _end_product_and_resale(db_urls, licence)
+        store = RecordingStore()
+        store.fail = True
+        failed = await _retention(db_urls, store)
+        assert failed == {"originals_deleted": 0, "originals_delete_failed": 1}
+        assert await execute(
+            db_urls.migrator,
+            "SELECT event_type, attempt_no, error FROM core.product_file_retention_events",
+        ) == [("DELETE_FAILED", 1, "STORAGE_ERROR")]
+
+        store.fail = False
+        done = await _retention(db_urls, store)
+        assert done == {"originals_deleted": 1, "originals_delete_failed": 0}
+        [(bucket, key)] = store.deleted
+        assert bucket == APPROVED_BUCKET
+        assert key.startswith("a/")
+        assert await execute(
+            db_urls.migrator,
+            "SELECT e.event_type, e.attempt_no, e.error, f.role, f.sha256 IS NOT NULL "
+            "FROM core.product_file_retention_events e "
+            "JOIN core.product_files f ON f.id = e.product_file_id ORDER BY e.attempt_no",
+        ) == [
+            ("DELETE_FAILED", 1, "STORAGE_ERROR", "ORIGINAL", True),
+            ("DELETED", 2, None, "ORIGINAL", True),
+        ]
+        # The preview, the product, its version and files, the hash and the business records
+        # remain; nothing was rewritten.
+        for table in (
+            "core.products",
+            "core.product_versions",
+            "core.product_files",
+            "core.licenses",
+            "core.orders",
+        ):
+            assert await scalar(env, f"SELECT count(*) FROM {table}") >= 1
+        assert (
+            await scalar(
+                env,
+                "SELECT count(*) FROM audit.audit_logs "
+                "WHERE action = 'product_file.original_deleted'",
+            )
+            == 1
+        )
+        # Nothing is left to do: a further pass changes nothing.
+        assert (await _retention(db_urls, store))["originals_deleted"] == 0
+        # A preview never gets a retention event, and a deletion is final.
+        preview = await scalar(env, "SELECT id FROM core.product_files WHERE role = 'PREVIEW'")
+        await expect_sqlstate(
+            db_urls.admin,
+            "INSERT INTO core.product_file_retention_events (id, product_file_id, event_type, "
+            f"attempt_no) VALUES (gen_random_uuid(), '{preview}', 'DELETED', 1)",
+            sqlstate="23514",
+        )
+        original = await scalar(
+            env,
+            "SELECT product_file_id FROM core.product_file_retention_events "
+            "WHERE event_type = 'DELETED'",
+        )
+        await expect_sqlstate(
+            db_urls.admin,
+            "INSERT INTO core.product_file_retention_events (id, product_file_id, event_type, "
+            f"attempt_no, error) VALUES (gen_random_uuid(), '{original}', 'DELETE_FAILED', 3, "
+            "'STORAGE_ERROR')",
+            sqlstate="23514",
+        )
+        await expect_sqlstate(
+            db_urls.admin, "DELETE FROM core.product_file_retention_events", sqlstate="42501"
+        )

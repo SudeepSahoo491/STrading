@@ -7,12 +7,9 @@ from __future__ import annotations
 import httpx2
 import pytest
 
-from strading.listings.staff import decide_product_moderation
 from tests import media_samples as s
 from tests.integration.conftest import Clamd, DbUrls, GcsEmulator
-from tests.integration.db_helpers import database
 from tests.integration.listing_helpers import (
-    SUPER,
     ListingsApi,
     enable_pooled,
     issue_lot,
@@ -58,26 +55,13 @@ async def test_an_uploaded_product_becomes_a_discoverable_listing(
         assert declared.status_code == 200, declared.text
         assert (await env.api.submit(alice, product_id)).status_code == 200
 
-        # Not listable before moderation (D-049 item 6).
+        # An ORIGINAL product needs no approval (D-118).
         body = {
             "listing_type": "ORIGINAL",
             "product_id": product_id,
             "licence_type_code": "PERSONAL_RESALE",
             "price_paise": 150_000,
         }
-        early = await listings.create(alice.account, body)
-        assert early.json()["error"]["code"] == "RIGHTS_NOT_VERIFIED"
-
-        # Moderation: a service-layer staff use case (no endpoint before P10).
-        async with database(db_urls.admin) as admin, admin.transaction() as session:
-            await decide_product_moderation(
-                session,
-                SUPER,
-                product_public_id=product_id,
-                decision="APPROVED",
-                reason="original photo",
-            )
-
         created = await listings.create(alice.account, body)
         assert created.status_code == 201, created.text
         listing_id = created.json()["data"]["listing_id"]

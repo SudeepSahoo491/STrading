@@ -64,7 +64,8 @@ async def test_new_phone_gets_a_ticket_and_no_account_until_register(
     assert body["user"]["username"] == "SudeepDev"
     assert body["user"]["phone_last4"] == "3210"
     assert body["user"]["public_id"].startswith("USR-")
-    assert body["tokens"]["refresh_token_expires_in"] == 30 * 24 * 3600
+    # D-099: no time-based expiry for the refresh token (persistent sign-in).
+    assert body["tokens"]["refresh_token_expires_in"] is None
     assert "9876543210" not in created.text  # only the last four digits ever leave
     assert created.headers["Cache-Control"] == "no-store"
     assert await _count(db_urls, "users") == 1

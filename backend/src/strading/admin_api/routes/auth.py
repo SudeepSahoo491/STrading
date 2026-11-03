@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Request, Response
 from pydantic import Field
@@ -30,8 +30,8 @@ from strading.core.envelope import ErrorEnvelope, StrictModel, SuccessEnvelope, 
 from strading.core.errors import AppError, ErrorCode
 from strading.db.engine import Database
 from strading.db.models.staff import AdminAuthFlow, AdminSecurityAlert
+from strading.staff import android, flows, invitations, recovery
 from strading.staff import auth as staff_auth
-from strading.staff import flows, invitations, recovery
 from strading.staff.flows import FlowRefused, FlowState
 from strading.staff.permissions import capabilities_of
 from strading.staff.services import StaffServices
@@ -148,12 +148,69 @@ class SessionOut(StrictModel):
     absolute_expires_at: datetime
     idle_timeout_seconds: int
     step_up_valid_until: datetime | None
+    action_password_set: bool
     pending_recoveries: list[RecoveryOut]
 
 
-class StepUpIn(StrictModel):
-    password: Password
+class AndroidLoginCompleteIn(StrictModel):
+    flow_token: Token
     totp_code: Code
+    public_key: Annotated[str, Field(min_length=32, max_length=1024)]
+    key_proof: Annotated[str, Field(min_length=32, max_length=256)]
+    key_security_level: android.SecurityLevel
+
+
+class AndroidRefreshIn(StrictModel):
+    session_id: Annotated[str, Field(min_length=8, max_length=20)]
+    refresh_token: Token
+    nonce: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")]
+    proof: Annotated[str, Field(min_length=32, max_length=256)]
+
+
+class AndroidTokensOut(StrictModel):
+    session_id: str
+    generation: int
+    access_token: str
+    refresh_token: str
+    access_expires_at: datetime
+    absolute_expires_at: datetime
+    device_id: str
+
+
+class AndroidLoginOut(StrictModel):
+    tokens: AndroidTokensOut
+    session: SessionOut
+
+
+class DeviceItem(StrictModel):
+    device_id: str
+    key_security_level: str
+    created_at: datetime
+    last_seen_at: datetime
+    revoked_at: datetime | None
+    revoke_reason: str | None
+    current: bool
+
+
+class DeviceList(StrictModel):
+    items: list[DeviceItem]
+
+
+class StepUpIn(StrictModel):
+    """D-121: the separate action password, never the sign-in password."""
+
+    action_password: Password
+    totp_code: Code
+
+
+class ActionPasswordIn(StrictModel):
+    password: Password  # the sign-in password
+    totp_code: Code
+    action_password: Annotated[str, Field(min_length=12, max_length=128)]
+
+
+class ActionPasswordOut(StrictModel):
+    action_password_set: bool
 
 
 class StepUpOut(StrictModel):
@@ -199,6 +256,13 @@ class AlertList(StrictModel):
 
 class RecoveryStartIn(StrictModel):
     operation: recovery.Operation
+    # D-120: forgot password or username only: the phone or a trusted Gmail, then the
+    # authenticator. Absent: the phone and both Gmail accounts (D-082).
+    method: Literal["PHONE", "GMAIL"] | None = None
+
+
+class AuthenticatorStepIn(FlowIn):
+    totp_code: Code
 
 
 class RecoveryRequestIn(FlowIn):
@@ -304,7 +368,7 @@ def _recovery_out(item: object) -> RecoveryOut:
 
 
 async def _session_out(
-    db: Database, services: StaffServices, context: StaffContext, *, session_token: str
+    db: Database, services: StaffServices, context: StaffContext, *, session_token: str | None
 ) -> SessionOut:
     async with db.transaction() as session:
         capabilities = await capabilities_of(
@@ -315,19 +379,22 @@ async def _session_out(
             for item in await recovery.recoveries_for(session, context)
             if item.status == "PENDING"
         ]
+        action_set = await staff_auth.has_action_password(session, context.admin_user_id)
     step_up_until = (
         None if context.step_up_at is None else context.step_up_at + services.step_up_max_age
     )
+    android_session = context.client_type == "ANDROID"
     return SessionOut(
         staff=StaffOut(
             staff_id=context.staff_public_id, username=context.username, role=context.role
         ),
         capabilities=sorted(capabilities),
         session_id=context.session_public_id,
-        csrf_token=services.secrets.csrf_token(session_token),
+        csrf_token=services.secrets.csrf_token(session_token) if session_token else "",
         absolute_expires_at=context.absolute_expires_at,
-        idle_timeout_seconds=int(services.idle_timeout.total_seconds()),
+        idle_timeout_seconds=0 if android_session else int(services.idle_timeout.total_seconds()),
         step_up_valid_until=step_up_until,
+        action_password_set=action_set,
         pending_recoveries=[_recovery_out(item) for item in pending],
     )
 
@@ -441,6 +508,22 @@ async def google_step(body: GoogleStepIn, services: PublicFlow, db: Db) -> Succe
 
 
 @router.post(
+    "/auth/flow/authenticator-code", response_model=SuccessEnvelope[StepOut], responses=_ERRORS
+)
+async def authenticator_step(
+    body: AuthenticatorStepIn, services: PublicFlow, db: Db
+) -> SuccessEnvelope[StepOut]:
+    """D-120: a code from the account's current authenticator, as a recovery step."""
+
+    async def action(session: AsyncSession, flow: AdminAuthFlow) -> FlowState:
+        return await flows.verify_authenticator_step(session, services, flow, body.totp_code)
+
+    return success(
+        _step_out(await _flow_step(db, services, body.flow_token, "AUTHENTICATOR", action))
+    )
+
+
+@router.post(
     "/auth/flow/authenticator", response_model=SuccessEnvelope[EnrolmentOut], responses=_ERRORS
 )
 async def authenticator_enrolment(
@@ -491,17 +574,136 @@ async def complete_login(
     return success(await _session_out(db, services, context, session_token=issued.token))
 
 
+def _tokens_out(issued: android.IssuedTokens) -> AndroidTokensOut:
+    return AndroidTokensOut(
+        session_id=issued.session_public_id,
+        generation=issued.generation,
+        access_token=issued.access_token,
+        refresh_token=issued.refresh_token,
+        access_expires_at=issued.access_expires_at,
+        absolute_expires_at=issued.absolute_expires_at,
+        device_id=issued.device_public_id,
+    )
+
+
+# ---- the Android Super Admin app (P11A, D-105, D-106) -------------------------------------------
+@router.post(
+    "/auth/android/login/complete",
+    response_model=SuccessEnvelope[AndroidLoginOut],
+    responses=_ERRORS,
+)
+async def complete_android_login(
+    body: AndroidLoginCompleteIn, request: Request, services: PublicFlow, db: Db
+) -> SuccessEnvelope[AndroidLoginOut]:
+    """Finish the D-082 sign-in on the Android app: registers the device key, no cookie."""
+
+    async def action(
+        session: AsyncSession, flow: AdminAuthFlow
+    ) -> tuple[android.IssuedTokens, StaffContext]:
+        if flow.purpose != "LOGIN":
+            raise AppError(ErrorCode.ADMIN_FLOW_INVALID)
+        issued, user = await staff_auth.complete_android_login(
+            session,
+            services,
+            flow,
+            flow_token=body.flow_token,
+            totp_code=body.totp_code,
+            public_key=body.public_key,
+            key_proof=body.key_proof,
+            security_level=body.key_security_level,
+            user_agent=request.headers.get("user-agent"),
+        )
+        now = services.clock()
+        context = StaffContext(
+            admin_user_id=user.id,
+            staff_public_id=user.public_id,
+            username=user.username,
+            role=user.role,
+            session_id=uuid.uuid4(),
+            session_public_id=issued.session_public_id,
+            csrf_hash=b"",
+            created_at=now,
+            last_seen_at=now,
+            absolute_expires_at=issued.absolute_expires_at,
+            step_up_at=None,
+            client_type="ANDROID",
+            device_public_id=issued.device_public_id,
+        )
+        return issued, context
+
+    issued, context = await _flow_step(db, services, body.flow_token, "LOGIN_AUTHENTICATOR", action)
+    session_out = await _session_out(db, services, context, session_token=None)
+    return success(AndroidLoginOut(tokens=_tokens_out(issued), session=session_out))
+
+
+@router.post(
+    "/auth/android/refresh", response_model=SuccessEnvelope[AndroidTokensOut], responses=_ERRORS
+)
+async def refresh_android_session(
+    body: AndroidRefreshIn, services: PublicFlow, db: Db
+) -> SuccessEnvelope[AndroidTokensOut]:
+    """Rotate the Android tokens with a fresh device-key signature; never extends the session."""
+    issued = await android.refresh(
+        db,
+        services,
+        session_id=body.session_id,
+        refresh_token=body.refresh_token,
+        nonce=body.nonce,
+        proof=body.proof,
+    )
+    return success(_tokens_out(issued))
+
+
+@router.get("/auth/devices", response_model=SuccessEnvelope[DeviceList], responses=_ERRORS)
+async def list_devices(me: Me, db: Db) -> SuccessEnvelope[DeviceList]:
+    async with db.transaction() as session:
+        rows = await android.my_devices(session, me)
+        items = [
+            DeviceItem(
+                device_id=row.public_id,
+                key_security_level=row.key_security_level,
+                created_at=row.created_at,
+                last_seen_at=row.last_seen_at,
+                revoked_at=row.revoked_at,
+                revoke_reason=row.revoke_reason,
+                current=row.public_id == me.device_public_id,
+            )
+            for row in rows
+        ]
+    return success(DeviceList(items=items))
+
+
+@router.post(
+    "/auth/devices/{device_id}/revoke",
+    response_model=SuccessEnvelope[RevokedOut],
+    responses=_ERRORS,
+)
+async def revoke_device(
+    device_id: Annotated[str, Path(min_length=8, max_length=20)],
+    request: Request,
+    me: MeStepUp,
+    db: Db,
+) -> SuccessEnvelope[RevokedOut]:
+    """End a device and its sessions, for example from the web after losing the phone."""
+    async with db.transaction() as session:
+        revoked = await android.revoke_device(
+            session, staff_services(request), me, device_public_id=device_id
+        )
+    return success(RevokedOut(sessions_revoked=revoked))
+
+
 # ---- the signed-in session ----------------------------------------------------------------------
 @router.get("/auth/session", response_model=SuccessEnvelope[SessionOut], responses=_ERRORS)
 async def current_session(request: Request, me: Me, db: Db) -> SuccessEnvelope[SessionOut]:
     services = staff_services(request)
-    token = request.cookies.get(SESSION_COOKIE, "")
+    token = request.cookies.get(SESSION_COOKIE) if me.client_type == "WEB" else None
     return success(await _session_out(db, services, me, session_token=token))
 
 
 @router.post("/auth/step-up", response_model=SuccessEnvelope[StepUpOut], responses=_ERRORS)
 async def step_up(body: StepUpIn, request: Request, me: Me, db: Db) -> SuccessEnvelope[StepUpOut]:
-    """Fresh password and authenticator code for the sensitive actions (5 minutes)."""
+    """The action password and a fresh authenticator code for the sensitive actions (5 minutes;
+    D-121)."""
     services = staff_services(request)
     await services.rate_limiter.hit(
         "admin.step_up",
@@ -512,13 +714,51 @@ async def step_up(body: StepUpIn, request: Request, me: Me, db: Db) -> SuccessEn
     try:
         async with db.transaction() as session:
             at = await staff_auth.step_up(
-                session, services, me, password=body.password, totp_code=body.totp_code
+                session,
+                services,
+                me,
+                action_password=body.action_password,
+                totp_code=body.totp_code,
             )
+    except staff_auth.ActionPasswordMissing:
+        raise AppError(ErrorCode.ACTION_PASSWORD_REQUIRED) from None
     except staff_auth.StepUpRefused:
         async with db.transaction() as session:
             await staff_auth.record_step_up_failure(session, me)
         raise AppError(ErrorCode.ADMIN_SIGN_IN_FAILED) from None
     return success(StepUpOut(step_up_valid_until=at + services.step_up_max_age))
+
+
+@router.post(
+    "/auth/action-password", response_model=SuccessEnvelope[ActionPasswordOut], responses=_ERRORS
+)
+async def set_action_password(
+    body: ActionPasswordIn, request: Request, me: Me, db: Db
+) -> SuccessEnvelope[ActionPasswordOut]:
+    """Set or change the action password (D-121) with the sign-in password and a fresh
+    authenticator code."""
+    services = staff_services(request)
+    await services.rate_limiter.hit(
+        "admin.step_up",
+        me.staff_public_id,
+        limit=services.settings.admin_step_up_limit_per_hour,
+        window_seconds=3600,
+    )
+    try:
+        async with db.transaction() as session:
+            await staff_auth.set_action_password(
+                session,
+                services,
+                me,
+                password=body.password,
+                totp_code=body.totp_code,
+                action_password=body.action_password,
+            )
+    except staff_auth.StepUpRefused:
+        async with db.transaction() as session:
+            await staff_auth.record_step_up_failure(session, me)
+        raise AppError(ErrorCode.ADMIN_SIGN_IN_FAILED) from None
+    return success(ActionPasswordOut(action_password_set=True))
 
 
 @router.post("/auth/logout", response_model=SuccessEnvelope[LoggedOut], responses=_ERRORS)
@@ -606,7 +846,7 @@ async def start_recovery(
     body: RecoveryStartIn, services: PublicFlow, db: Db
 ) -> SuccessEnvelope[FlowOut]:
     async with db.transaction() as session:
-        token, state = await recovery.start_recovery(session, services, body.operation)
+        token, state = await recovery.start_recovery(session, services, body.operation, body.method)
     return success(_flow_out(token, state))
 
 

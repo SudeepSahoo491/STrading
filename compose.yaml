@@ -182,6 +182,8 @@ services:
       STRADING_SERVICE_NAME: order-jobs
       STRADING_LOG_LEVEL: INFO
       STRADING_DATABASE_URL: postgresql+asyncpg://strading_order_jobs@postgres:5432/strading
+      # D-099: the retention pass deletes originals no longer needed (local emulator only).
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
     depends_on:
       migrate:
         condition: service_completed_successfully

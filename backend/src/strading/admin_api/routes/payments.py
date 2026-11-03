@@ -16,8 +16,9 @@ These endpoints expose the P6–P9 service layer unchanged:
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
@@ -41,7 +42,7 @@ from strading.admin_api.common import (
     public_id,
 )
 from strading.admin_api.deps import Db, require, staff_services
-from strading.audit.writer import record_audit
+from strading.audit.writer import Actor, record_audit
 from strading.auth.staff import StaffPrincipal
 from strading.core.envelope import MoneyOut, StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
@@ -49,16 +50,26 @@ from strading.db.models.evidence import (
     EvidenceFile,
     EvidenceIntegrityResult,
     EvidenceOcrResult,
+    EvidenceRetentionEvent,
     Payment,
     PaymentEvidenceSubmission,
     PaymentReviewCase,
     TransactionVerificationRecord,
 )
 from strading.db.models.identity import User
-from strading.db.models.orders import Order, OrderStatusHistory
+from strading.db.models.listings import Listing
+from strading.db.models.orders import (
+    ManualPaymentInstruction,
+    Order,
+    OrderStatusHistory,
+    PayoutDestination,
+)
+from strading.db.models.products import Product, ProductFile
 from strading.db.models.rewards import Settlement
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome
+from strading.orders.policies import SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy, required
 from strading.payments import review
+from strading.payments.vault import PaymentDataVault
 from strading.payments.verification import TransactionVerificationService
 from strading.penalties import false_utr
 from strading.storage.services import StorageServices
@@ -78,6 +89,10 @@ Buyer = aliased(User)
 Seller = aliased(User)
 
 
+# D-122 item 3: a locked order that did not succeed is marked and listed first.
+NOT_SUCCESSFUL: Final = ("EXPIRED", "REJECTED", "CANCELLED", "FROZEN", "UNDER_REVIEW")
+
+
 class OrderItem(StrictModel):
     order_id: str
     status: str
@@ -87,6 +102,21 @@ class OrderItem(StrictModel):
     listing_type: str
     created_at: datetime
     completed_at: datetime | None
+    needs_attention: bool
+
+
+class OrderListingOut(StrictModel):
+    """The listing item the buyer saw (D-122 item 4)."""
+
+    listing_id: str
+    product_id: str
+    title: str
+    product_type: str
+    listing_type: str
+    licence_type_code: str
+    price: MoneyOut
+    # D-123: the product's preview image, a short-lived signed URL.
+    preview_url: str | None = None
 
 
 class OrderList(StrictModel):
@@ -130,6 +160,7 @@ class EvidenceOut(StrictModel):
     utr_reference: str | None
     created_at: datetime
     file_status: str | None
+    file_deleted: bool  # the screenshot left storage after the order ended (D-118)
     ocr: dict[str, Any] | None
     integrity: dict[str, Any] | None
 
@@ -160,11 +191,35 @@ class ReviewCaseList(StrictModel):
     next_cursor: str | None
 
 
+class InstructionOut(StrictModel):
+    """The payment instruction frozen for the order, masked (§88; D-121): what the buyer was told
+    to pay, to compare with both screenshots."""
+
+    route: str
+    destination_id: str
+    amount: MoneyOut
+    beneficiary_name: str | None
+    account_last4: str | None
+    ifsc: str | None
+    upi_vpa_masked: str | None
+    # D-123 (owner): SUPER_ADMIN sees the full bank account number and UPI ID (audited).
+    account_number: str | None = None
+    upi_vpa: str | None = None
+    expires_at: datetime
+
+
 class OrderDetail(OrderItem):
     product_id: str
+    listing_id: str
+    item: OrderListingOut
+    payment_instruction: InstructionOut | None
     frozen_from_status: str | None
     buyer_evidence_status: str
     seller_evidence_status: str
+    # The seller's clock (D-056) and the late window it gives (D-119), for judging lateness.
+    seller_evidence_clock_started_at: datetime | None
+    seller_late_window_opens_at: datetime | None
+    seller_late_window_closes_at: datetime | None
     reward_snapshot: dict[str, Any]
     purchase_reward: MoneyOut | None
     lock_expires_at: datetime | None
@@ -242,6 +297,7 @@ def _order_item(order: Order, buyer: str, seller: str) -> OrderItem:
         listing_type=order.listing_type,
         created_at=order.created_at,
         completed_at=order.completed_at,
+        needs_attention=order.status in NOT_SUCCESSFUL,
     )
 
 
@@ -306,7 +362,16 @@ async def _evidence(
             )
         ).scalar_one_or_none()
         ocr = integrity = None
+        deleted = False
         if file is not None:
+            deleted = (
+                await session.execute(
+                    select(EvidenceRetentionEvent.id).where(
+                        EvidenceRetentionEvent.evidence_file_id == file.id,
+                        EvidenceRetentionEvent.event_type == "DELETED",
+                    )
+                )
+            ).first() is not None
             ocr = (
                 await session.execute(
                     select(EvidenceOcrResult)
@@ -335,6 +400,7 @@ async def _evidence(
                 utr_reference=submission.utr_reference,
                 created_at=submission.created_at,
                 file_status=None if file is None else file.status,
+                file_deleted=deleted,
                 ocr=_ocr(ocr),
                 integrity=_integrity(integrity),
             )
@@ -362,7 +428,27 @@ async def _order(session: AsyncSession, order_public_id: str) -> tuple[Order, st
     return row[0], row[1], row[2]
 
 
-async def _order_detail(session: AsyncSession, order_public_id: str) -> OrderDetail:
+@dataclass(frozen=True, slots=True)
+class StaffView:
+    """What a staff read of an order may open (D-123): the payment data keys for the full
+    instruction and storage for the product preview. Each full reveal is audited."""
+
+    vault: PaymentDataVault | None
+    storage: StorageServices | None
+    actor: Actor
+
+
+def staff_view(request: Request, principal: StaffPrincipal) -> StaffView:
+    return StaffView(
+        vault=getattr(request.app.state, "payment_vault", None),
+        storage=getattr(request.app.state, "storage_services", None),
+        actor=principal.actor,
+    )
+
+
+async def _order_detail(
+    session: AsyncSession, order_public_id: str, view: StaffView | None = None
+) -> OrderDetail:
     order, buyer, seller = await _order(session, order_public_id)
     history = (
         await session.execute(
@@ -394,12 +480,95 @@ async def _order_detail(session: AsyncSession, order_public_id: str) -> OrderDet
     evidence, _ = await _evidence(
         session, _evidence_query().where(PaymentEvidenceSubmission.order_id == order.id)
     )
+    product = (
+        await session.execute(select(Product).where(Product.id == order.product_id))
+    ).scalar_one()
+    listing = (
+        await session.execute(select(Listing).where(Listing.id == order.listing_id))
+    ).scalar_one()
+    product_public, listing_public = product.public_id, listing.public_id
+    preview_url = None
+    if view is not None and view.storage is not None:
+        preview = (
+            await session.execute(
+                select(ProductFile.bucket, ProductFile.object_key).where(
+                    ProductFile.product_version_id == order.product_version_id,
+                    ProductFile.role == "PREVIEW",
+                    ProductFile.status == "CLEAN",
+                )
+            )
+        ).first()
+        if preview is not None:
+            preview_url = view.storage.signer.signed_get(
+                bucket=preview.bucket, key=preview.object_key, ttl=view.storage.preview_ttl
+            )
+    instruction = (
+        await session.execute(
+            select(ManualPaymentInstruction, PayoutDestination.public_id)
+            .join(
+                PayoutDestination, PayoutDestination.id == ManualPaymentInstruction.destination_id
+            )
+            .where(ManualPaymentInstruction.order_id == order.id)
+        )
+    ).one_or_none()
+    account_number = upi_vpa = None
+    if view is not None and view.vault is not None and instruction is not None:
+        frozen = instruction[0]
+        if frozen.account_number_encrypted is not None:
+            account_number = view.vault.reveal_or_none(
+                "account_number", frozen.account_number_encrypted, frozen.data_key_version
+            )
+        if frozen.upi_vpa_encrypted is not None:
+            upi_vpa = view.vault.reveal_or_none(
+                "upi_vpa", frozen.upi_vpa_encrypted, frozen.data_key_version
+            )
+        if account_number is not None or upi_vpa is not None:
+            await record_audit(
+                session,
+                actor=view.actor,
+                action="payment_details.viewed",
+                resource_type="order",
+                resource_id=order.public_id,
+            )
+    clock = order.seller_evidence_clock_started_at
+    window = None
+    if clock is not None:
+        timeouts = await required(session, SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy)
+        window = timeouts.value.late_window(clock)
     return OrderDetail(
         **_order_item(order, buyer, seller).model_dump(),
-        product_id=str(order.product_id),
+        product_id=product_public,
+        listing_id=listing_public,
+        item=OrderListingOut(
+            listing_id=listing_public,
+            product_id=product_public,
+            title=product.title,
+            product_type=product.product_type,
+            listing_type=order.listing_type,
+            licence_type_code=order.licence_type_code,
+            price=money(listing.price_paise),
+            preview_url=preview_url,
+        ),
+        payment_instruction=None
+        if instruction is None
+        else InstructionOut(
+            route=instruction[0].route,
+            destination_id=instruction[1],
+            amount=money(instruction[0].amount_paise),
+            beneficiary_name=instruction[0].beneficiary_name,
+            account_last4=instruction[0].account_last4,
+            ifsc=instruction[0].ifsc,
+            upi_vpa_masked=instruction[0].upi_vpa_masked,
+            account_number=account_number,
+            upi_vpa=upi_vpa,
+            expires_at=instruction[0].expires_at,
+        ),
         frozen_from_status=order.frozen_from_status,
         buyer_evidence_status=order.buyer_evidence_status,
         seller_evidence_status=order.seller_evidence_status,
+        seller_evidence_clock_started_at=clock,
+        seller_late_window_opens_at=None if window is None else window[0],
+        seller_late_window_closes_at=None if window is None else window[1],
         reward_snapshot=dict(order.reward_config_snapshot or {}),
         purchase_reward=money(order.purchase_reward_paise),
         lock_expires_at=order.lock_expires_at,
@@ -456,9 +625,13 @@ async def list_orders(
     db: Db,
     user_id: UserFilter = None,
     status: Annotated[str | None, Query(pattern=r"^[A-Z_]{3,32}$")] = None,
+    attention: bool | None = None,
+    order_id: Annotated[str | None, Query(min_length=8, max_length=20)] = None,
     cursor: Cursor = None,
     limit: Limit = 50,
 ) -> SuccessEnvelope[OrderList]:
+    """Every order (D-122): `attention=true` lists the locked orders that did not succeed, and
+    `order_id` finds one order."""
     statement = (
         select(Order, Buyer.public_id.label("buyer"), Seller.public_id.label("seller"))
         .join(Buyer, Buyer.id == Order.buyer_user_id)
@@ -472,6 +645,11 @@ async def list_orders(
             )
         if status is not None:
             statement = statement.where(Order.status == status)
+        if attention is not None:
+            failed = Order.status.in_(NOT_SUCCESSFUL)
+            statement = statement.where(failed if attention else ~failed)
+        if order_id is not None:
+            statement = statement.where(Order.public_id == public_id(order_id, "ORD"))
         rows, next_cursor = await page(
             session,
             statement,
@@ -491,10 +669,10 @@ async def list_orders(
 
 @router.get("/orders/{order_id}", response_model=SuccessEnvelope[OrderDetail], responses=ERRORS)
 async def get_order(
-    order_id: PublicId, principal: ReadOrders, db: Db
+    order_id: PublicId, request: Request, principal: ReadOrders, db: Db
 ) -> SuccessEnvelope[OrderDetail]:
     async with db.transaction() as session:
-        return success(await _order_detail(session, order_id))
+        return success(await _order_detail(session, order_id, staff_view(request, principal)))
 
 
 @router.get("/payments", response_model=SuccessEnvelope[PaymentList], responses=ERRORS)
@@ -578,6 +756,16 @@ async def view_evidence_file(
         ).scalar_one_or_none()
         if row is None:
             raise AppError(ErrorCode.NOT_FOUND)
+        deleted = await session.execute(
+            select(EvidenceRetentionEvent.id).where(
+                EvidenceRetentionEvent.evidence_file_id == row.id,
+                EvidenceRetentionEvent.event_type == "DELETED",
+            )
+        )
+        if deleted.first() is not None:
+            raise AppError(
+                ErrorCode.CONFLICT_STATE, "This screenshot was deleted after the order ended."
+            )
         await record_audit(
             session,
             actor=principal.actor,
@@ -642,14 +830,14 @@ async def _case(session: AsyncSession, case_public_id: str) -> tuple[PaymentRevi
     responses=ERRORS,
 )
 async def get_review_case(
-    case_id: PublicId, principal: ReadPayments, db: Db
+    case_id: PublicId, request: Request, principal: ReadPayments, db: Db
 ) -> SuccessEnvelope[ReviewCaseDetail]:
     async with db.transaction() as session:
         case, order_public_id = await _case(session, case_id)
         return success(
             ReviewCaseDetail(
                 case=_case_item(case, order_public_id),
-                order=await _order_detail(session, order_public_id),
+                order=await _order_detail(session, order_public_id, staff_view(request, principal)),
             )
         )
 

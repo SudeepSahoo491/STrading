@@ -63,6 +63,7 @@ from strading.domain.money import (
     money_json,
     purchase_reward_paise,
 )
+from strading.licences.rules import resale_open
 from strading.listings import capacity, controls
 from strading.listings.policies import (
     LicenceTypes,
@@ -304,13 +305,13 @@ class ListingService:
             raise AppError(ErrorCode.NOT_FOUND)
         # §6: a valid licence, active, explicitly allowing resale/transfer, on a product that
         # is authorized and not suspended or frozen.
-        if (
-            row.status != "ACTIVE"
-            or not row.resale_allowed
-            or not row.transfer_allowed
-            or row.product_status != "APPROVED"
-            or row.verification_status != "ACCEPTED"
-            or row.origin_type == "UNKNOWN"
+        if not resale_open(
+            status=row.status,
+            resale_allowed=row.resale_allowed,
+            transfer_allowed=row.transfer_allowed,
+            product_status=row.product_status,
+            verification_status=row.verification_status,
+            origin_type=row.origin_type,
         ):
             raise AppError(ErrorCode.RESALE_NOT_PERMITTED)
         await self._no_open_case(session, row.product_id)
@@ -715,8 +716,15 @@ class ListingService:
         sort: str,
         cursor: str | None,
         limit: int,
+        query: str | None = None,
     ) -> DiscoveryOut:
         del auth  # any signed-in user may browse; buying needs can_buy (P6)
+        query = " ".join(query.split()) if query else None
+        if query is not None and len(query) < 2:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                details=[ErrorDetail(loc="query.q", type="string_too_short")],
+            )
         async with self._db.transaction() as session:
             bands = await price_bands(session)
             statement = (
@@ -742,6 +750,11 @@ class ListingService:
                 statement = statement.where(
                     Listing.price_paise.between(band.min_paise, band.max_paise)
                 )
+            if query is not None:
+                # The title the card shows; a bound, escaped pattern, so % and _ match literally.
+                escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                shown_title = func.coalesce(func.nullif(Listing.display_title, ""), Product.title)
+                statement = statement.where(shown_title.ilike(f"%{escaped}%", escape="\\"))
             statement = self._order(statement, sort, cursor)
             rows = (await session.execute(statement)).all()
             page = rows[:limit]
@@ -776,6 +789,7 @@ class ListingService:
             ],
             price_band=price_band,
             sort=sort,
+            query=query,
         )
 
     @staticmethod
@@ -988,7 +1002,17 @@ class ListingService:
             )
         ).one_or_none()
         if row is None:
-            raise AppError(ErrorCode.NOT_FOUND)
+            # A stale page reaches a listing another buyer has just locked (owner, D-109).
+            locked = (
+                await session.execute(
+                    select(Listing.id).where(
+                        Listing.public_id == public_id,
+                        Listing.status == "LOCKED",
+                        Listing.hold_expires_at > func.now(),
+                    )
+                )
+            ).scalar_one_or_none()
+            raise AppError(ErrorCode.ORDER_ALREADY_LOCKED if locked else ErrorCode.NOT_FOUND)
         listing: Listing = row.Listing
         file_row = (
             await session.execute(

@@ -1,0 +1,56 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The consumer app talks only to the consumer API over HTTPS. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!--
+      Security baseline (SECURITY_MODEL §9):
+      - no backup of app data (tokens and caches never leave the device);
+      - cleartext disabled by the network security config (debug builds allow
+        cleartext only to the local emulator host);
+      - the launcher activity is the only exported component. Verified App Links
+        for referrals are added with the deep-link phase (D-6, Q-065).
+    -->
+    <application
+        android:label="STrading"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!--
+          The Firebase Auth SDK declares exported components this app does not use: the
+          OAuth-provider and reCAPTCHA browser redirects and the Google Sign-In revocation
+          service. Sign-in is phone OTP only, through the local emulator with app
+          verification disabled (D-092), so they are removed to keep the launcher the only
+          exported component. Real phone verification (P12, Q-064) revisits reCAPTCHA.
+        -->
+        <activity android:name="com.google.firebase.auth.internal.GenericIdpActivity" tools:node="remove" />
+        <activity android:name="com.google.firebase.auth.internal.RecaptchaActivity" tools:node="remove" />
+        <service android:name="com.google.android.gms.auth.api.signin.RevocationBoundService" tools:node="remove" />
+        <!-- Used by the Flutter tool to generate GeneratedPluginRegistrant.java. -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+</manifest>

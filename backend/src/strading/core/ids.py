@@ -75,6 +75,7 @@ PUBLIC_ID_PREFIXES: Final[frozenset[str]] = frozenset(
         "ASN",  # P10: admin sessions (D-083 item 3)
         "INV",  # P10: ADMIN invitations (D-012, D-083 item 1)
         "ARC",  # P10: Super Admin recovery requests (D-082 item 3)
+        "ADV",  # P11A: Android Super Admin devices (D-106)
         "RWO",  # P10: reward-rate overrides (D-085)
     }
 )

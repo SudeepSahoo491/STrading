@@ -130,7 +130,7 @@ This document is derived from `STrading.pdf` §1, §2, §16, §44, §45, §56–
 
 ### 3.6 Identity and security services
 - **Firebase Authentication / Identity Platform:** phone OTP on the client (D-005).
-- **Play Integrity API:** device/app attestation verified server-side.
+- **Play Integrity API:** device/app attestation verified server-side. Under APK-only distribution (D-089) its behaviour for an APK not installed from Google Play is unresolved (Q-064).
 - **Cloud KMS:** envelope-encryption keys (phone numbers, bank account numbers) and asymmetric JWT signing keys.
 - **Secret Manager:** HMAC keys, any unavoidable passwords, the bootstrap token and third-party keys (§71).
 - **Cloud Armor:** WAF and rate rules. **IAP:** admin host.
@@ -238,10 +238,11 @@ Step: lock the order; if the seller's evidence is still not accepted and the ord
 ### 4.5 Owned Things access (§30, §45, D-019)
 ```
 GET /v1/owned-items → list (server state)
-POST /v1/owned-items/{id}/open-session (integrity token, device-bound)
+POST /v1/owned-items/{id}/open-session (bound to the user and the backend session; no device binding, D-065/D-071;
+    integrity coverage here is the open finding of SECURITY_MODEL §3.1)
   → checks: user, licence ACTIVE, order COMPLETED, account status, product/content status,
     revocation/freeze → short-lived content session (≤ minutes) + wrapped content key
-    + short-lived signed GET or streaming endpoint; watermark parameters
+    + short-lived signed GET or streaming endpoint; no watermark (deferred, D-048)
 App: download into encrypted app-private cache → render in in-app viewer/player (FLAG_SECURE)
 POST /v1/owned-items/{id}/sync-access → revocation propagates; app purges/locks cache
 ```
@@ -271,7 +272,7 @@ The rights and resale check (§6, 7 conditions) → capacity reservation → lis
 
 - **Environments:** `dev`, `staging`, `prod`, each in its own GCP project and Firebase project, with separate DBs, buckets, secrets, FCM configs and admin accounts. Production credentials are never used outside prod.
 - **Delivery (proposed):** CI builds container images to Artifact Registry, runs the tests and scans (SAST, dependencies, containers) and deploys to Cloud Run with revisions. Rollback means shifting traffic to the previous revision (§83). Deploys to prod need a reviewed merge to protected `main` (§85).
-- **Mobile:** signed release builds. Play App Signing is used if the Play Store is chosen (Q-001).
+- **Mobile:** the consumer app is distributed as an APK only, with no Google Play Store publication and no Play App Signing (owner, D-089). How release builds are signed, how the signing key is held and how the APK is distributed and updated is a later decision (Q-064).
 - **Runtime dependencies (owner, D-064 item 8; Phase 14 checklist):** the production-style Linux images must contain what the P4/P6 pipelines need: Tesseract (OCR) in the media-processor image, FFmpeg and fpcalc/Chromaprint (video and audio), and ClamAV (malware scanning), with pinned, documented versions. Staging runs the production-style images and passes the full P4/P6 integration, evidence and media checks before any production release. Developer machines never need these Linux dependencies installed.
 - **Backups:** automated backups + PITR, GCS versioning, periodic restore drills into staging. Backup buckets are inaccessible to runtime service accounts (§83).
 
@@ -288,8 +289,8 @@ The rights and resale check (§6, 7 conditions) → capacity reservation → lis
 | KMS key rings: `phone-kek`, `bank-kek`, `jwt-signing` (asymmetric) | Cloud KMS | P3 (local dev uses local test keys) |
 | HMAC key for `phone_lookup_hash` (versioned) | Secret Manager | P3 |
 | Super-admin bootstrap token (one-time) | Secret Manager | P10 |
-| Play Integrity: link the Cloud project, the app's package name and signing cert digest | Play Console + GCP | P11 |
-| Android upload key / app signing key | owner's secure keystore / Play App Signing, never in repo | P11 release |
+| App integrity attestation for the APK-only consumer app (Play Integrity behaviour for an APK not installed from Google Play is unresolved) | to be decided (Q-064, D-089) | before the integrity integration and any release |
+| Android release signing key (no Play App Signing, D-089) | owner-held; custody decided under Q-064; never in the repo | before any release |
 | TLS certificates / domains for api + admin hosts | Google-managed certificates, DNS | P12 |
 | IAP OAuth consent/client for the admin host | GCP | P10/P12 |
 | ~~Email-sending provider (only if email OTP is chosen for the super admin, D-011)~~ not needed: Google OIDC only (D-082) | — | — |

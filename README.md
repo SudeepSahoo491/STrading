@@ -139,3 +139,7 @@ Media-processor outside Docker (needs ClamAV, the storage emulator, ffmpeg and f
   Secret Manager / KMS. Local development uses emulators and placeholder values only.
 - `STrading.pdf` and `docs/reference/little_ui_example/` are never committed.
 - No cloud resources, deployments or APKs without the owner's explicit instruction.
+
+## Super Admin app (Phase 11A)
+
+`super-admin-mobile/` is a separate Android app for the Super Admin (D-083 item 4, D-105, D-106), never part of the consumer APK. See its [README](super-admin-mobile/README.md).

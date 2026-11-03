@@ -1,6 +1,6 @@
 # STrading — UI Specification (Android app)
 
-Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62, §63, §79 and §80. The PDF refers to reference screenshots that are **not included** (Q-015); visual design waits for them. The admin web UI is summarized in §10.
+Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62, §63, §79 and §80. The PDF refers to reference screenshots that are **not included** (Q-015, resolved by D-088). **The visual design is approved and frozen (D-088):** the "Cyprus Clay" design in `docs/design/` (P11_UI_DESIGN_SYSTEM, P11_UI_SCREEN_SPEC, P11_UI_STATE_SPEC) defines how every screen here looks; this spec still defines behaviour, wording and data. The admin web UI is summarized in §10.
 
 **Reference UI examples (owner instruction)**
 - The owner's example screenshots go in `docs/reference/little_ui_example/`. They cover **about 3 tabs**.
@@ -14,6 +14,7 @@ Derived from `STrading.pdf` §0A, §3, §9, §12–§15, §23–§31, §42, §62
 - Money comes as backend display strings (e.g. "₹2,129"). Paise are never shown (§55).
 - Phone numbers show the **last 4 digits only** (§3), e.g. `XXXXXX1234`.
 - Sensitive screens (Owned Things viewer, payment instruction, evidence upload) set `FLAG_SECURE` (D-019).
+- Dates and times are shown in IST as `4 Oct 2026, 12:59:50 pm` (seconds where a screen asks for them); button labels use sentence case (D-088).
 
 ## 1. Mandatory and forbidden wording
 
@@ -46,14 +47,16 @@ Splash → (session valid?) → Home
   - Errors: invalid format; "This username is not available" (a case-insensitive match, or a name reserved against staff/system/platform impersonation; the app never shows why, Q-039/D-067).
   - There is no username-change option anywhere in the consumer app.
 - **Referral (D-069):** there is **no referral-code field**. Only when the app was opened from a referrer's link, a card shows "You were invited by su***p" with **Confirm referral** and **Continue without referral**. Nothing is recorded unless the user taps Confirm. A referral cannot be added after the account exists.
-- **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. Declining blocks marketplace features (§0A).
+- **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. There is no "Not now": nobody passes without accepting (owner, D-109).
 - **Account restricted states:** FROZEN / BLOCKED / SUSPENDED screens with the reason category and a Customer Care entry.
 
 ## 3. Navigation (§23)
 Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
-- **Top-right message box icon (§24)** on Home, and proposed on all tabs, with an unread badge. It opens the inbox with sections: *All · Orders · Reports · Support · Security*.
-- **Offline (§30):** a banner "You're offline". BUY, SELL and TEAM show an offline state. In MY, only **Owned Things** stays visible: the list may show cached titles, but no item opens or plays offline ("Connect to the internet to open this item"). Discovery and new marketplace content do not load. V1 has no offline viewing, and it is never added without an explicitly approved policy (D-071).
-- **Maintenance mode** (remote config) shows a full-screen notice.
+- **Top-right message box icon (§24)** on every tab, with an unread badge. It opens the inbox with sections *All · Orders · Reports · Support · Security*. Sections map the notification categories (D-088): Orders ← ORDER, PAYMENT, REFUND; Reports ← REPORT; Support ← SUPPORT, BEHAVIOUR; Security ← SECURITY, ACCOUNT; All ← every category. The server filters by section (the API filter is still to be specified).
+- **Active-order strip (D-088):** on HOME and BUY, a compact strip appears whenever one of the user's orders needs their action (from the backend `next_action`), linking to that order.
+- **SELL tab:** opens the Sell hub (§7).
+- **Offline (§30):** a banner "You're offline". BUY, SELL and TEAM show an offline state. In MY, only **Owned Things** stays visible: the list may show cached titles, but no item opens or plays offline ("Connect to the internet to open this item"). Discovery and new marketplace content do not load. V1 has no offline viewing, and it is never added without an explicitly approved policy (D-071). *(D-099: items already delivered to this phone open offline from the encrypted store, including video and audio; titles and types stay visible; the certificate stays online only; with no network at start the app opens a restricted offline library for the last account.)*
+- **Maintenance mode** (remote config) shows a full-screen notice with the server's text and "Try again", plus "Open my orders" so a running order can still be finished (D-119 item 5). A refused action shows the same text.
 
 ## 4. HOME (§24)
 - **Header:** username, UID, `•••1234`.
@@ -61,7 +64,7 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 - **Sections:** tabs or segments.
   - **Bought:** product, purchase price, date, licence, resale eligibility badge.
   - **Sold:** product, sale price, date, settlement status (VERIFIED / FROZEN / COMPLETED / REVERSED…).
-  - **Listed for Sale:** product, asking price, status (Draft / Awaiting checks / Published / Order locked / Sold / Cancelled / Frozen; the listing states of D-049), remaining listing limit if applicable.
+  - **Listed for Sale:** product, asking price, status (Draft / Awaiting checks / Published / Order locked / Sold / Cancelled / Frozen; the listing states of D-049). Remaining selling capacity is **not** shown on HOME (D-065); it appears only on the Sell price step and in the Balance Record (D-084).
 - Pooled capacity is **never** shown as a balance here (§24). Home shows the purchase rewards, the ₹5 successful-sale reward (message box and reward history) and referral commission under the TEAM/commission rules, but **never the combined resale-listing capacity**, never as a wallet and never as "cash balance" (owner, D-065 item 1). No Home endpoint returns a capacity total.
 - Message-box events: every app update, buy completed, sale completed, the seller's "+₹5 reward" after successful UTR verification (§24, Q-003).
 - **States:** EMPTY ("No purchases yet — explore BUY"), ERROR with retry.
@@ -72,7 +75,7 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 - **No search bar** in P5: free-text search is not part of P5 unless the owner approves it later (D-049 item 3; §42: people can't type product names or usernames).
 - **Filters:** only the price bands in P5. Category, licence type, rating, popular and resale permitted wait for an owner decision (D-052).
 - **Refresh:** pull-to-refresh re-queries the server, and the list shows current availability: a listing another buyer has locked disappears. Infinite scroll uses the server cursor.
-- **Product card:** preview (watermarked), title, product type, price, purchase reward `₹___ (6.2% + ₹5)`, licence indicator (e.g. "Transferable"), **BUY** button. **No seller username or display name** (§42).
+- **Product card:** preview, title, product type, price, purchase reward `₹___ (6.2% + ₹5)`, licence indicator (e.g. "Transferable"), **BUY** button. **No seller username or display name** (§42).
 - **Product detail (§26):**
   - preview, title, product type, description, file info (type, size, pages/duration)
   - price, licence type, resale rights, purchase reward + the **mandatory disclaimer**
@@ -83,11 +86,11 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 
 ## 6. Checkout / manual payment flow (§14, §15, §62, §63)
 ```
-BUY NOW → confirm sheet (price, reward "pending until verified", licence terms version, accept)
+BUY NOW → confirm sheet (price, reward "pending until verified", licence, choose a payment method, "Continue to payment"; D-110)
  → POST /orders → [ORDER_LOCKED] countdown (lock_expires_at)
      (ORDER_LOCKED and PAYMENT_INSTRUCTION_SHOWN are UI labels for the stored AWAITING_BUYER_EVIDENCE state, D-055)
  → Payment instruction screen [PAYMENT_INSTRUCTION_SHOWN]
-     Route tabs: Bank | UPI (only routes the backend returned)
+     *(D-110: no tabs. The method is chosen in the Buy sheet, then only the frozen route is shown.)*
      Bank: amount, beneficiary name, account number, IFSC, order ID   — each with Copy
      UPI:  amount, UPI ID/VPA, QR (if configured), order ID            — Copy
      (No in-app UPI payment launch/intent: not in the PDF, and §90 warns against embedding UPI flows. It could only be added after Q-001 and owner approval.)
@@ -118,6 +121,8 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
   - network failure (retry with the same idempotency key)
 
 ## 7. SELL (§13, §28, §76)
+**Sell hub (landing, D-088):** start a new listing; the seller's orders that need action; My listings; Payment destinations.
+
 **Wizard** (each step is validated server-side on submit; client validation is only a convenience):
 1. **Product type/category** (PHOTO…OTHER).
 2. **Product name.**
@@ -132,18 +137,19 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 7. **Price:** as the user types, a debounced call to `POST /v1/listings/resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. X is the server's effective maximum: the lower of ₹10,000 and the account's available listing limit, for ORIGINAL and RESALE alike (D-049 items 1 and 12). This is the **only** screen that shows the complete available capacity: purchase value + purchase reward + confirmed referral commission + the ₹5 successful-sale rewards (owner, D-065 item 1), worded as a listing limit ("Maximum listing value available: ₹X" is also acceptable). The app never computes X. At ₹5,000 or more the server asks for OTP step-up before creating or publishing the listing (`STEP_UP_REQUIRED`, D-064/D-065). Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76). Below ₹101: "The minimum price is ₹101" (`PRICE_BELOW_MINIMUM`).
 8. **Manual payment destination:** choose from saved destinations (up to 5), or add one (step-up OTP). There is no approval step (D-062 item 2, D-064 item 2). Status chips: Active / Unavailable. A destination an open order depends on cannot be deleted (D-064 item 2e). The screen explains that the buyer sees only the destination chosen for their order. **Built in P6, not P5** (D-049 item 8).
 9. **Preview listing:** as buyers will see it.
-10. **Submit for moderation:** "Submitted — you'll be notified when approved" (message box). Needed for a new ORIGINAL product. A RESALE of an already-authorized product skips this step (D-049 item 6).
+10. **Submit:** an ORIGINAL product goes straight on to its price (D-118). A LICENSED_RESALE product waits for review: "Submitted — you'll be notified when approved" (message box). A RESALE of an already-authorized product skips this step (D-049 item 6).
 11. **Publish:** after approval. It can fail with an explanation if eligibility changed (behaviour restriction, frozen product, fraud hold). While checks that arrive in P8 are pending, the listing shows "Awaiting checks" (`PENDING_CONTROLS`) and buyers cannot see it (D-051 item 3).
 
 **Editing a resale listing:** the title, description and display fields can change without new moderation; the underlying file or content never changes through an edit (D-049 item 6).
 
 **Resale entry point:** from Home › Bought or Owned Things, "Sell this item" appears only when the backend reports `resale_eligible = true`. Otherwise the reason is shown ("Your licence does not permit resale").
 
-**Seller active order view (§18, §28):** order ID, amount, the selected destination with Copy, buyer evidence status, seller evidence status, **seller evidence deadline countdown**, and a warning about behaviour deductions (12h/48h/+24h). The seller submits UTR + screenshot/confirmation here.
+**Seller active order view (§18, §28):** order ID, amount, the selected destination with Copy, buyer evidence status, seller evidence status, **seller evidence deadline countdown**, and a warning about behaviour deductions (12h/48h/+24h). The seller submits UTR + screenshot/confirmation here. **Late window (D-119):** between 12 h and 16 h the screen says when late evidence opens and offers no submit button; from 16 h to 64 h it shows the window's end and "Late evidence is always checked by our team before the sale completes."; after 64 h it shows the server's waiting state. A buyer whose order expired or was cancelled sees "I paid. Ask for help", which opens a Customer Care ticket linked to the order.
 
 ## 8. TEAM (§19, §29)
 - **Top:** referral code, Copy, Share referral link.
 - **Cards:** Total Direct Referrals · Level A Transactions · Commission Earned (**Daily** + **Total**).
+- **Referral milestones link card (D-088):** shows the nearest milestone's progress and opens the milestone boxes in MY (§9).
 - **LEVEL A list:** username, eligible transactions, commission (PDF §29, D-069). Never a phone number.
 - **LEVEL B list:** users referred by Level A, display only: masked usernames and counts, with the label "Commission: ₹0 from Level B". Never phone numbers or amounts (D-069).
 - **Referral dashboard:** total referrals, active direct referrals, eligible transaction volume, commission earned, reversed commission. A commission is credited when the purchase completes (D-080 item 5), so nothing waits as pending.
@@ -152,13 +158,13 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 ## 9. MY (§21A, §30, §31, §32)
 - **Header:** username, UID, `•••1234`.
 - **Total Reward Earned Today** and **Total Reward** = Purchase Rewards + Confirmed Referral Commission, with both components shown underneath and labelled as rewards, never cash or a wallet balance (C-014, D-072).
-- **Promotional bonus (D-070):** if the user received one, a single line "Promotional bonus ₹467 — adds to the price you can set when listing. Not cash." in the history, and its effect appears only in the Sell screen's maximum price. Never on Home as a balance. The line shows its state (D-073): usable; "Locked while your account is restricted"; or "No longer usable" after a permanent restriction.
+- **Promotional bonus (D-070):** if the user received one, a single line "Promotional bonus ₹467 — adds to the price you can set when listing. Not cash." in the history, and its effect appears only in the Sell screen's maximum price. Never on Home as a balance. The line shows the state the server reports (D-073): usable; "Locked while your account is restricted"; or "No longer usable" when the server reports the bonus as revoked. Every account restriction is reversible (D-076).
 - **Behaviour Points:** "8.0 / 10". Tapping opens the history (each event: date, rule, change, before→after, related order) and the applicable rules text. **Restricted (P8, D-076):** at 4.0 or during a referral-accountability review the account shows a restricted screen: sign-in, history, reward and commission history stay available, buying, selling and other financial actions are unavailable, and an **Ask for help** button sends the help request (`POST /v1/behaviour/help-request`); the screen never says "banned" or "permanent".
-- **Report product (§11, §33, P8):** every public product has *Report*: a category and a written reason; the confirmation says the report was sent for review and does not mean the product is illegal.
+- **Report product (§11, §33, P8):** every public product has *Report*: a category and a written reason; the confirmation says the report was received for review *(owner, 2026-10-11, D-095: the app no longer adds that a report does not mean the product is illegal)*.
 - **Order with an outstanding penalty (P8, D-076):** the buyer's order screen shows the order amount payable to the seller and, separately, the outstanding account penalty and the total obligation, with the note that the penalty is never paid to the seller and is settled with STrading support.
 - **Session replaced (P8):** signing in on another device ends the previous session; the old device shows "You signed in on another device" and returns to sign-in.
 - **Referral milestone boxes (D-080 item 8):** three independent boxes: 50 completed direct referrals → ₹3,500, 80 → ₹6,000, 150 → ₹10,000, each with progress ("32 / 50 referrals with a completed purchase") and a Claim button once reached (claimed once; then "Claimed"). Label: "Listing capacity credit: not cash, not withdrawable, not usable at checkout." Never shown as a balance or as part of Total Reward.
-- **Sections:** **Owned Things** · Balance History · Purchases · Sales · Reward History · Commission History · Security (sessions list/revoke, step-up) · Privacy · Account Settings · Log Out · Terms · Privacy Policy. **Customer Care** is an icon at the bottom.
+- **Sections:** **Owned Things** · Balance History · Purchases · Sales · Reward History · Commission History · Security (sessions list/revoke, step-up) · Privacy · Account Settings · Log Out · Terms · Privacy Policy. **Customer Care** is an extended floating action at the bottom of MY (D-088).
 - **Owned Things (§30):**
   - A library grid showing type icon, title, licence status (Active / Revoked / Transferred) and the last sync time.
   - Open → `open-session` → in-app viewer: photo viewer, PDF/eBook reader, video/audio player. `FLAG_SECURE` (watermarking deferred, D-048).
@@ -206,7 +212,7 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 | Product listed | All | — |
 | Product sold | Orders | ✅ |
 | Report received / resolved | Reports | — |
-| Support reply | Support (opens prior chat) | — (C-010) |
+| Support reply | Not a Message Box row in V1: read in the ticket; red dot on Customer Care (D-102) | — (C-010) |
 | Listing approved / rejected | All | — |
 | Account security alert | Security | — |
 | Seller +₹5 reward | All | — |

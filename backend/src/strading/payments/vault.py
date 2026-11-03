@@ -23,6 +23,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from strading.auth.phone import KEY_BYTES, NONCE_BYTES, decode_key, generate_key
@@ -108,6 +109,14 @@ class PaymentDataVault:
             raise ValueError("Unknown payment data key version.")
         nonce, ciphertext = sealed[:NONCE_BYTES], sealed[NONCE_BYTES:]
         return self._aead.decrypt(nonce, ciphertext, _AAD[field]).decode("utf-8")
+
+    def reveal_or_none(self, field: Field, sealed: bytes, key_version: int) -> str | None:
+        """``reveal``, or ``None`` when the value cannot be opened with these keys (the caller
+        then shows the masked value only)."""
+        try:
+            return self.reveal(field, sealed, key_version)
+        except (ValueError, InvalidTag):
+            return None
 
     def destination_hash(self, canonical: str) -> bytes:
         return hmac.new(self._hmac_key, canonical.encode("utf-8"), hashlib.sha256).digest()

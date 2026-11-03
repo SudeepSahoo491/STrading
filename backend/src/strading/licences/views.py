@@ -22,6 +22,10 @@ class LicenceOut(StrictModel):
     permitted_actions: list[str]
     resale_allowed: bool
     transfer_allowed: bool
+    # The server's answer for "Sell this item" now: the same rule that guards a new listing.
+    resale_eligible: bool
+    # The listing already open on this licence, if any.
+    active_listing_id: str | None
     product_file_hash: str | None
     platform_terms_version: str | None
     licence_hash: str | None

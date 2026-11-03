@@ -29,7 +29,15 @@ from tests.integration.order_helpers import (
     order_row,
 )
 from tests.integration.p8_helpers import uid_of, under_review
-from tests.integration.p9_helpers import PRICE, one, open_ticket, p9_env, purchase
+from tests.integration.p9_helpers import (
+    PRICE,
+    one,
+    open_ticket,
+    p9_env,
+    process_upload,
+    purchase,
+    upload_id,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -41,6 +49,7 @@ async def both(
     async with p9_env(db_urls) as consumer, super_admin(db_urls) as (env, boss, creds):
         # One phone vault for both services, as in a real deployment (same keys).
         env.app.state.staff_services.vault = consumer.app.state.auth_services.vault
+        env.app.state.payment_vault = consumer.app.state.payment_vault
         yield consumer, env, boss, creds
 
 
@@ -421,6 +430,15 @@ async def test_payment_review_decisions_through_the_admin_api(db_urls: DbUrls) -
         roles = {e["role"] for e in detail["order"]["evidence"]}
         assert roles == {"BUYER", "SELLER"}
         assert all(e["ocr"] is not None for e in detail["order"]["evidence"])
+        # D-121: what the buyer was told to pay, masked, and IDs that open their records.
+        instruction = detail["order"]["payment_instruction"]
+        assert instruction["destination_id"].startswith("DST-")
+        # D-123: SUPER_ADMIN sees the full UPI ID or account number, and the view is audited.
+        full = instruction["upi_vpa"] or instruction["account_number"]
+        assert full
+        assert "***" not in full
+        assert detail["order"]["product_id"].startswith("PRD-")
+        assert detail["order"]["listing_id"].startswith("LST-")
         # Never below the order amount (D-058 item e, D-080 item 7).
         key = _key()
         low = await boss.post(
@@ -464,12 +482,39 @@ async def test_payment_review_decisions_through_the_admin_api(db_urls: DbUrls) -
             headers=_key(),
         )
         assert rejected["order_status"] == "REJECTED"
+        await _order_views(consumer, boss, buyer, order_id, other)
         order = await boss.ok("get", f"/v1/admin/orders/{order_id}")
         assert order["payment"]["amount_received"]["amount_paise"] == PRICE
     count = await one(
         db_urls, "SELECT count(*) FROM core.payments WHERE verified_by_staff_id LIKE 'STF-%'"
     )
     assert count == 1
+    viewed = await one(
+        db_urls, "SELECT count(*) FROM audit.audit_logs WHERE action = 'payment_details.viewed'"
+    )
+    assert viewed >= 1
+
+
+async def _order_views(
+    consumer: P6Env, boss: AdminClient, buyer: Account, order_id: str, other: str
+) -> None:
+    # D-122: a locked order that did not succeed is marked and listed apart; one order is
+    # found by its ID, with the listing item the buyer saw.
+    failed = await boss.ok("get", "/v1/admin/orders?attention=true")
+    assert [x["order_id"] for x in failed["items"]] == [other]
+    assert failed["items"][0]["needs_attention"] is True
+    rest = await boss.ok("get", "/v1/admin/orders?attention=false")
+    assert other not in [x["order_id"] for x in rest["items"]]
+    found = await boss.ok("get", f"/v1/admin/orders?order_id={other}")
+    assert [x["order_id"] for x in found["items"]] == [other]
+    # D-122 item 1: the buyer's help ticket points to the order with both parties' evidence.
+    ticket = await open_ticket(consumer, buyer, related_order_id=order_id)
+    shown = await boss.ok("get", f"/v1/admin/support/tickets/{ticket['ticket_id']}")
+    assert shown["related_order_id"] == order_id
+    detail_other = await boss.ok("get", f"/v1/admin/orders/{other}")
+    assert detail_other["item"]["listing_id"].startswith("LST-")
+    assert detail_other["item"]["title"]
+    assert detail_other["item"]["price"]["amount_paise"] == PRICE
 
 
 async def test_freezes_are_reversible(db_urls: DbUrls) -> None:
@@ -679,3 +724,77 @@ async def test_audit_config_dashboard_and_health(db_urls: DbUrls) -> None:
     for statement in ("UPDATE audit.audit_logs SET reason = 'x'", "DELETE FROM audit.audit_logs"):
         with pytest.raises(Exception):  # noqa: B017, PT011 - append-only
             await execute(db_urls.staff, statement)
+
+
+async def test_report_detail_shows_what_super_admin_needs(db_urls: DbUrls) -> None:
+    """D-121: a report opens with its reporter, files, product, listings (price and masked
+    payment destinations), the product's orders and the other reports; a file opens through a
+    short-lived, audited URL."""
+    async with both(db_urls) as (consumer, _env, boss, _creds):
+        seller = await consumer.member("rptseller")
+        listing = await listing_for_sale(consumer, seller)
+        product = (await consumer.api.get(f"/v1/listings/{listing}", seller)).json()["data"][
+            "product_id"
+        ]
+        buyer = await consumer.member("rptbuyer")
+        order = await create_order(consumer, buyer, listing)
+        reporter = await consumer.member("rptreporter")
+        upload = await upload_id(consumer, reporter)
+        sent = await consumer.api.post(
+            f"/v1/products/{product}/report",
+            reporter,
+            {
+                "category": "COPYRIGHT_INFRINGEMENT",
+                "reason": "This is my photo.",
+                "listing_id": listing,
+                "attachment_upload_ids": [upload],
+            },
+        )
+        assert sent.status_code == 200, sent.text
+        report_id = sent.json()["data"]["report_id"]
+        await process_upload(db_urls, upload)  # the scan runs after the file is attached
+        other = await consumer.member("rptother")
+        assert (
+            await consumer.api.post(
+                f"/v1/products/{product}/report", other, {"category": "PIRACY", "reason": "Fake."}
+            )
+        ).status_code == 200
+        detail = await boss.ok("get", f"/v1/admin/reports/{report_id}")
+        assert detail["reporter"]["user_id"] == reporter.public_id
+        assert detail["reported_listing_id"] == listing
+        assert detail["product"]["product_id"] == product
+        assert detail["product"]["creator"]["user_id"] == seller.public_id
+        [row] = detail["listings"]
+        assert row["listing_id"] == listing
+        assert row["seller"]["user_id"] == seller.public_id
+        assert row["price"]["amount_paise"] > 0
+        assert row["payment_destinations"]
+        for destination in row["payment_destinations"]:
+            # D-123: shown in full to SUPER_ADMIN.
+            full = destination["upi_vpa"] or destination["account_number"]
+            assert full
+            assert "***" not in full
+        [sold] = detail["orders"]
+        assert sold["order_id"] == order["order_id"]
+        assert sold["buyer"]["user_id"] == buyer.public_id
+        assert sold["destination_id"] is not None
+        assert [r["reporter"]["user_id"] for r in detail["other_reports"]] == [other.public_id]
+        # The report's case links back to the report and offers no listing decision.
+        case = await boss.ok("get", f"/v1/admin/risk-reviews/{detail['case_id']}")
+        assert report_id in case["reports"]
+        assert len(case["reports"]) == 2  # the second reporter joined the same case
+        assert [x["listing_id"] for x in case["listings"]] == [listing]
+        assert case["listings"][0]["payment_destinations"]
+        assert [x["order_id"] for x in case["orders"]] == [order["order_id"]]
+        assert case["case"]["subject_type"] == "PRODUCT"
+        assert case["product"]["product_id"] == product
+        [attachment] = detail["attachments"]
+        assert attachment["status"] == "ACCEPTED"
+        file = await boss.ok("get", f"/v1/admin/attachments/{attachment['attachment_id']}/file")
+        assert file["url"].startswith("http")
+        assert (await boss.get("/v1/admin/reports/RPT-ZZZZZZZZZZZZ")).status_code == 404
+        assert (await boss.get("/v1/admin/attachments/ATT-ZZZZZZZZZZZZ/file")).status_code == 404
+    viewed = await one(
+        db_urls, "SELECT count(*) FROM audit.audit_logs WHERE action = 'attachment.viewed'"
+    )
+    assert viewed == 1

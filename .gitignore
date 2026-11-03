@@ -142,6 +142,10 @@ uploads/
 media/
 # ...but the media-processor's source package is code, not uploaded media (P4).
 !backend/src/strading/media/
+# ...and the app's protected-media Kotlin package and its tests (D-099).
+!mobile/android/app/src/main/kotlin/com/strading/app/media/
+!mobile/android/app/src/test/kotlin/com/strading/app/media/
+!mobile/lib/core/media/
 
 # --- IDE / OS local files ---------------------------------------------------
 .vscode/

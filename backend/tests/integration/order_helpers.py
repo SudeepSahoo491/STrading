@@ -263,7 +263,7 @@ class OrdersApi(ListingsApi):
         *,
         upload_id: str,
         utr: str = UTR,
-        amount_paise: int,
+        amount_paise: int | None,
         route: str = "UPI",
     ) -> httpx2.Response:
         path = "buyer-payment-evidence" if role == "BUYER" else "seller-payment-evidence"
@@ -379,7 +379,7 @@ async def submit_evidence(
     order_id: str,
     role: str,
     *,
-    amount_paise: int,
+    amount_paise: int | None,
     utr: str = UTR,
     route: str = "UPI",
     ocr: OcrStub | None = None,
