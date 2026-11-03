@@ -21,6 +21,8 @@ const STEP_LABELS: Record<string, string> = {
   GOOGLE_SECONDARY: "Sign in with your secondary Gmail account",
   NEW_GOOGLE: "Sign in with the new Gmail account",
   TOTP_ENROLMENT: "Set up your authenticator app",
+  GOOGLE_ANY: "Sign in with one of your trusted Gmail accounts",
+  AUTHENTICATOR: "Enter the code from your authenticator app",
 };
 
 function useAuthConfig(): AuthConfig | null {
@@ -46,6 +48,7 @@ export function FlowSteps({
   const [otp, setOtp] = useState("");
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [enrolment, setEnrolment] = useState<{ otpauth_uri: string; secret: string } | null>(null);
+  const [totp, setTotp] = useState("");
   const [error, setError] = useState<unknown>(null);
   const step = state.next_step;
   if (!step) return null;
@@ -91,6 +94,23 @@ export function FlowSteps({
           google_id_token: token,
         }),
       );
+    } catch (reason) {
+      setError(reason);
+    }
+  }
+
+  /** D-120: a code from the current authenticator, as a recovery step. */
+  async function authenticator(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      onState(
+        await post<FlowState>("/v1/admin/auth/flow/authenticator-code", {
+          flow_token: flowToken,
+          totp_code: totp.trim(),
+        }),
+      );
+      setTotp("");
     } catch (reason) {
       setError(reason);
     }
@@ -148,6 +168,22 @@ export function FlowSteps({
         <button type="button" onClick={() => void google()}>
           Continue with Google
         </button>
+      ) : null}
+      {step === "AUTHENTICATOR" ? (
+        <form onSubmit={(event) => void authenticator(event)}>
+          <label>
+            6-digit code
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={totp}
+              onChange={(event) => setTotp(event.target.value)}
+              required
+            />
+          </label>
+          <button type="submit">Verify</button>
+        </form>
       ) : null}
       {step === "TOTP_ENROLMENT" ? (
         <button type="button" onClick={() => void enrol()}>
@@ -393,17 +429,25 @@ export function InvitationPage() {
 }
 
 // ---- recovery (D-082 item 3) -------------------------------------------------------------------
-const OPERATIONS = [
-  "RESET_PASSWORD",
-  "RECOVER_USERNAME",
-  "CHANGE_PHONE",
-  "CHANGE_PRIMARY_GMAIL",
-  "CHANGE_SECONDARY_GMAIL",
-  "RESET_AUTHENTICATOR",
-];
+const OPERATIONS: Record<string, string> = {
+  RESET_PASSWORD: "Forgot password",
+  RECOVER_USERNAME: "Forgot username",
+  RESET_AUTHENTICATOR: "Lost authenticator",
+  CHANGE_PHONE: "Change phone",
+  CHANGE_PRIMARY_GMAIL: "Change primary Gmail",
+  CHANGE_SECONDARY_GMAIL: "Change secondary Gmail",
+};
+/** D-120: a forgotten password or username has two ways, each ending with the authenticator. */
+const METHODS: Record<string, string> = {
+  PHONE: "Phone number and authenticator code",
+  GMAIL: "Gmail and authenticator code",
+};
+const METHOD_OPERATIONS = new Set(["RESET_PASSWORD", "RECOVER_USERNAME"]);
 
 export function RecoveryPage() {
   const [operation, setOperation] = useState("RESET_PASSWORD");
+  const [method, setMethod] = useState("PHONE");
+  const hasMethods = METHOD_OPERATIONS.has(operation);
   const [flow, setFlow] = useState<{ token: string; state: FlowState } | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [code, setCode] = useState("");
@@ -416,7 +460,10 @@ export function RecoveryPage() {
     event.preventDefault();
     setError(null);
     try {
-      const state = await post<FlowState>("/v1/admin/recovery", { operation });
+      const state = await post<FlowState>("/v1/admin/recovery", {
+        operation,
+        method: hasMethods ? method : undefined,
+      });
       setFlow({ token: state.flow_token ?? "", state });
     } catch (reason) {
       setError(reason);
@@ -459,22 +506,41 @@ export function RecoveryPage() {
     <main className="auth">
       <h1>Super Admin recovery</h1>
       <p>
-        Recovery needs your phone and both trusted Gmail accounts. The change takes effect 24
-        hours after the request, and every channel is alerted.
+        For your security, every recovery takes effect 24 hours after you request it, every
+        channel is alerted, and every signed-in session is then signed out.
       </p>
       {!flow ? (
         <form onSubmit={(event) => void begin(event)}>
           <label>
             What do you need?
             <select value={operation} onChange={(event) => setOperation(event.target.value)}>
-              {OPERATIONS.map((op) => (
+              {Object.entries(OPERATIONS).map(([op, label]) => (
                 <option key={op} value={op}>
-                  {op}
+                  {label}
                 </option>
               ))}
             </select>
           </label>
-          <button type="submit">Start</button>
+          {hasMethods ? (
+            <fieldset>
+              <legend>How do you want to verify?</legend>
+              {Object.entries(METHODS).map(([value, label]) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name="method"
+                    value={value}
+                    checked={method === value}
+                    onChange={() => setMethod(value)}
+                  />{" "}
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <p className="small">You need your registered phone number and both trusted Gmail accounts.</p>
+          )}
+          <button type="submit">Continue</button>
         </form>
       ) : flow.state.next_step ? (
         <FlowSteps

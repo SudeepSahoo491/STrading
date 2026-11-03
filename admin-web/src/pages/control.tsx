@@ -392,9 +392,48 @@ export function ConfigPage() {
         ]}
         onDone={reload}
       />
+      <MaintenanceSection />
       <h2>Policies</h2>
       <p className="small">Fixed by owner decisions: {(data?.fixed_policies ?? []).join(", ")}</p>
       <DataTable rows={data?.policies ?? []} columns={[{ key: "policy_key", label: "Policy" }, { key: "version", label: "Version" }, { key: "effective_from", label: "Effective from" }]} />
+    </>
+  );
+}
+
+/** Maintenance mode (D-119 item 5): it affects the customer app only, never this panel. */
+function MaintenanceSection() {
+  const { data, error, reload } = useLoad<Row & { history: Row[] }>("/v1/admin/maintenance");
+  return (
+    <>
+      <h2>Maintenance mode</h2>
+      <ErrorNote error={error} />
+      <p className="small">
+        Now: {data?.active ? "ON" : "off"}
+        {data?.active ? ` — "${text(data.message)}"` : ""}. While it is on, the customer app refuses new orders,
+        listings, products and sign-ups; orders already running can still finish.
+      </p>
+      <ActionForm
+        label="Switch maintenance"
+        path="/v1/admin/maintenance"
+        options={{ idempotent: true }}
+        fields={[
+          { name: "active", label: "On", type: "checkbox" },
+          { name: "message", label: "Message users will see (needed to switch on)" },
+          REASON,
+        ]}
+        confirm="Change maintenance mode for every customer?"
+        onDone={reload}
+      />
+      <DataTable
+        rows={data?.history ?? []}
+        columns={[
+          { key: "changed_at", label: "Changed" },
+          { key: "active", label: "On" },
+          { key: "message", label: "Message" },
+          { key: "changed_by", label: "By" },
+          { key: "reason", label: "Reason" },
+        ]}
+      />
     </>
   );
 }

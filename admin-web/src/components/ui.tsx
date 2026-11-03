@@ -4,16 +4,33 @@
  * §49). There is no raw-HTML rendering anywhere in the admin web (enforced by lint and tests).
  */
 
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
 
-import { ApiError, get, onStepUpRequired, post, type RequestOptions } from "../api/client";
+import {
+  ApiError,
+  get,
+  onStepUpRequired,
+  post,
+  type RequestOptions,
+} from "../api/client";
 import type { Money, Page, Row } from "../api/types";
 import { useSession } from "../auth/session";
 
 // ---- formatting --------------------------------------------------------------------------------
 export function isMoney(value: unknown): value is Money {
-  return typeof value === "object" && value !== null && "amount_paise" in value && "display" in value;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "amount_paise" in value &&
+    "display" in value
+  );
 }
 
 export function text(value: unknown): string {
@@ -70,7 +87,74 @@ export interface Column {
   link?: (row: Row) => string;
 }
 
-export function DataTable({ rows, columns }: { rows: Row[]; columns: Column[] }) {
+/** Opens a private evidence file through its short-lived signed URL (D-058). */
+export function EvidenceButton({ evidenceId }: { evidenceId: string }) {
+  const [error, setError] = useState<unknown>(null);
+  async function open() {
+    setError(null);
+    try {
+      const file = await get<{ url: string }>(
+        `/v1/admin/payment-evidence/${encodeURIComponent(evidenceId)}/file`,
+      );
+      window.open(file.url, "_blank", "noopener,noreferrer");
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+  return (
+    <>
+      <button type="button" onClick={() => void open()}>
+        Open {evidenceId}
+      </button>
+      <ErrorNote error={error} />
+    </>
+  );
+}
+
+/** One record's action, for a list whose rows have no page of their own. */
+export function RowAction({
+  label,
+  idLabel,
+  path,
+  confirm,
+  fields = [REASON],
+}: {
+  label: string;
+  idLabel: string;
+  path: (id: string) => string;
+  confirm?: string;
+  fields?: Field[];
+}) {
+  const [id, setId] = useState("");
+  return (
+    <>
+      <label>
+        {idLabel}
+        <input
+          value={id}
+          onChange={(event) => setId(event.target.value.trim())}
+        />
+      </label>
+      {id ? (
+        <ActionForm
+          label={label}
+          path={path(encodeURIComponent(id))}
+          options={{ idempotent: true }}
+          fields={fields}
+          confirm={confirm}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function DataTable({
+  rows,
+  columns,
+}: {
+  rows: Row[];
+  columns: Column[];
+}) {
   if (rows.length === 0) return <p className="empty">Nothing here.</p>;
   return (
     <div className="table-wrap">
@@ -121,10 +205,14 @@ export function PagedTable({
   const load = useCallback(
     (after: string | null) => {
       const join = path.includes("?") ? "&" : "?";
-      const url = after ? `${path}${join}cursor=${encodeURIComponent(after)}` : path;
+      const url = after
+        ? `${path}${join}cursor=${encodeURIComponent(after)}`
+        : path;
       return get<Page<Row>>(url)
         .then((page) => {
-          setRows((current) => (after ? [...current, ...page.items] : page.items));
+          setRows((current) =>
+            after ? [...current, ...page.items] : page.items,
+          );
           setCursor(page.next_cursor);
           setError(null);
         })
@@ -165,7 +253,8 @@ export function PagedTable({
 export interface Field {
   name: string;
   label: string;
-  type?: "text" | "number" | "checkbox" | "textarea" | "datetime-local" | "select";
+  type?:
+    "text" | "number" | "checkbox" | "textarea" | "datetime-local" | "select";
   options?: string[];
   required?: boolean;
 }
@@ -199,7 +288,8 @@ export function ActionForm({
       if (field.type === "checkbox") body[field.name] = Boolean(raw);
       else if (raw === undefined || raw === "") continue;
       else if (field.type === "number") body[field.name] = Number(raw);
-      else if (field.type === "datetime-local") body[field.name] = new Date(String(raw)).toISOString();
+      else if (field.type === "datetime-local")
+        body[field.name] = new Date(String(raw)).toISOString();
       else body[field.name] = raw;
     }
     try {
@@ -223,13 +313,17 @@ export function ActionForm({
               <textarea
                 required={field.required ?? false}
                 value={String(values[field.name] ?? "")}
-                onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
+                onChange={(event) =>
+                  setValues({ ...values, [field.name]: event.target.value })
+                }
               />
             ) : field.type === "select" ? (
               <select
                 required={field.required ?? false}
                 value={String(values[field.name] ?? "")}
-                onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
+                onChange={(event) =>
+                  setValues({ ...values, [field.name]: event.target.value })
+                }
               >
                 <option value="">Choose…</option>
                 {(field.options ?? []).map((option) => (
@@ -241,14 +335,26 @@ export function ActionForm({
             ) : (
               <input
                 type={field.type ?? "text"}
-                required={field.type !== "checkbox" && (field.required ?? false)}
-                checked={field.type === "checkbox" ? Boolean(values[field.name]) : undefined}
-                value={field.type === "checkbox" ? undefined : String(values[field.name] ?? "")}
+                required={
+                  field.type !== "checkbox" && (field.required ?? false)
+                }
+                checked={
+                  field.type === "checkbox"
+                    ? Boolean(values[field.name])
+                    : undefined
+                }
+                value={
+                  field.type === "checkbox"
+                    ? undefined
+                    : String(values[field.name] ?? "")
+                }
                 onChange={(event) =>
                   setValues({
                     ...values,
                     [field.name]:
-                      field.type === "checkbox" ? event.target.checked : event.target.value,
+                      field.type === "checkbox"
+                        ? event.target.checked
+                        : event.target.value,
                   })
                 }
               />
@@ -262,13 +368,24 @@ export function ActionForm({
   );
 }
 
-export const REASON: Field = { name: "reason", label: "Reason", type: "textarea", required: true };
+export const REASON: Field = {
+  name: "reason",
+  label: "Reason",
+  type: "textarea",
+  required: true,
+};
 
 // ---- step-up (§48, D-083 item 3) ---------------------------------------------------------------
 export function StepUpDialog() {
   const [pending, setPending] = useState<((ok: boolean) => void) | null>(null);
-  const [password, setPassword] = useState("");
+  const [action, setAction] = useState("");
   const [code, setCode] = useState("");
+  // D-121: setting or changing the action password, with the sign-in password.
+  const [setting, setSetting] = useState(false);
+  const [signIn, setSignIn] = useState("");
+  const [newAction, setNewAction] = useState("");
+  const [again, setAgain] = useState("");
+  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const { refresh } = useSession();
 
@@ -287,33 +404,120 @@ export function StepUpDialog() {
     event.preventDefault();
     setError(null);
     try {
-      await post("/v1/admin/auth/step-up", { password, totp_code: code });
-      setPassword("");
-      setCode("");
-      await refresh();
-      pending?.(true);
-      setPending(null);
+      if (setting) {
+        if (newAction !== again) {
+          setError(
+            new ApiError(
+              422,
+              "VALIDATION_ERROR",
+              "The two action passwords are not the same.",
+            ),
+          );
+          return;
+        }
+        await post("/v1/admin/auth/action-password", {
+          password: signIn,
+          totp_code: code,
+          action_password: newAction,
+        });
+        setSetting(false);
+        setNote(
+          "Action password saved. Now enter it with the next code from your authenticator app.",
+        );
+      } else {
+        await post("/v1/admin/auth/step-up", {
+          action_password: action,
+          totp_code: code,
+        });
+        await refresh();
+        pending?.(true);
+        setPending(null);
+      }
     } catch (reason) {
-      setError(reason);
+      if (
+        reason instanceof ApiError &&
+        reason.code === "ACTION_PASSWORD_REQUIRED"
+      ) {
+        setSetting(true);
+        setNote(
+          "First set an action password. It must be different from your sign-in password.",
+        );
+      } else {
+        setError(reason);
+      }
+    } finally {
+      setAction("");
+      setCode("");
+      setSignIn("");
+      setNewAction("");
+      setAgain("");
     }
   }
   return (
-    <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="step-up-title">
+    <div
+      className="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="step-up-title"
+    >
       <form onSubmit={(event) => void confirm(event)}>
-        <h2 id="step-up-title">Confirm it is you</h2>
-        <p>This action needs your password and a fresh authenticator code.</p>
+        <h2 id="step-up-title">
+          {setting ? "Set your action password" : "Confirm it is you"}
+        </h2>
+        <p>
+          {note ??
+            (setting
+              ? "Confirm with your sign-in password and an authenticator code."
+              : "Enter your action password and the code from your authenticator app.")}
+        </p>
+        {setting ? (
+          <>
+            <label>
+              Sign-in password
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={signIn}
+                onChange={(event) => setSignIn(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              New action password
+              <input
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                value={newAction}
+                onChange={(event) => setNewAction(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              New action password again
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={again}
+                onChange={(event) => setAgain(event.target.value)}
+                required
+              />
+            </label>
+          </>
+        ) : (
+          <label>
+            Action password
+            <input
+              type="password"
+              autoComplete="off"
+              value={action}
+              onChange={(event) => setAction(event.target.value)}
+              required
+            />
+          </label>
+        )}
         <label>
-          Password
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Authenticator code
+          6-digit code from your authenticator app
           <input
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -324,12 +528,26 @@ export function StepUpDialog() {
           />
         </label>
         <ErrorNote error={error} />
-        <button type="submit">Confirm</button>
+        <button type="submit">{setting ? "Save" : "Confirm"}</button>
+        {!setting ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSetting(true);
+              setNote(null);
+              setError(null);
+            }}
+          >
+            Set or change the action password
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => {
             pending(false);
             setPending(null);
+            setSetting(false);
+            setNote(null);
           }}
         >
           Cancel
@@ -344,7 +562,8 @@ export function RequireSession({ children }: { children: ReactNode }) {
   const { session, loading } = useSession();
   const location = useLocation();
   if (loading) return <p>Loading…</p>;
-  if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!session)
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <>{children}</>;
 }
 
@@ -369,19 +588,36 @@ export function RequireCapability({
 // ---- layout ------------------------------------------------------------------------------------
 export const NAV: { to: string; label: string; capability: string }[] = [
   { to: "/", label: "Dashboard", capability: "dashboard.read" },
-  { to: "/verification", label: "Payment reviews", capability: "payments.read" },
+  {
+    to: "/verification",
+    label: "Payment reviews",
+    capability: "payments.read",
+  },
   { to: "/orders", label: "Orders", capability: "orders.read" },
   { to: "/refunds", label: "Refunds & disputes", capability: "refunds.read" },
+  {
+    to: "/penalties",
+    label: "False UTR & penalties",
+    capability: "penalties.manage",
+  },
   { to: "/moderation", label: "Moderation", capability: "products.read" },
   { to: "/reports", label: "Reports", capability: "reports.manage" },
   { to: "/reviews", label: "Reviews", capability: "reviews.manage" },
   { to: "/fraud", label: "Fraud", capability: "fraud.read" },
   { to: "/behaviour", label: "Behaviour", capability: "behaviour.read" },
-  { to: "/referrals", label: "Referral accountability", capability: "referrals.read" },
+  {
+    to: "/referrals",
+    label: "Referral accountability",
+    capability: "referrals.read",
+  },
   { to: "/support", label: "Customer Care", capability: "support.read" },
   { to: "/messages", label: "Message Box", capability: "notifications.manage" },
   { to: "/users", label: "Users", capability: "users.read" },
-  { to: "/capacity", label: "Balance & capacity", capability: "adjustments.read" },
+  {
+    to: "/capacity",
+    label: "Balance & capacity",
+    capability: "adjustments.read",
+  },
   { to: "/rewards", label: "Reward configuration", capability: "rewards.read" },
   { to: "/staff", label: "Staff", capability: "staff.read" },
   { to: "/audit", label: "Audit log", capability: "audit.read" },
@@ -405,8 +641,8 @@ export function Layout({ children }: { children: ReactNode }) {
       </header>
       {session && session.pending_recoveries.length > 0 ? (
         <p role="alert" className="warning">
-          A recovery request is pending for this account. If you did not start it, cancel it on
-          the Account page.
+          A recovery request is pending for this account. If you did not start
+          it, cancel it on the Account page.
         </p>
       ) : null}
       <nav aria-label="Admin sections">

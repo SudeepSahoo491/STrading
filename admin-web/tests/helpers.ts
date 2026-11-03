@@ -39,7 +39,7 @@ export const fail = (status: number, code: string, message = "Refused.") => ({
 
 export const SESSION = {
   staff: { staff_id: "STF-AAAAAAAAAAAA", username: "owner_admin", role: "SUPER_ADMIN" },
-  capabilities: ["dashboard.read", "users.read", "support.read", "adjustments.read", "private_overrides.manage"],
+  capabilities: ["dashboard.read", "penalties.manage", "users.read", "support.read", "adjustments.read", "private_overrides.manage"],
   session_id: "ASN-AAAAAAAAAAAA",
   csrf_token: "csrf-token-value",
   absolute_expires_at: "2026-10-05T18:00:00Z",
