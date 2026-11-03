@@ -1,0 +1,40 @@
+# Flutter CI for the separate Super Admin app (P11A, `super-admin-mobile/`). No release build,
+# signing or deployment. The catalogue and isolation tests read `backend/openapi` and `mobile/`,
+# so the whole repository is checked out.
+name: super-admin-ci
+
+on:
+  push:
+    branches: ["feature/**"]
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: super-admin-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.32.5"
+
+defaults:
+  run:
+    working-directory: super-admin-mobile
+
+jobs:
+  analyze-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2.21.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --set-exit-if-changed --line-length 100 .
+      - run: flutter analyze
+      - run: flutter test
