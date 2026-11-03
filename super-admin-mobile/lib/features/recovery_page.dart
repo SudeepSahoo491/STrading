@@ -82,7 +82,12 @@ Future<PendingRecovery?> loadPendingRecovery(PlatformSecurity security, {DateTim
 }
 
 class RecoveryPage extends StatefulWidget {
-  const RecoveryPage({required this.transport, required this.identity, required this.security, super.key});
+  const RecoveryPage({
+    required this.transport,
+    required this.identity,
+    required this.security,
+    super.key,
+  });
 
   final ApiTransport transport;
   final IdentityProviders identity;
@@ -229,7 +234,8 @@ class _RecoveryPageState extends State<RecoveryPage> {
         await widget.security.delete(_sealedRecovery);
         setState(() {
           _pending = null;
-          _result = 'This request was cancelled or has expired. You can start a new recovery below.';
+          _result =
+              'This request was cancelled or has expired. You can start a new recovery below.';
         });
         return;
       }
@@ -257,13 +263,20 @@ class _RecoveryPageState extends State<RecoveryPage> {
                 const SizedBox(height: 8),
                 Text('Reference ${pending.id}', style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 16),
-                Text('For your security, the change can be completed from ${readableMoment(pending.effectiveAt)}.'),
+                Text(
+                  'For your security, the change can be completed from ${readableMoment(pending.effectiveAt)}.',
+                ),
                 const SizedBox(height: 8),
-                Text('Complete it before ${readableMoment(pending.closesAt)}, or the request will expire.'),
+                Text(
+                  'Complete it before ${readableMoment(pending.closesAt)}, or the request will expire.',
+                ),
                 const SizedBox(height: 8),
                 const Text('Until then, keep signing in with your current details.'),
                 const SizedBox(height: 16),
-                FilledButton(onPressed: _busy ? null : _complete, child: const Text('Complete recovery')),
+                FilledButton(
+                  onPressed: _busy ? null : _complete,
+                  child: const Text('Complete recovery'),
+                ),
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: _busy ? null : _discardPending,
@@ -298,7 +311,9 @@ class _RecoveryPageState extends State<RecoveryPage> {
                       title: Text(entry.value),
                     ),
                 ] else
-                  const Text('You need your registered phone number and both trusted Google accounts.'),
+                  const Text(
+                    'You need your registered phone number and both trusted Google accounts.',
+                  ),
                 const SizedBox(height: 16),
                 FilledButton(onPressed: _busy ? null : _begin, child: const Text('Continue')),
               ] else if (!_proven)
@@ -323,7 +338,9 @@ class _RecoveryPageState extends State<RecoveryPage> {
                     ),
                   ),
                 if (_secret != null) ...[
-                  const Text('Add this setup key to your authenticator app, then enter the code it shows:'),
+                  const Text(
+                    'Add this setup key to your authenticator app, then enter the code it shows:',
+                  ),
                   const SizedBox(height: 8),
                   SelectableText(_secret!, style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 16),
@@ -338,13 +355,20 @@ class _RecoveryPageState extends State<RecoveryPage> {
                     ),
                   ),
                 const SizedBox(height: 16),
-                FilledButton(onPressed: _busy ? null : _request, child: const Text('Request recovery')),
+                FilledButton(
+                  onPressed: _busy ? null : _request,
+                  child: const Text('Request recovery'),
+                ),
               ],
-              if (_busy) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
+              if (_busy)
+                const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
                 ),
             ],
           ),

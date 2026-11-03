@@ -14,7 +14,8 @@ import 'flow_steps.dart';
 import 'generic_pages.dart';
 import 'record_pages.dart';
 
-ListSpec userList(String title) => screenById('user').lists.firstWhere((list) => list.title == title);
+ListSpec userList(String title) =>
+    screenById('user').lists.firstWhere((list) => list.title == title);
 
 class UserPage extends StatelessWidget {
   const UserPage({required this.userId, required this.services, super.key});
@@ -26,7 +27,8 @@ class UserPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final params = {'user_id': userId};
     final spec = screenById('user');
-    Widget list(String title) => ListCard(spec: userList(title), services: services, params: params);
+    Widget list(String title) =>
+        ListCard(spec: userList(title), services: services, params: params);
     return RecordPage(
       title: 'User',
       subtitle: userId,
@@ -59,7 +61,16 @@ class UserPage extends StatelessWidget {
       ],
       body: (user, reload) => [
         WorkspaceTabs(
-          labels: const ['Overview', 'History', 'Orders', 'Listings', 'Behaviour', 'Referrals', 'Licences', 'Support'],
+          labels: const [
+            'Overview',
+            'History',
+            'Orders',
+            'Listings',
+            'Behaviour',
+            'Referrals',
+            'Licences',
+            'Support',
+          ],
           pages: [
             (_) => _Overview(user: user, services: services, onChanged: reload),
             (_) => WorkspaceTabs(
@@ -181,12 +192,18 @@ class _Overview extends StatelessWidget {
           title: 'Active restrictions',
           child: restrictions.isEmpty
               ? const Text('This account has no active restriction.')
-              : RecordTable(columns: const ['source', 'case_type', 'reason', 'created_at'], rows: restrictions),
+              : RecordTable(
+                  columns: const ['source', 'case_type', 'reason', 'created_at'],
+                  rows: restrictions,
+                ),
         ),
         if (milestones.isNotEmpty)
           Section(
             title: 'Referral milestones claimed',
-            child: RecordTable(columns: const ['milestone_code', 'amount', 'claimed_at'], rows: milestones),
+            child: RecordTable(
+              columns: const ['milestone_code', 'amount', 'claimed_at'],
+              rows: milestones,
+            ),
           ),
       ],
     );
@@ -196,7 +213,12 @@ class _Overview extends StatelessWidget {
 /// The controlled balance change: the private override (D-084), a signed delta only. The server
 /// computes the result; the figure shown before confirming is a preview and is labelled so.
 class CapacityPage extends StatefulWidget {
-  const CapacityPage({required this.userId, required this.username, required this.services, super.key});
+  const CapacityPage({
+    required this.userId,
+    required this.username,
+    required this.services,
+    super.key,
+  });
 
   final String userId;
   final String username;
@@ -216,8 +238,9 @@ class _CapacityPageState extends State<CapacityPage> {
   String? _error;
   Map<String, dynamic>? _confirmed;
 
-  ActionSpec get _action =>
-      screenById('overrides').actions.firstWhere((action) => action.path.endsWith('/private-overrides'));
+  ActionSpec get _action => screenById(
+    'overrides',
+  ).actions.firstWhere((action) => action.path.endsWith('/private-overrides'));
 
   @override
   void dispose() {
@@ -295,7 +318,12 @@ class _CapacityPageState extends State<CapacityPage> {
         Section(
           title: 'Current selling capacity',
           child: ValueView(
-            pick(capacity, const ['effective_total', 'recorded_total', 'private_overrides_total', 'model']),
+            pick(capacity, const [
+              'effective_total',
+              'recorded_total',
+              'private_overrides_total',
+              'model',
+            ]),
           ),
         ),
         if (!pooled)
@@ -432,7 +460,10 @@ class _UserScopedPanelState extends State<UserScopedPanel> {
             spacing: Space.sm,
             runSpacing: Space.sm,
             children: [
-              OutlinedButton(onPressed: () => setState(() => _user = null), child: const Text('Choose another user')),
+              OutlinedButton(
+                onPressed: () => setState(() => _user = null),
+                child: const Text('Choose another user'),
+              ),
               OutlinedButton(
                 onPressed: () => openRecord(context, 'user', widget.services, {'user_id': id}),
                 child: const Text('Open full profile'),
@@ -480,11 +511,20 @@ class BehaviourPage extends StatelessWidget {
                             rows: rowsOf(user['restrictions']),
                           ),
                   ),
-                  ListCard(spec: userList('Behaviour'), services: services, params: {'user_id': '${user['user_id']}'}),
+                  ListCard(
+                    spec: userList('Behaviour'),
+                    services: services,
+                    params: {'user_id': '${user['user_id']}'},
+                  ),
                 ],
               ),
             ),
-            (_) => ListCard(spec: spec.lists.first, services: services, params: const {}, rowActions: spec.actions),
+            (_) => ListCard(
+              spec: spec.lists.first,
+              services: services,
+              params: const {},
+              rowActions: spec.actions,
+            ),
           ],
         ),
       ],
@@ -529,19 +569,33 @@ class ReferralsPage extends StatelessWidget {
                             RecordLink(
                               label: 'Referred by',
                               id: referrer,
-                              onTap: () => openRecord(context, 'user', services, {'user_id': referrer}),
+                              onTap: () =>
+                                  openRecord(context, 'user', services, {'user_id': referrer}),
                             ),
                         ],
                       ),
                     ),
-                    ListCard(spec: userList('Referrals'), services: services, params: {'user_id': id}),
+                    ListCard(
+                      spec: userList('Referrals'),
+                      services: services,
+                      params: {'user_id': id},
+                    ),
                     const SizedBox(height: Space.md),
-                    ListCard(spec: userList('Commissions'), services: services, params: {'user_id': id}),
+                    ListCard(
+                      spec: userList('Commissions'),
+                      services: services,
+                      params: {'user_id': id},
+                    ),
                   ],
                 );
               },
             ),
-            (_) => ListCard(spec: spec.lists.first, services: services, params: const {}, rowActions: spec.actions),
+            (_) => ListCard(
+              spec: spec.lists.first,
+              services: services,
+              params: const {},
+              rowActions: spec.actions,
+            ),
           ],
         ),
       ],

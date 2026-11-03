@@ -63,7 +63,12 @@ ThemeData adminTheme() {
       foregroundColor: Palette.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleTextStyle: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700, color: Palette.ink),
+      titleTextStyle: TextStyle(
+        fontFamily: 'Inter',
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: Palette.ink,
+      ),
       shape: Border(bottom: BorderSide(color: Palette.line)),
     ),
     cardTheme: const CardThemeData(

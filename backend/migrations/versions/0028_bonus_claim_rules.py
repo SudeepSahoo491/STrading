@@ -244,7 +244,7 @@ def _create_claims() -> None:
     )
     # Grants made before this change already carry their credit: they count as claimed.
     op.execute(
-        f"INSERT INTO {CLAIMS} (id, public_id, grant_id, user_id, actor, claimed_at) "
+        f"INSERT INTO {CLAIMS} (id, public_id, grant_id, user_id, actor, claimed_at) "  # nosec B608 - constant values
         "SELECT gen_random_uuid(), ledger.random_public_id('PBC'), g.id, g.user_id, "
         f"'{SEED_ACTOR}', g.created_at FROM ledger.promotion_grants g "
         "WHERE EXISTS (SELECT 1 FROM ledger.resale_capacity_adjustments a "

@@ -6,10 +6,27 @@
 library;
 
 /// `money` is rupees typed by a person and sent as whole paise; `signedMoney` may be negative.
-enum FieldKind { text, number, money, signedMoney, checkbox, multiline, select, dateTime, reversals, secret }
+enum FieldKind {
+  text,
+  number,
+  money,
+  signedMoney,
+  checkbox,
+  multiline,
+  select,
+  dateTime,
+  reversals,
+  secret,
+}
 
 class FieldSpec {
-  const FieldSpec(this.name, this.label, {this.kind = FieldKind.text, this.options = const [], this.required = false});
+  const FieldSpec(
+    this.name,
+    this.label, {
+    this.kind = FieldKind.text,
+    this.options = const [],
+    this.required = false,
+  });
 
   final String name;
   final String label;
@@ -48,8 +65,9 @@ class ActionSpec {
   /// the server's state rules, never a control: admin-api still refuses an ineligible action.
   final Map<String, List<Object?>> eligible;
 
-  bool appliesTo(Map<String, dynamic> record) =>
-      eligible.entries.every((rule) => !record.containsKey(rule.key) || rule.value.contains(record[rule.key]));
+  bool appliesTo(Map<String, dynamic> record) => eligible.entries.every(
+    (rule) => !record.containsKey(rule.key) || rule.value.contains(record[rule.key]),
+  );
 }
 
 class ListSpec {
@@ -129,9 +147,15 @@ const Map<String, List<Object?>> _refundActive = {
 };
 const FieldSpec _userIdRequired = FieldSpec('user_id', 'User ID', required: true);
 const FieldSpec _caseId = FieldSpec('case_id', 'Case ID', required: true);
-const FieldSpec _amount = FieldSpec('amount_paise', 'Amount (₹)', kind: FieldKind.money, required: true);
+const FieldSpec _amount = FieldSpec(
+  'amount_paise',
+  'Amount (₹)',
+  kind: FieldKind.money,
+  required: true,
+);
 
-FieldSpec _statusOf(List<String> options) => FieldSpec('status', 'Status', kind: FieldKind.select, options: options);
+FieldSpec _statusOf(List<String> options) =>
+    FieldSpec('status', 'Status', kind: FieldKind.select, options: options);
 
 const List<String> _orderStatuses = [
   'AWAITING_BUYER_EVIDENCE',
@@ -151,9 +175,22 @@ const List<Object?> _orderOpen = [
   'UNDER_REVIEW',
   'FROZEN',
 ];
-const List<String> _caseStatuses = ['OPEN', 'UNDER_REVIEW', 'ACTION_REQUIRED', 'RESOLVED', 'REJECTED'];
+const List<String> _caseStatuses = [
+  'OPEN',
+  'UNDER_REVIEW',
+  'ACTION_REQUIRED',
+  'RESOLVED',
+  'REJECTED',
+];
 const List<Object?> _caseOpen = ['OPEN', 'UNDER_REVIEW', 'ACTION_REQUIRED'];
-const List<String> _userStatuses = ['ACTIVE', 'FROZEN', 'BLOCKED', 'SUSPENDED', 'DELETION_PENDING', 'DELETED'];
+const List<String> _userStatuses = [
+  'ACTIVE',
+  'FROZEN',
+  'BLOCKED',
+  'SUSPENDED',
+  'DELETION_PENDING',
+  'DELETED',
+];
 const List<String> _listingStatuses = [
   'DRAFT',
   'PENDING_CONTROLS',
@@ -199,13 +236,27 @@ final List<ScreenSpec> screens = [
         'Cases',
         '/v1/admin/verification',
         emptyMessage: 'No payment cases need review.',
-        columns: ['case_id', 'order_id', 'status', 'reasons', 'detected_paid_amount', 'payment_shortfall', 'opened_at'],
+        columns: [
+          'case_id',
+          'order_id',
+          'status',
+          'reasons',
+          'detected_paid_amount',
+          'payment_shortfall',
+          'opened_at',
+        ],
         filters: [
           FieldSpec(
             'status',
             'Status',
             kind: FieldKind.select,
-            options: ['OPEN', 'AWAITING_EVIDENCE', 'RESOLVED_VERIFIED', 'RESOLVED_REJECTED', 'CLOSED_CANCELLED'],
+            options: [
+              'OPEN',
+              'AWAITING_EVIDENCE',
+              'RESOLVED_VERIFIED',
+              'RESOLVED_REJECTED',
+              'CLOSED_CANCELLED',
+            ],
           ),
         ],
         openScreen: 'case',
@@ -221,7 +272,15 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Payment evidence',
         '/v1/admin/payment-evidence',
-        columns: ['evidence_id', 'order_id', 'role', 'status', 'amount_claimed', 'utr_reference', 'created_at'],
+        columns: [
+          'evidence_id',
+          'order_id',
+          'role',
+          'status',
+          'amount_claimed',
+          'utr_reference',
+          'created_at',
+        ],
         filters: [_userId, FieldSpec('order_id', 'Order ID')],
         evidenceKey: 'evidence_id',
       ),
@@ -241,11 +300,18 @@ final List<ScreenSpec> screens = [
           'status': ['OPEN', 'AWAITING_EVIDENCE'],
         },
         fields: [
-          FieldSpec('decision', 'Decision', kind: FieldKind.select, options: ['VERIFY', 'REJECT'], required: true),
+          FieldSpec(
+            'decision',
+            'Decision',
+            kind: FieldKind.select,
+            options: ['VERIFY', 'REJECT'],
+            required: true,
+          ),
           FieldSpec('amount_received_paise', 'Amount received (₹)', kind: FieldKind.money),
           reason,
         ],
-        confirm: 'Verifying completes the order. Rejecting releases it. This cannot be undone here.',
+        confirm:
+            'Verifying completes the order. Rejecting releases it. This cannot be undone here.',
       ),
       ActionSpec(
         'Request more evidence',
@@ -254,7 +320,13 @@ final List<ScreenSpec> screens = [
           'status': ['OPEN', 'AWAITING_EVIDENCE'],
         },
         fields: [
-          FieldSpec('party', 'From', kind: FieldKind.select, options: ['BUYER', 'SELLER'], required: true),
+          FieldSpec(
+            'party',
+            'From',
+            kind: FieldKind.select,
+            options: ['BUYER', 'SELLER'],
+            required: true,
+          ),
           FieldSpec('note', 'What is needed', kind: FieldKind.multiline, required: true),
         ],
       ),
@@ -354,7 +426,12 @@ final List<ScreenSpec> screens = [
         '/v1/admin/users',
         columns: ['user_id', 'username', 'status', 'phone_last4', 'created_at'],
         filters: [
-          FieldSpec('status', 'Status', kind: FieldKind.select, options: ['FROZEN', 'BLOCKED', 'SUSPENDED']),
+          FieldSpec(
+            'status',
+            'Status',
+            kind: FieldKind.select,
+            options: ['FROZEN', 'BLOCKED', 'SUSPENDED'],
+          ),
         ],
         emptyMessage: 'No accounts in this state.',
       ),
@@ -439,7 +516,13 @@ final List<ScreenSpec> screens = [
         fields: [
           FieldSpec('ticket_id', 'Ticket ID', required: true),
           FieldSpec('order_id', 'Order ID', required: true),
-          FieldSpec('kind', 'Kind', kind: FieldKind.select, options: ['REFUND', 'PRICING_DISPUTE'], required: true),
+          FieldSpec(
+            'kind',
+            'Kind',
+            kind: FieldKind.select,
+            options: ['REFUND', 'PRICING_DISPUTE'],
+            required: true,
+          ),
           reason,
         ],
       ),
@@ -713,7 +796,14 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Behaviour history',
         '/v1/admin/behaviour',
-        columns: ['rule_code', 'points_change', 'points_after', 'actor_type', 'user_id', 'created_at'],
+        columns: [
+          'rule_code',
+          'points_change',
+          'points_after',
+          'actor_type',
+          'user_id',
+          'created_at',
+        ],
         filters: [_userId],
       ),
     ],
@@ -746,7 +836,14 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Incidents',
         '/v1/admin/false-utr-incidents',
-        columns: ['incident_id', 'user_id', 'incident_no', 'attempted_amount', 'reason', 'created_at'],
+        columns: [
+          'incident_id',
+          'user_id',
+          'incident_no',
+          'attempted_amount',
+          'reason',
+          'created_at',
+        ],
         filters: [_userId],
       ),
       ListSpec(
@@ -763,7 +860,11 @@ final List<ScreenSpec> screens = [
         fields: [FieldSpec('incident_id', 'Incident ID', required: true), _amount, reason],
         confirm: 'This adds the penalty to the user\'s separate account obligation.',
       ),
-      ActionSpec('No penalty', '/v1/admin/penalties/incidents/{incident_id}/no-penalty', fields: [reason]),
+      ActionSpec(
+        'No penalty',
+        '/v1/admin/penalties/incidents/{incident_id}/no-penalty',
+        fields: [reason],
+      ),
       ActionSpec(
         'Settle a penalty',
         '/v1/admin/penalties/settlements',
@@ -790,7 +891,14 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Accountability cases',
         '/v1/admin/referral-accountability',
-        columns: ['case_id', 'status', 'referrer_id', 'rule_code', 'qualifying_count', 'created_at'],
+        columns: [
+          'case_id',
+          'status',
+          'referrer_id',
+          'rule_code',
+          'qualifying_count',
+          'created_at',
+        ],
         filters: [_statusOf(_caseStatuses)],
         emptyMessage: 'No accountability cases match this view.',
       ),
@@ -827,7 +935,14 @@ final List<ScreenSpec> screens = [
         'Products',
         '/v1/admin/products',
         emptyMessage: 'No items currently require review.',
-        columns: ['title', 'product_id', 'moderation_status', 'product_type', 'creator_id', 'created_at'],
+        columns: [
+          'title',
+          'product_id',
+          'moderation_status',
+          'product_type',
+          'creator_id',
+          'created_at',
+        ],
         filters: [
           FieldSpec(
             'moderation_status',
@@ -862,7 +977,13 @@ final List<ScreenSpec> screens = [
         },
         confirm: 'An approved product can be listed. A rejected one cannot.',
         fields: [
-          FieldSpec('decision', 'Decision', kind: FieldKind.select, options: ['APPROVED', 'REJECTED'], required: true),
+          FieldSpec(
+            'decision',
+            'Decision',
+            kind: FieldKind.select,
+            options: ['APPROVED', 'REJECTED'],
+            required: true,
+          ),
           reason,
         ],
       ),
@@ -878,7 +999,15 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Reports',
         '/v1/admin/reports',
-        columns: ['report_id', 'status', 'category', 'reason', 'product_id', 'case_id', 'created_at'],
+        columns: [
+          'report_id',
+          'status',
+          'category',
+          'reason',
+          'product_id',
+          'case_id',
+          'created_at',
+        ],
         filters: [_statusOf(_caseStatuses)],
         emptyMessage: 'No reports match this view.',
         openScreen: 'report',
@@ -891,7 +1020,8 @@ final List<ScreenSpec> screens = [
     'report',
     'Product report',
     capability: 'reports.manage',
-    note: 'Check the files, the listings and the orders before you act. A report never punishes anyone by itself.',
+    note:
+        'Check the files, the listings and the orders before you act. A report never punishes anyone by itself.',
     objects: [ObjectSpec('Report', '/v1/admin/reports/{report_id}')],
     actions: [
       ActionSpec(
@@ -899,15 +1029,31 @@ final List<ScreenSpec> screens = [
         '/v1/admin/reports/{case_id}/action',
         eligible: {'status': _caseOpen},
         fields: [
-          FieldSpec('action', 'Action', kind: FieldKind.select, options: ['ESCALATE', 'CLOSE'], required: true),
-          FieldSpec('status', 'Escalate to', kind: FieldKind.select, options: ['UNDER_REVIEW', 'ACTION_REQUIRED']),
+          FieldSpec(
+            'action',
+            'Action',
+            kind: FieldKind.select,
+            options: ['ESCALATE', 'CLOSE'],
+            required: true,
+          ),
+          FieldSpec(
+            'status',
+            'Escalate to',
+            kind: FieldKind.select,
+            options: ['UNDER_REVIEW', 'ACTION_REQUIRED'],
+          ),
           FieldSpec('blocking', 'Blocking (hold listings)', kind: FieldKind.checkbox),
           FieldSpec(
             'block_product',
             'Block the product: cancel its listings and send this reason to the seller',
             kind: FieldKind.checkbox,
           ),
-          FieldSpec('outcome', 'Close as', kind: FieldKind.select, options: ['RESOLVED', 'REJECTED']),
+          FieldSpec(
+            'outcome',
+            'Close as',
+            kind: FieldKind.select,
+            options: ['RESOLVED', 'REJECTED'],
+          ),
           reason,
         ],
       ),
@@ -923,7 +1069,15 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Reviews',
         '/v1/admin/reviews',
-        columns: ['review_id', 'status', 'rating', 'body', 'product_id', 'reviewer_id', 'created_at'],
+        columns: [
+          'review_id',
+          'status',
+          'rating',
+          'body',
+          'product_id',
+          'reviewer_id',
+          'created_at',
+        ],
         filters: [
           FieldSpec('status', 'Status', kind: FieldKind.select, options: ['VISIBLE', 'HIDDEN']),
         ],
@@ -943,7 +1097,14 @@ final List<ScreenSpec> screens = [
             'reason_code',
             'Reason code',
             kind: FieldKind.select,
-            options: ['SPAM', 'ABUSIVE_LANGUAGE', 'PERSONAL_DATA', 'ILLEGAL_CONTENT', 'OFF_TOPIC', 'MANIPULATION'],
+            options: [
+              'SPAM',
+              'ABUSIVE_LANGUAGE',
+              'PERSONAL_DATA',
+              'ILLEGAL_CONTENT',
+              'OFF_TOPIC',
+              'MANIPULATION',
+            ],
             required: true,
           ),
           reason,
@@ -969,10 +1130,23 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Signals',
         '/v1/admin/fraud',
-        columns: ['signal_code', 'severity', 'user_id', 'order_id', 'blocking', 'score', 'created_at'],
+        columns: [
+          'signal_code',
+          'severity',
+          'user_id',
+          'order_id',
+          'blocking',
+          'score',
+          'created_at',
+        ],
         filters: [
           _userId,
-          FieldSpec('severity', 'Severity', kind: FieldKind.select, options: ['LOW', 'MEDIUM', 'HIGH']),
+          FieldSpec(
+            'severity',
+            'Severity',
+            kind: FieldKind.select,
+            options: ['LOW', 'MEDIUM', 'HIGH'],
+          ),
         ],
         emptyMessage: 'No signals match this view.',
         // D-121: a signal opens the order behind it (screenshots and UTRs), else the user.
@@ -1025,7 +1199,15 @@ final List<ScreenSpec> screens = [
         'Tickets',
         '/v1/admin/support',
         emptyMessage: 'No tickets match this view.',
-        columns: ['subject', 'ticket_id', 'status', 'priority', 'category', 'user_id', 'last_message_at'],
+        columns: [
+          'subject',
+          'ticket_id',
+          'status',
+          'priority',
+          'category',
+          'user_id',
+          'last_message_at',
+        ],
         filters: [
           _statusOf(_ticketStatuses),
           FieldSpec('priority', 'Priority', kind: FieldKind.select, options: _priorities),
@@ -1123,7 +1305,12 @@ final List<ScreenSpec> screens = [
         '/v1/admin/alerts',
         fields: [_userIdRequired, FieldSpec('template_code', 'Template', required: true), reason],
       ),
-      ActionSpec('Revise an alert', '/v1/admin/alerts/{alert_id}', method: 'PATCH', fields: [reason]),
+      ActionSpec(
+        'Revise an alert',
+        '/v1/admin/alerts/{alert_id}',
+        method: 'PATCH',
+        fields: [reason],
+      ),
       ActionSpec(
         'Send a broadcast',
         '/v1/admin/broadcasts',
@@ -1167,7 +1354,13 @@ final List<ScreenSpec> screens = [
         '/v1/admin/adjustments',
         fields: [
           _userIdRequired,
-          FieldSpec('kind', 'Kind', kind: FieldKind.select, options: ['DELTA', 'SET_TO_TARGET'], required: true),
+          FieldSpec(
+            'kind',
+            'Kind',
+            kind: FieldKind.select,
+            options: ['DELTA', 'SET_TO_TARGET'],
+            required: true,
+          ),
           FieldSpec('amount_paise', 'Amount (₹)', kind: FieldKind.signedMoney, required: true),
           FieldSpec('case_id', 'Case or ticket ID', required: true),
           reason,
@@ -1198,14 +1391,26 @@ final List<ScreenSpec> screens = [
     note: 'Method 2. Never in any user or ordinary admin history. Nothing is deleted.',
     objects: [
       ObjectSpec('Chain check', '/v1/admin/private-overrides/verify'),
-      ObjectSpec('Effective capacity for a user', '/v1/admin/private-overrides/users/{user_id}/capacity'),
+      ObjectSpec(
+        'Effective capacity for a user',
+        '/v1/admin/private-overrides/users/{user_id}/capacity',
+      ),
       ObjectSpec('Actions on an override', '/v1/admin/private-overrides/{override_id}/actions'),
     ],
     lists: [
       ListSpec(
         'Overrides',
         '/v1/admin/private-overrides',
-        columns: ['override_id', 'user_id', 'amount', 'previous_total', 'new_total', 'active', 'hidden', 'created_at'],
+        columns: [
+          'override_id',
+          'user_id',
+          'amount',
+          'previous_total',
+          'new_total',
+          'active',
+          'hidden',
+          'created_at',
+        ],
         emptyMessage: 'No private overrides.',
         filters: [FieldSpec('include_hidden', 'Include hidden', kind: FieldKind.checkbox)],
         paged: false,
@@ -1217,7 +1422,12 @@ final List<ScreenSpec> screens = [
         '/v1/admin/private-overrides',
         fields: [
           _userIdRequired,
-          FieldSpec('amount_paise', 'Change (₹, + or -)', kind: FieldKind.signedMoney, required: true),
+          FieldSpec(
+            'amount_paise',
+            'Change (₹, + or -)',
+            kind: FieldKind.signedMoney,
+            required: true,
+          ),
           reason,
         ],
         confirm: 'This changes the selling capacity immediately.',
@@ -1261,8 +1471,18 @@ final List<ScreenSpec> screens = [
         'Publish a new global rate',
         '/v1/admin/reward-policy',
         fields: [
-          FieldSpec('purchase_rate_bps', 'Rate (basis points, 620 = 6.2 %)', kind: FieldKind.number, required: true),
-          FieldSpec('purchase_fixed_paise', 'Fixed part (₹)', kind: FieldKind.money, required: true),
+          FieldSpec(
+            'purchase_rate_bps',
+            'Rate (basis points, 620 = 6.2 %)',
+            kind: FieldKind.number,
+            required: true,
+          ),
+          FieldSpec(
+            'purchase_fixed_paise',
+            'Fixed part (₹)',
+            kind: FieldKind.money,
+            required: true,
+          ),
           FieldSpec('effective_from', 'Effective from', kind: FieldKind.dateTime, required: true),
           reason,
         ],
@@ -1277,7 +1497,13 @@ final List<ScreenSpec> screens = [
             'This changes the reward on one product or listing. It cannot exceed the global '
             'rate.',
         fields: [
-          FieldSpec('target_type', 'Target', kind: FieldKind.select, options: ['PRODUCT', 'LISTING'], required: true),
+          FieldSpec(
+            'target_type',
+            'Target',
+            kind: FieldKind.select,
+            options: ['PRODUCT', 'LISTING'],
+            required: true,
+          ),
           FieldSpec('target_id', 'Product or listing ID', required: true),
           FieldSpec('rate_bps', 'Rate (basis points)', kind: FieldKind.number, required: true),
           FieldSpec('fixed_paise', 'Fixed part (₹)', kind: FieldKind.money, required: true),
@@ -1328,7 +1554,12 @@ final List<ScreenSpec> screens = [
         fields: [
           FieldSpec('email', 'Gmail address', required: true),
           FieldSpec('phone', 'Phone', required: true),
-          FieldSpec('expires_in_hours', 'Expires in (hours, up to 168)', kind: FieldKind.number, required: true),
+          FieldSpec(
+            'expires_in_hours',
+            'Expires in (hours, up to 168)',
+            kind: FieldKind.number,
+            required: true,
+          ),
           reason,
         ],
         showResult: true,
@@ -1380,7 +1611,13 @@ final List<ScreenSpec> screens = [
         '/v1/admin/admins/{staff_id}/capabilities',
         fields: [
           FieldSpec('capability', 'Capability', required: true),
-          FieldSpec('action', 'Action', kind: FieldKind.select, options: ['GRANT', 'REVOKE'], required: true),
+          FieldSpec(
+            'action',
+            'Action',
+            kind: FieldKind.select,
+            options: ['GRANT', 'REVOKE'],
+            required: true,
+          ),
           reason,
         ],
       ),
@@ -1433,7 +1670,10 @@ final List<ScreenSpec> screens = [
         fields: [
           FieldSpec('key', 'Flag', required: true),
           FieldSpec('value', 'On', kind: FieldKind.checkbox),
-          FieldSpec('legal_approval_ref', 'Legal approval reference (pooled capacity in production)'),
+          FieldSpec(
+            'legal_approval_ref',
+            'Legal approval reference (pooled capacity in production)',
+          ),
           reason,
         ],
         confirm: 'Change this feature flag?',
@@ -1442,8 +1682,20 @@ final List<ScreenSpec> screens = [
         'Set the capacity model',
         '/v1/admin/config',
         fields: [
-          FieldSpec('key', 'Key', kind: FieldKind.select, options: ['resale_capacity.model'], required: true),
-          FieldSpec('value', 'Value', kind: FieldKind.select, options: ['ITEM_BOUND', 'POOLED'], required: true),
+          FieldSpec(
+            'key',
+            'Key',
+            kind: FieldKind.select,
+            options: ['resale_capacity.model'],
+            required: true,
+          ),
+          FieldSpec(
+            'value',
+            'Value',
+            kind: FieldKind.select,
+            options: ['ITEM_BOUND', 'POOLED'],
+            required: true,
+          ),
           reason,
         ],
       ),
@@ -1469,7 +1721,14 @@ final List<ScreenSpec> screens = [
       ListSpec(
         'Sessions',
         '/v1/admin/auth/sessions',
-        columns: ['session_id', 'client_type', 'created_at', 'last_seen_at', 'revoke_reason', 'current'],
+        columns: [
+          'session_id',
+          'client_type',
+          'created_at',
+          'last_seen_at',
+          'revoke_reason',
+          'current',
+        ],
         paged: false,
       ),
       ListSpec(
@@ -1532,4 +1791,5 @@ Map<String, List<ScreenSpec>> get navigationGroups {
 ScreenSpec screenById(String id) => screens.firstWhere((screen) => screen.id == id);
 
 /// `{name}` placeholders in a path.
-Iterable<String> placeholders(String path) => RegExp(r'\{(\w+)\}').allMatches(path).map((match) => match.group(1)!);
+Iterable<String> placeholders(String path) =>
+    RegExp(r'\{(\w+)\}').allMatches(path).map((match) => match.group(1)!);

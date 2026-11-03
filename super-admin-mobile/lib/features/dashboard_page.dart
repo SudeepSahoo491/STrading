@@ -72,7 +72,12 @@ class _DashboardPageState extends State<DashboardPage> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: Space.sm),
-        ListCard(key: ValueKey('${spec.path}-$_generation'), spec: spec, services: widget.services, params: const {}),
+        ListCard(
+          key: ValueKey('${spec.path}-$_generation'),
+          spec: spec,
+          services: widget.services,
+          params: const {},
+        ),
       ],
     ),
   );
@@ -126,10 +131,34 @@ class _DashboardPageState extends State<DashboardPage> {
                     Icons.fact_check_outlined,
                     'verification',
                   ),
-                  _card(data, 'refunds_open', 'Open refunds and disputes', Icons.currency_exchange_outlined, 'refunds'),
-                  _card(data, 'tickets_open', 'Open tickets', Icons.support_agent_outlined, 'support'),
-                  _card(data, 'restricted_accounts', 'Accounts not active', Icons.ac_unit_outlined, 'freezes'),
-                  _card(data, 'risk_reviews_open', 'Open risk reviews', Icons.shield_outlined, 'fraud'),
+                  _card(
+                    data,
+                    'refunds_open',
+                    'Open refunds and disputes',
+                    Icons.currency_exchange_outlined,
+                    'refunds',
+                  ),
+                  _card(
+                    data,
+                    'tickets_open',
+                    'Open tickets',
+                    Icons.support_agent_outlined,
+                    'support',
+                  ),
+                  _card(
+                    data,
+                    'restricted_accounts',
+                    'Accounts not active',
+                    Icons.ac_unit_outlined,
+                    'freezes',
+                  ),
+                  _card(
+                    data,
+                    'risk_reviews_open',
+                    'Open risk reviews',
+                    Icons.shield_outlined,
+                    'fraud',
+                  ),
                   _card(
                     data,
                     'interventions_open',
@@ -152,7 +181,13 @@ class _DashboardPageState extends State<DashboardPage> {
                     'moderation',
                     const {'moderation_status': 'PENDING'},
                   ),
-                  _card(data, 'staff_awaiting_approval', 'Staff awaiting approval', Icons.badge_outlined, 'staff'),
+                  _card(
+                    data,
+                    'staff_awaiting_approval',
+                    'Staff awaiting approval',
+                    Icons.badge_outlined,
+                    'staff',
+                  ),
                   if (data['first_1000_remaining'] != null)
                     SummaryCard(
                       // The real size (10,000, D-124) is staff-only; users see "first 1000".
@@ -177,7 +212,10 @@ class _DashboardPageState extends State<DashboardPage> {
           runSpacing: Space.sm,
           children: [
             OutlinedButton(onPressed: () => _go('users'), child: const Text('Find a user')),
-            OutlinedButton(onPressed: () => _go('capacity'), child: const Text('Record an Adjustment')),
+            OutlinedButton(
+              onPressed: () => _go('capacity'),
+              child: const Text('Record an Adjustment'),
+            ),
             OutlinedButton(onPressed: () => _go('freezes'), child: const Text('Freezes & Blocks')),
             OutlinedButton(onPressed: () => _go('messages'), child: const Text('Message Box')),
           ],

@@ -31,7 +31,8 @@ class LocalGoogleAccount {
 
   /// The local test build has no real Google: the account's ID is made from its Gmail address,
   /// so only the address is asked for, as Google's own account picker would show it.
-  LocalGoogleAccount.fromEmail(String email) : this('local:${email.trim().toLowerCase()}', email.trim().toLowerCase());
+  LocalGoogleAccount.fromEmail(String email)
+    : this('local:${email.trim().toLowerCase()}', email.trim().toLowerCase());
 
   final String subject;
   final String email;
@@ -113,7 +114,11 @@ class FirebaseIdentity implements IdentityProviders {
         if (local == null) throw const IdentityFailure('Enter the local test account.');
         result = await _auth.signInWithCredential(
           GoogleAuthProvider.credential(
-            idToken: jsonEncode({'sub': local.subject, 'email': local.email, 'email_verified': true}),
+            idToken: jsonEncode({
+              'sub': local.subject,
+              'email': local.email,
+              'email_verified': true,
+            }),
           ),
         );
       } else {

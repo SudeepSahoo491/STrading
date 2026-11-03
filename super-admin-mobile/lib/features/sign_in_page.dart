@@ -171,8 +171,11 @@ class _SignInPageState extends State<SignInPage> {
             TextButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) =>
-                      RecoveryPage(transport: widget.transport, identity: widget.identity, security: widget.security),
+                  builder: (_) => RecoveryPage(
+                    transport: widget.transport,
+                    identity: widget.identity,
+                    security: widget.security,
+                  ),
                 ),
               ),
               child: const Text('Forgot your username or password?'),
