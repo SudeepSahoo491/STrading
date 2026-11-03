@@ -56,8 +56,8 @@ trademark search) **[C-5]**.
 
 | Place | Treatment |
 |---|---|
-| Launcher icon | Adaptive icon: Cyprus background layer; Sand tile-S foreground with a Tiffany edge highlight; a monochrome layer for themed icons |
-| Splash | Android 12+ system splash: Cyprus background, the Sand mark centred; no custom animation |
+| Launcher icon | The owner's official icon on a matching cream layer (D-108, superseding the Cyprus layer and tile-S concept) |
+| Splash | Sand background with the official logo, native and Flutter at the same size; a subtle one-time shadow rise (D-108) |
 | Sign-in | The wordmark above the headline on the phone-entry screen only |
 | Navigation | No logo in the bars; the brand is carried by Cyprus, Sand and the tile shape |
 | Certificates | The certificate is a server-generated PDF (D-072); restyling it is a backend change and not P11 |

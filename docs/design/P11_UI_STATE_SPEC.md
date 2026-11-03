@@ -83,7 +83,7 @@ capacity) shows whenever the server's `pending` flags are true, and disappears o
 `COMPLETED` (§62).
 
 ### 4.2 Timeline (derived only for display from `status`, `buyer_evidence_status`, `seller_evidence_status`)
-Buyer steps: **Order locked → Your payment evidence → Seller's evidence → Verification → Completed.**
+Buyer steps: **Order locked → Your payment details → Verification → Completed.** (D-121 item 6: the buyer never sees the seller's evidence; for the buyer the seller's step reads "Payment being checked".)
 Seller steps: **Buyer's payment evidence → Your evidence → Verification → Completed.**
 - Evidence statuses NONE (upcoming), SUBMITTED (current, "Submitted"), ACCEPTED (done), REJECTED
   (problem node, error, "Rejected: add new evidence" when the next action asks for it).
@@ -215,7 +215,7 @@ five-section mapping is design history). A direct staff reply in the user's tick
 | `edited` | "Edited" caption after the time |
 | ALERT kind | Read-only card with the alert icon; targeted to this user |
 | ANNOUNCEMENT kind | Info-container card; read-only |
-| Target present | Row navigates to an existing screen only (ticket thread, seller product, seller listing); order, refund, report, case and review targets have no screen yet and stay in the list |
+| Target present | Row navigates to an existing screen only (ticket thread, seller product, seller listing, order, refund; D-117); report, case and review targets have no screen and stay in the list |
 | Customer Care dot (MY) | Red dot with a light ring on the floating button while `has_unread_replies` is true; the label stays "Customer Care" and the value reads "New reply"; cleared only by the server's answer after a thread was shown |
 
 ## 12. Error codes → pattern

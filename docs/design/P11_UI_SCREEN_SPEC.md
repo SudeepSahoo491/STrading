@@ -42,9 +42,9 @@ L1-inset well, L2 elevated clay, L3 overlay. Anything not listed is L0.
 ## 1. Entry
 
 ### 1.1 Splash
-- **Route:** app start. **Layout:** the Android 12+ system splash: Cyprus background with the Sand
-  provenance-tile mark centred (R2); then a fade into Home (valid session) or phone entry. No custom animation, no loading
-  text unless the session check takes over 1 second (then a small progress indicator under the mark).
+- **Route:** app start. **Layout (D-108):** Sand background with the official logo centred, in the native
+  launch window and in Flutter at the same size; then a fade into Home (valid session) or phone entry. A slim progress bar
+  appears only if the session check takes over 1 second, and "Taking longer than usual" after 6 seconds.
 - **Data:** the stored refresh token → `POST /v1/auth/refresh`; then `GET /v1/me`.
 - **States:** integrity failure, session expired, maintenance ⚠ D-2.
 
@@ -82,20 +82,20 @@ L1-inset well, L2 elevated clay, L3 overlay. Anything not listed is L0.
 - **States:** `REFERRAL_UNAVAILABLE` (inline, continue without stays available).
 - **Notes:** no referral-code field exists anywhere (D-069).
 
-### 1.6 Terms gate ⚠ D-1
+### 1.6 Terms gate (D-109)
 - **Layout:** `headline-m` "Before you continue" · a list group of the required documents from
-  `terms_required` (each row: document name, version, a "Read" or "Accepted" pill) · the
+  `terms_required` (each row: document name, version, a "Read now" or "Read" pill) · the
   behaviour-rules summary card (12h/48h/24h deductions, the 4-point intervention, the false-UTR
-  rule, referral accountability, UI_SPEC §2) · primary "Accept and continue" (enabled once every
-  document is accepted) · text button "Not now" (marketplace features stay blocked, §0A).
+  rule, referral accountability, UI_SPEC §2) · primary "Accept & Continue" (enabled once every
+  document has been read to the end). There is no "Not now" (owner, D-109).
 - **Data:** `GET /v1/me` (`terms_required`), `POST /v1/consents` per document.
-- **Notes:** the document text has no API yet (D-1).
+- **Notes:** the text comes from `GET /v1/legal-documents/{document_type}`.
 
-### 1.7 Terms reader ⚠ D-1
+### 1.7 Terms reader (D-109)
 - **Layout:** sub-page bar with the document name · the text in `body-l`, max 70 characters per
-  line · a sticky bar with "Accept" that enables only after scrolling to the end (UI_SPEC §2), with
-  a hint "Scroll to the end to accept".
-- **Data:** pending D-1.
+  line · a sticky bar with "I have read this" that enables only after scrolling to the end (UI_SPEC §2),
+  with a hint "Scroll to the end to continue".
+- **Data:** `GET /v1/legal-documents/{document_type}`.
 
 ### 1.8 Maintenance ⚠ D-2
 FullScreenState: maintenance illustration, `display` title, the server text, "Try again".
@@ -123,7 +123,7 @@ action in words and a chevron.
 - **Data:** `GET /v1/notifications`, `POST /v1/notifications/{id}/read` on open.
 - **States:** empty ("No messages" illustration), offline.
 - **Notes:** nothing is editable except marking read (D-078). Push text never carries amounts.
-- **As built (G3, D-101, D-102):** one list, no section tabs; direct Customer Care ticket replies are not Message Box rows (the server neither lists nor counts them; they are read in the ticket, and MY's Customer Care button shows a red dot while one is unread); read on open, confirmed by the server; a ticket opens the Customer Care thread, a product or listing the seller's screen; other targets stay in the Message Box.
+- **As built (G3, D-101, D-102):** one list, no section tabs; direct Customer Care ticket replies are not Message Box rows (the server neither lists nor counts them; they are read in the ticket, and MY's Customer Care button shows a red dot while one is unread); read on open, confirmed by the server; a ticket opens the Customer Care thread, a product or listing the seller's screen, an order or refund its own screen (D-117); other targets stay in the Message Box.
 
 ### 2.3 Offline
 The offline banner and OfflineState (state spec §2).
@@ -137,9 +137,8 @@ The offline banner and OfflineState (state spec §2).
      on HOME (D-065).
   3. TextTabs **Bought · Sold · Listed**.
   4. Bought rows: thumbnail or type tile, title, purchase price (money), date, licence pill, and
-     the resale-eligibility badge **only when the API supplies it** ⚠ D-4.
-  5. Sold rows: title, sale price (money), date, status pill (the order status; the settlement
-     status needs a contract addition ⚠ D-4).
+     the resale-eligibility line from the server (D-116).
+  5. Sold rows: title, sale price (money), date, the settlement status (D-116), status pill.
   6. Listed rows: title, asking price (money), listing status pill (state spec §5).
 - **Data:** `GET /v1/me`, `GET /v1/rewards/summary`, `GET /v1/orders?role=BUYER|SELLER`,
   `GET /v1/owned-items`, `GET /v1/listings/my`.
@@ -183,14 +182,13 @@ review it." (UI_SPEC §5) only; *owner change 2026-10-11 (D-095): the line that 
 the product is illegal is no longer shown.*
 **Data:** `POST /v1/products/{id}/report`.
 
-### 4.5 Buy confirmation sheet ⚠ D-5
+### 4.5 Buy confirmation sheet (D-110)
 - **Layout:** title "Confirm purchase" · product title · price (`amount-l`, money) · **payment
-  route** RadioCards for the routes the listing offers (`payment_routes`: Bank, UPI, QR), because
-  the route is frozen when the order is created (D-062) · reward row: credit glyph, the amount,
-  "Pending until verified" with a `schedule` icon · licence terms version · checkbox accepting the
-  terms · primary "Lock order".
+  method** cards for the routes the server offers (`payment_routes`: Bank Transfer, UPI ID, Scan QR
+  Code), because the route is frozen when the order is created (D-062) · reward row: credit glyph,
+  the amount, "Pending until verified" with a `schedule` icon · primary "Continue to payment".
 - **Data:** `POST /v1/orders` (idempotent).
-- **States:** taken by another buyer, cancellation or order limits, step-up, integrity, restricted.
+- **States:** "Order already locked.", route gone (choices refresh, never swapped), cancellation or order limits, step-up, integrity, restricted.
 
 ## 5. Checkout (UI_SPEC §6)
 
@@ -377,7 +375,7 @@ Empty: "No purchases yet" with the seal illustration.
 ### 8.5 Owned item detail
 Title, type, licence pill, licence ID (`mono-id`), acquired date · primary "Open" (disabled with
 the reason unless `can_open`) · "View certificate" · "Sell this item" only when the backend reports
-eligibility ⚠ D-4 (otherwise the reason, UI_SPEC §7). No download, share or export controls
+`resale_eligible` (D-116; otherwise the reason, UI_SPEC §7). No download, share or export controls
 anywhere (D-071). **Data:** `GET /v1/owned-items/{id}`, `POST …/sync-access`.
 
 ### 8.6 Viewers 🔒 (ViewerScaffold, dark)

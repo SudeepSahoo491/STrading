@@ -47,7 +47,7 @@ Splash → (session valid?) → Home
   - Errors: invalid format; "This username is not available" (a case-insensitive match, or a name reserved against staff/system/platform impersonation; the app never shows why, Q-039/D-067).
   - There is no username-change option anywhere in the consumer app.
 - **Referral (D-069):** there is **no referral-code field**. Only when the app was opened from a referrer's link, a card shows "You were invited by su***p" with **Confirm referral** and **Continue without referral**. Nothing is recorded unless the user taps Confirm. A referral cannot be added after the account exists.
-- **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. Declining blocks marketplace features (§0A).
+- **Terms gate:** the terms, privacy policy and **behaviour rules** (12h/48h/24h deductions, 4-point intervention, false-UTR rule, referral accountability) must be scrolled and accepted. There is no "Not now": nobody passes without accepting (owner, D-109).
 - **Account restricted states:** FROZEN / BLOCKED / SUSPENDED screens with the reason category and a Customer Care entry.
 
 ## 3. Navigation (§23)
@@ -56,7 +56,7 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 - **Active-order strip (D-088):** on HOME and BUY, a compact strip appears whenever one of the user's orders needs their action (from the backend `next_action`), linking to that order.
 - **SELL tab:** opens the Sell hub (§7).
 - **Offline (§30):** a banner "You're offline". BUY, SELL and TEAM show an offline state. In MY, only **Owned Things** stays visible: the list may show cached titles, but no item opens or plays offline ("Connect to the internet to open this item"). Discovery and new marketplace content do not load. V1 has no offline viewing, and it is never added without an explicitly approved policy (D-071). *(D-099: items already delivered to this phone open offline from the encrypted store, including video and audio; titles and types stay visible; the certificate stays online only; with no network at start the app opens a restricted offline library for the last account.)*
-- **Maintenance mode** (remote config) shows a full-screen notice.
+- **Maintenance mode** (remote config) shows a full-screen notice with the server's text and "Try again", plus "Open my orders" so a running order can still be finished (D-119 item 5). A refused action shows the same text.
 
 ## 4. HOME (§24)
 - **Header:** username, UID, `•••1234`.
@@ -86,11 +86,11 @@ Bottom navigation, 5 tabs: **HOME · BUY · SELL · TEAM · MY**.
 
 ## 6. Checkout / manual payment flow (§14, §15, §62, §63)
 ```
-BUY NOW → confirm sheet (price, reward "pending until verified", licence terms version, accept)
+BUY NOW → confirm sheet (price, reward "pending until verified", licence, choose a payment method, "Continue to payment"; D-110)
  → POST /orders → [ORDER_LOCKED] countdown (lock_expires_at)
      (ORDER_LOCKED and PAYMENT_INSTRUCTION_SHOWN are UI labels for the stored AWAITING_BUYER_EVIDENCE state, D-055)
  → Payment instruction screen [PAYMENT_INSTRUCTION_SHOWN]
-     Route tabs: Bank | UPI (only routes the backend returned)
+     *(D-110: no tabs. The method is chosen in the Buy sheet, then only the frozen route is shown.)*
      Bank: amount, beneficiary name, account number, IFSC, order ID   — each with Copy
      UPI:  amount, UPI ID/VPA, QR (if configured), order ID            — Copy
      (No in-app UPI payment launch/intent: not in the PDF, and §90 warns against embedding UPI flows. It could only be added after Q-001 and owner approval.)
@@ -137,14 +137,14 @@ BUY NOW → confirm sheet (price, reward "pending until verified", licence terms
 7. **Price:** as the user types, a debounced call to `POST /v1/listings/resale-preview` shows "Maximum price you can set: ₹X" and the rule explanation. X is the server's effective maximum: the lower of ₹10,000 and the account's available listing limit, for ORIGINAL and RESALE alike (D-049 items 1 and 12). This is the **only** screen that shows the complete available capacity: purchase value + purchase reward + confirmed referral commission + the ₹5 successful-sale rewards (owner, D-065 item 1), worded as a listing limit ("Maximum listing value available: ₹X" is also acceptable). The app never computes X. At ₹5,000 or more the server asks for OTP step-up before creating or publishing the listing (`STEP_UP_REQUIRED`, D-064/D-065). Over the limit: an inline error "Price exceeds your maximum of ₹X" (`PRICE_LIMIT_EXCEEDED`, §76). Below ₹101: "The minimum price is ₹101" (`PRICE_BELOW_MINIMUM`).
 8. **Manual payment destination:** choose from saved destinations (up to 5), or add one (step-up OTP). There is no approval step (D-062 item 2, D-064 item 2). Status chips: Active / Unavailable. A destination an open order depends on cannot be deleted (D-064 item 2e). The screen explains that the buyer sees only the destination chosen for their order. **Built in P6, not P5** (D-049 item 8).
 9. **Preview listing:** as buyers will see it.
-10. **Submit for moderation:** "Submitted — you'll be notified when approved" (message box). Needed for a new ORIGINAL product. A RESALE of an already-authorized product skips this step (D-049 item 6).
+10. **Submit:** an ORIGINAL product goes straight on to its price (D-118). A LICENSED_RESALE product waits for review: "Submitted — you'll be notified when approved" (message box). A RESALE of an already-authorized product skips this step (D-049 item 6).
 11. **Publish:** after approval. It can fail with an explanation if eligibility changed (behaviour restriction, frozen product, fraud hold). While checks that arrive in P8 are pending, the listing shows "Awaiting checks" (`PENDING_CONTROLS`) and buyers cannot see it (D-051 item 3).
 
 **Editing a resale listing:** the title, description and display fields can change without new moderation; the underlying file or content never changes through an edit (D-049 item 6).
 
 **Resale entry point:** from Home › Bought or Owned Things, "Sell this item" appears only when the backend reports `resale_eligible = true`. Otherwise the reason is shown ("Your licence does not permit resale").
 
-**Seller active order view (§18, §28):** order ID, amount, the selected destination with Copy, buyer evidence status, seller evidence status, **seller evidence deadline countdown**, and a warning about behaviour deductions (12h/48h/+24h). The seller submits UTR + screenshot/confirmation here.
+**Seller active order view (§18, §28):** order ID, amount, the selected destination with Copy, buyer evidence status, seller evidence status, **seller evidence deadline countdown**, and a warning about behaviour deductions (12h/48h/+24h). The seller submits UTR + screenshot/confirmation here. **Late window (D-119):** between 12 h and 16 h the screen says when late evidence opens and offers no submit button; from 16 h to 64 h it shows the window's end and "Late evidence is always checked by our team before the sale completes."; after 64 h it shows the server's waiting state. A buyer whose order expired or was cancelled sees "I paid. Ask for help", which opens a Customer Care ticket linked to the order.
 
 ## 8. TEAM (§19, §29)
 - **Top:** referral code, Copy, Share referral link.

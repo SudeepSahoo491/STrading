@@ -1,5 +1,7 @@
 # STrading — Database Model (logical design)
 
+> **P11A (D-106, migration `0016_android_admin_sessions`):** `core.admin_devices`, `core.admin_session_tokens`, `core.admin_sessions.device_id`, revoke reasons `REFRESH_REUSE` and `DEVICE_REVOKED`, recovery status `EXPIRED`.
+
 Derived from `STrading.pdf` §3, §5, §6, §12, §17, §18, §19–§21A, §30, §32, §33, §37, §51–§58, §67, §88 and §89. **This is a design document, not a migration.** Physical DDL is written in Phase 2 onward.
 
 - Tables named in the PDF are marked **(PDF)**.
