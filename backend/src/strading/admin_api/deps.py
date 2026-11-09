@@ -23,13 +23,18 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Final
 
 from fastapi import Depends, Request
+from sqlalchemy import select
 
 from strading.audit.writer import record_audit
+from strading.auth.security_log import security_event
 from strading.auth.staff import StaffPrincipal
+from strading.core.client_ip import client_ip as resolve_client_ip
 from strading.core.errors import AppError, ErrorCode
 from strading.core.request_context import bind_audit_client
 from strading.db.engine import Database
+from strading.db.models.staff import AdminUser
 from strading.staff import sessions
+from strading.staff.iap import iap_identity
 from strading.staff.permissions import Capability, has_capability
 from strading.staff.services import StaffServices
 from strading.staff.sessions import StaffContext
@@ -93,8 +98,27 @@ async def staff_context(request: Request) -> StaffContext:
         context = await sessions.authenticate(database(request), services, token)
     else:
         raise AppError(ErrorCode.UNAUTHENTICATED)
+    iap = iap_identity(request.scope)
+    if iap is not None:
+        await _require_own_google_account(database(request), context, iap.subject)
     setattr(request.state, _CONTEXT_STATE, context)
     return context
+
+
+async def _require_own_google_account(db: Database, context: StaffContext, subject: str) -> None:
+    """Behind IAP, a session is usable only from one of its holder's own Google accounts
+    (D-127): a stolen session token presented through someone else's IAP access is refused."""
+    async with db.transaction() as session:
+        row = (
+            await session.execute(
+                select(AdminUser.primary_google_subject, AdminUser.secondary_google_subject).where(
+                    AdminUser.id == context.admin_user_id
+                )
+            )
+        ).one_or_none()
+    if row is None or subject not in (row.primary_google_subject, row.secondary_google_subject):
+        security_event("admin.iap_account_mismatch", staff_public_id=context.staff_public_id)
+        raise AppError(ErrorCode.UNAUTHENTICATED)
 
 
 async def staff_principal_id(request: Request) -> str:
@@ -162,20 +186,23 @@ def signed_in(*, step_up: bool = False) -> Callable[..., Awaitable[StaffContext]
     return dependency
 
 
-def client_ip(request: Request) -> str:
-    # Behind the load balancer and IAP (P12) the trusted proxy sets the address; locally it is
-    # the socket peer. Only used as a rate-limit identity (hashed), never stored.
-    return request.client.host if request.client else "unknown"
+def client_ip(request: Request) -> str | None:
+    # The address behind the trusted proxies (F1); only a rate-limit identity (hashed), never
+    # stored. ``None`` when it cannot be resolved.
+    return resolve_client_ip(request, staff_services(request).settings.trusted_proxy_hops)
 
 
 async def public_flow(request: Request) -> StaffServices:
     services = staff_services(request)
-    await services.rate_limiter.hit(
-        "admin.auth.ip",
-        client_ip(request),
-        limit=services.settings.admin_auth_limit_per_ip_per_hour,
-        window_seconds=3600,
-    )
+    ip = client_ip(request)
+    if ip is not None:
+        # An unknown address is not one shared bucket (F1); the per-account limits still apply.
+        await services.rate_limiter.hit(
+            "admin.auth.ip",
+            ip,
+            limit=services.settings.admin_auth_limit_per_ip_per_hour,
+            window_seconds=3600,
+        )
     return services
 
 

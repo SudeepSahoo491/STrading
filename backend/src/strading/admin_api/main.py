@@ -5,8 +5,8 @@ Run with the factory: ``uvicorn --factory strading.admin_api.main:create_admin_a
 A separate service from the consumer API, with its own database role (``strading_staff``),
 its own sessions and its own routes under ``/v1/admin``; the consumer API serves none of them
 and the admin API serves no consumer route. Consumer tokens are never accepted here.
-In the cloud it runs as its own Cloud Run service behind IAP (P12); until IAP verification
-exists there, staging and prod keep it unavailable (fail closed).
+In every cloud environment it runs as its own Cloud Run service behind IAP, and every request
+except the health probes must carry a valid IAP assertion (``staff.iap``; D-127 item 4).
 
 It also serves the built admin web (``STRADING_ADMIN_WEB_DIST_DIR``) from the same origin, with
 the security headers of ``admin_api.security`` on every response.
@@ -23,6 +23,7 @@ from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
 from strading.core.health import ReadinessCheck
 from strading.payments.vault import build_vault
+from strading.staff.iap import IAP_NOT_REQUIRED_ENVIRONMENTS, IapMiddleware
 from strading.staff.services import build_staff_services
 from strading.storage.services import build_storage_services
 
@@ -55,7 +56,16 @@ def create_admin_api_app(settings: Settings | None = None) -> FastAPI:
         closers=(services.close,) if services is not None else (),
         interactive_docs=False,
         # Every response (errors included) gets the headers; cross-site writes stop here.
-        middleware=(Middleware(AdminSecurityMiddleware, settings=settings),),
+        # The security headers wrap everything (IAP refusals included); then IAP: without a valid
+        # assertion no route runs (cloud environments only).
+        middleware=(
+            Middleware(AdminSecurityMiddleware, settings=settings),
+            Middleware(
+                IapMiddleware,
+                required=settings.env not in IAP_NOT_REQUIRED_ENVIRONMENTS,
+                verifier=services.iap if services is not None else None,
+            ),
+        ),
     )
     app.state.staff_services = services
     # Staff view evidence through short-lived signed URLs (P6 storage) and finalize approved

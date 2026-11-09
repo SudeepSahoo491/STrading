@@ -954,8 +954,12 @@ class AuthService:
         )
 
     async def _limit_ip(self, bucket: str, ip: str | None) -> None:
+        if ip is None:
+            # An unresolved address is never one shared bucket for every caller (F1); the
+            # per-phone and per-account limits still apply.
+            return
         await self._s.rate_limiter.hit(
-            bucket, ip or "unknown", limit=self._s.limits.per_ip_per_hour, window_seconds=_HOUR
+            bucket, ip, limit=self._s.limits.per_ip_per_hour, window_seconds=_HOUR
         )
 
     async def _verified_identity(self, token: str) -> VerifiedPhoneIdentity:

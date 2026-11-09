@@ -33,6 +33,7 @@ from strading.db.models.staff import AdminAuthFlow, AdminSecurityAlert
 from strading.staff import android, flows, invitations, recovery
 from strading.staff import auth as staff_auth
 from strading.staff.flows import FlowRefused, FlowState
+from strading.staff.iap import iap_identity
 from strading.staff.permissions import capabilities_of
 from strading.staff.services import StaffServices
 from strading.staff.sessions import IssuedSession, StaffContext
@@ -500,9 +501,19 @@ async def phone_step(body: PhoneStepIn, services: PublicFlow, db: Db) -> Success
 
 
 @router.post("/auth/flow/google", response_model=SuccessEnvelope[StepOut], responses=_ERRORS)
-async def google_step(body: GoogleStepIn, services: PublicFlow, db: Db) -> SuccessEnvelope[StepOut]:
+async def google_step(
+    body: GoogleStepIn, request: Request, services: PublicFlow, db: Db
+) -> SuccessEnvelope[StepOut]:
+    iap = iap_identity(request.scope)
+
     async def action(session: AsyncSession, flow: AdminAuthFlow) -> FlowState:
-        return await flows.verify_google_step(session, services, flow, body.google_id_token)
+        return await flows.verify_google_step(
+            session,
+            services,
+            flow,
+            body.google_id_token,
+            iap_subject=iap.subject if iap is not None else None,
+        )
 
     return success(_step_out(await _flow_step(db, services, body.flow_token, "GOOGLE", action)))
 

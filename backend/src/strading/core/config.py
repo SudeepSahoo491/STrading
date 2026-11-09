@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     idempotency_retention_hours: int = Field(default=168, ge=24, le=24 * 90)
     # PDF §49 request size limit (D-046): JSON bodies only; files use signed URLs (P4).
     max_request_body_bytes: int = Field(default=65_536, ge=1_024, le=1_048_576)
+    # The client address behind Google's proxies (D-127, F1; ``strading.core.client_ip``): the
+    # position of the client in X-Forwarded-For counted from the right. 0 = the socket peer
+    # (local and test only); 1 = Cloud Run directly; 2 = the external load balancer.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=4)
 
     # ---- identity and sessions (P3: D-005, D-027, D-042, D-043, D-044) ----
     firebase_project_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{4,29}$")
@@ -105,6 +109,11 @@ class Settings(BaseSettings):
     # Local/test only: RSA private key (PEM; one line with literal "\n" is accepted) that
     # signs URLs for the emulator. The cloud signs with IAM signBlob via workload identity (P12).
     storage_signing_key: SecretStr | None = None
+    # Cloud only (D-127, F4): the service's own identity, which signs URLs through IAM signBlob.
+    storage_signer_email: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z0-9-]{4,29}@[a-z][a-z0-9-]{4,29}\.iam\.gserviceaccount\.com$",
+    )
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     preview_url_ttl_seconds: int = Field(default=300, ge=60, le=3600)
     # Engineering defaults (D-047 items 2 and 3): abuse limits, not business limits.
@@ -155,6 +164,16 @@ class Settings(BaseSettings):
     admin_android_access_ttl_seconds: int = Field(default=600, ge=60, le=900)
     # A refresh whose response was lost may be retried, with a new signature, this long (D-106).
     admin_android_refresh_grace_seconds: int = Field(default=60, ge=0, le=120)
+    # IAP in front of the admin API (D-127 item 4, F2/F3): the exact JWT audience, for Cloud Run
+    # ``/projects/<number>/locations/<region>/services/<name>`` or, behind the load balancer,
+    # ``/projects/<number>/global/backendServices/<id>``. Required outside local and test.
+    admin_iap_audience: str | None = Field(
+        default=None,
+        pattern=(
+            r"^/projects/[0-9]{1,20}/(locations/[a-z0-9-]{2,30}/services/[a-z][a-z0-9-]{0,62}"
+            r"|global/backendServices/[0-9]{1,20})$"
+        ),
+    )
     admin_flow_ttl_seconds: int = Field(default=600, ge=120, le=1800)
     # The admin web's origin(s); same-origin requests are always allowed (CSRF defence, §49).
     admin_allowed_origins: frozenset[str] = frozenset()
@@ -201,6 +220,9 @@ class Settings(BaseSettings):
                 raise ValueError("STRADING_ADMIN_ALLOWED_ORIGINS must list plain origins.")
             if self.env in _HARDENED_ENVIRONMENTS and not origin.startswith("https://"):
                 raise ValueError("The admin web origin must use HTTPS in staging and prod.")
+        if self.trusted_proxy_hops == 0 and self.env not in _EMULATOR_ENVIRONMENTS:
+            # In the cloud the socket peer is Google's proxy: every user would share one IP.
+            raise ValueError("STRADING_TRUSTED_PROXY_HOPS is required outside local and test.")
         return self
 
     @property

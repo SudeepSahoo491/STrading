@@ -51,6 +51,7 @@ from strading.auth.service import (
     SignedIn,
     TokenBundle,
 )
+from strading.core.client_ip import client_ip as resolve_client_ip
 from strading.core.envelope import SuccessEnvelope, success
 from strading.referrals.views import ReferralPreviewOut
 
@@ -62,7 +63,8 @@ _SESSION_ERRORS = error_responses(401, 404, 503)
 
 
 def client_ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
+    """The caller's address behind the trusted proxies, or ``None`` (F1)."""
+    return resolve_client_ip(request, request.app.state.settings.trusted_proxy_hops)
 
 
 def _no_store(response: Response) -> None:

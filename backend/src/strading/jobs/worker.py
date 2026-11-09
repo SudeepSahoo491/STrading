@@ -33,9 +33,11 @@ logger = logging.getLogger(__name__)
 
 
 def _deletion_store(settings: JobsSettings) -> DeletionStore | None:
-    if settings.storage_emulator_host is None:
-        return None
-    return GcsContentStore(emulator_host=settings.storage_emulator_host)
+    if settings.env in {"local", "test"}:
+        if settings.storage_emulator_host is None:
+            return None  # local runs without the emulator delete nothing
+        return GcsContentStore(emulator_host=settings.storage_emulator_host)
+    return GcsContentStore(emulator_host=None)  # the cloud: the worker's own identity (F5)
 
 
 async def run(settings: JobsSettings, *, once: bool) -> None:

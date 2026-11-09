@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from pydantic import SecretStr, ValidationError
 
 from strading.auth.tokens import generate_signing_key_pem
 from strading.core.config import Settings
@@ -25,6 +26,7 @@ from strading.products.policies import ArchiveRules
 from strading.storage.services import build_storage_services
 from strading.storage.signing import (
     CONTENT_LENGTH_RANGE,
+    IamUrlSigner,
     LocalRsaUrlSigner,
     generate_rsa_signing_key_pem,
     load_rsa_signing_key,
@@ -286,22 +288,54 @@ def test_signing_keys_must_be_rsa() -> None:
     assert "\n" in load_rsa_signing_key(one_line)
 
 
-def test_storage_is_unavailable_outside_local_and_test_until_p12() -> None:
+def test_cloud_storage_needs_the_service_identity_and_never_a_local_key() -> None:
     services, problems = build_storage_services(
         Settings(
             env="dev",
+            trusted_proxy_hops=1,
             storage_bucket_quarantine="aaa",
             storage_bucket_approved="bbb",
             storage_bucket_previews="ccc",
         )
     )
     assert services is None
-    assert any("signBlob" in p for p in problems)
+    assert "STRADING_STORAGE_SIGNER_EMAIL" in problems
     services, problems = build_storage_services(make_settings(storage_bucket_previews=None))
     assert services is None
     assert "STRADING_STORAGE_BUCKET_PREVIEWS" in problems
     services, _ = build_storage_services(make_settings())
     assert services is not None  # test runs generate a key
+    with pytest.raises(ValidationError, match="local"):
+        Settings(
+            env="dev",
+            trusted_proxy_hops=1,
+            storage_signing_key=SecretStr(generate_rsa_signing_key_pem()),
+        )
+
+
+def test_iam_signer_signs_v4_urls_as_the_service_identity() -> None:
+    from google.auth import crypt  # noqa: PLC0415
+
+    email = "strading-api@strading-dev-uniqueid.iam.gserviceaccount.com"
+    fake = crypt.RSASigner.from_string(generate_rsa_signing_key_pem(), key_id="k")  # type: ignore[no-untyped-call]
+    signer = IamUrlSigner(email, signer=fake)
+    upload = signer.signed_put(
+        bucket="q-bucket",
+        key="u/1",
+        content_type="image/png",
+        max_bytes=10,
+        ttl=timedelta(minutes=5),
+    )
+    assert upload.url.startswith("https://storage.googleapis.com/q-bucket/u/1?")
+    assert (
+        "X-Goog-Credential=strading-api%40strading-dev-uniqueid.iam.gserviceaccount.com"
+        in upload.url
+    )
+    assert "x-goog-content-length-range" in upload.url
+    assert upload.headers["x-goog-content-length-range"] == "0,10"
+    url = signer.signed_get(bucket="p-bucket", key="v/2", ttl=timedelta(minutes=5))
+    assert url.startswith("https://storage.googleapis.com/p-bucket/v/2?")
+    assert "X-Goog-Signature=" in url
 
 
 @pytest.mark.parametrize("env", ["dev", "staging", "prod"])
@@ -331,3 +365,30 @@ def test_signed_url_parameters_are_masked_in_logs() -> None:
     assert "abcdef0123" not in masked
     assert "svc%40x" not in masked
     assert "X-Goog-Expires=900" in masked
+
+
+def test_cloud_content_store_uses_the_runtime_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from strading.owned import content_store  # noqa: PLC0415
+
+    made: list[dict[str, object]] = []
+
+    class FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            made.append(kwargs)
+
+    monkeypatch.setattr("strading.owned.content_store.storage.Client", FakeClient)
+    store = content_store.build_content_store(Settings(env="dev", trusted_proxy_hops=1))
+    assert isinstance(store, content_store.GcsContentStore)
+    assert made == [{}]  # default credentials: no key file, no emulator
+
+
+def test_cloud_content_store_without_identity_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from strading.owned import content_store  # noqa: PLC0415
+
+    def no_identity(**_: object) -> None:
+        raise RuntimeError("no default credentials")
+
+    monkeypatch.setattr("strading.owned.content_store.storage.Client", no_identity)
+    assert content_store.build_content_store(Settings(env="dev", trusted_proxy_hops=1)) is None

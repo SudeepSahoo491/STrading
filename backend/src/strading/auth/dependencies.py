@@ -31,6 +31,7 @@ from strading.auth.context import AuthContext
 from strading.auth.integrity import IntegrityVerdict
 from strading.auth.service import AuthService, require_integrity
 from strading.auth.services import AuthServices
+from strading.core.client_ip import client_ip
 from strading.core.errors import AppError, ErrorCode
 
 logger = logging.getLogger(__name__)
@@ -110,9 +111,14 @@ async def enforce_refresh_ip_limit(request: Request) -> None:
     windowed because of carrier-grade NAT; the shared limiter keys it by a hash of the address
     and fails closed with ``503`` when Redis is unreachable."""
     services = auth_services(request)
+    ip = client_ip(request, services.settings.trusted_proxy_hops)
+    if ip is None:
+        # Unknown address: never one shared bucket for everyone (F1). The refresh token's own
+        # single use and reuse detection still apply.
+        return
     await services.rate_limiter.hit(
         REFRESH_IP_BUCKET,
-        request.client.host if request.client else "unknown",
+        ip,
         limit=services.settings.auth_refresh_limit_per_ip,
         window_seconds=services.settings.auth_refresh_window_seconds,
     )

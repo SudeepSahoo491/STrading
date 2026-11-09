@@ -23,8 +23,8 @@ class JobsSettings(BaseSettings):
     log_json: bool = True
     database_url: SecretStr
     jobs_poll_interval_seconds: float = Field(default=5.0, gt=0, le=300)
-    # D-099 retention pass: the storage emulator, local and test only. Cloud storage identity
-    # arrives in P12; until then the pass deletes nothing outside those environments.
+    # D-099 retention pass: the storage emulator in local and test; in the cloud the worker's own
+    # service identity (D-127, F5).
     storage_emulator_host: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.:-]+$")
 
     @model_validator(mode="after")

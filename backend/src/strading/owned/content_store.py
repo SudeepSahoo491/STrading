@@ -3,8 +3,8 @@
 The API streams the bytes itself, so the app never receives a bucket name, an object key or a
 storage URL of any kind (owner D-071: "never expose raw GCS/object-storage URLs"). Locally the
 store talks to the storage emulator; in the cloud it will use the API's own service identity
-(P12). Until then ``build_content_store`` returns ``None`` outside local and test, and opening
-content answers ``503`` (fail closed).
+(D-127, F5): it reads only the approved bucket its IAM grant allows. Without a configured
+store, opening content answers ``503`` (fail closed).
 
 The Google client is synchronous, so each chunk is read in a thread, pinned to the object
 generation seen when the size was read.
@@ -13,6 +13,7 @@ generation seen when the size was read.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Final, Protocol
@@ -25,6 +26,7 @@ from strading.core.config import Settings
 from strading.owned.retention import StorageDeleteError
 
 CHUNK_BYTES: Final = 1024 * 1024
+logger = logging.getLogger(__name__)
 
 
 class ContentUnavailableError(Exception):
@@ -48,12 +50,15 @@ class ContentStore(Protocol):
 class GcsContentStore:
     """Reads originals for delivery and, in the retention pass only, deletes them (D-099)."""
 
-    def __init__(self, *, emulator_host: str) -> None:
-        self._client = storage.Client(
-            project="local",
-            credentials=AnonymousCredentials(),  # type: ignore[no-untyped-call]
-            client_options={"api_endpoint": emulator_host},
-        )
+    def __init__(self, *, emulator_host: str | None) -> None:
+        if emulator_host is not None:
+            self._client = storage.Client(
+                project="local",
+                credentials=AnonymousCredentials(),  # type: ignore[no-untyped-call]
+                client_options={"api_endpoint": emulator_host},
+            )
+        else:  # the cloud: the runtime's own service identity, never a key file
+            self._client = storage.Client()
 
     async def stat(self, bucket: str, key: str) -> StoredObject:
         def work() -> StoredObject:
@@ -105,6 +110,12 @@ class GcsContentStore:
 
 
 def build_content_store(settings: Settings) -> ContentStore | None:
-    if settings.emulators_allowed and settings.storage_emulator_host is not None:
+    if settings.emulators_allowed:
+        if settings.storage_emulator_host is None:
+            return None  # local without the emulator: content stays unavailable
         return GcsContentStore(emulator_host=settings.storage_emulator_host)
-    return None  # cloud identity arrives in P12; content stays unavailable until then
+    try:
+        return GcsContentStore(emulator_host=None)
+    except Exception:  # no runtime identity: unavailable (503), never a fallback
+        logger.exception("content_store_unavailable")
+        return None

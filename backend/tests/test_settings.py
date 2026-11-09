@@ -16,6 +16,7 @@ def test_reads_prefixed_environment_variables(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("STRADING_ENV", "dev")
     monkeypatch.setenv("STRADING_LOG_LEVEL", "WARNING")
     monkeypatch.setenv("STRADING_REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setenv("STRADING_TRUSTED_PROXY_HOPS", "1")
 
     settings = Settings()
 
@@ -71,7 +72,8 @@ def test_invalid_service_name_is_rejected() -> None:
 def test_docs_default_per_environment(env: str, enabled: bool) -> None:
     # Hardened environments require a database URL; the engine never connects in this test.
     database_url = "postgresql+asyncpg://nobody@127.0.0.1:1/none" if env == "prod" else None
-    settings = Settings(env=env, database_url=database_url, redis_url=None)  # type: ignore[arg-type]
+    hops = 0 if env == "local" else 1
+    settings = Settings(env=env, database_url=database_url, redis_url=None, trusted_proxy_hops=hops)  # type: ignore[arg-type]
     assert settings.api_docs_enabled is enabled
 
     with TestClient(create_api_app(settings)) as client:

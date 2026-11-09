@@ -7,9 +7,10 @@ and the IAP check. If a piece is missing, staff authentication is **unavailable*
 answer ``503`` and readiness fails, so a misconfigured admin API never receives traffic. Only
 the names of missing settings are logged, never values.
 
-**IAP (D-013).** In the cloud, Identity-Aware Proxy sits in front of the admin host and its
-signed header is verified here. The verifier needs the cloud project (P12); until then staging
-and prod refuse every admin request (fail closed). Local and test runs have no IAP.
+**IAP (D-013, D-127 item 4).** In every cloud environment (DEV included, the same as STAGING)
+Identity-Aware Proxy sits in front of the admin host and ``staff.iap`` verifies its signed header
+on every request. Without ``STRADING_ADMIN_IAP_AUDIENCE`` staff authentication is unavailable
+(fail closed). Local and test runs have no IAP.
 """
 
 from __future__ import annotations
@@ -24,11 +25,11 @@ from strading.auth.phone import PhoneVault, decode_key, generate_key
 from strading.auth.rate_limit import MemoryRateLimiter, RateLimiter, RedisRateLimiter
 from strading.core.config import Settings
 from strading.staff.crypto import StaffSecretVault
+from strading.staff.iap import IAP_NOT_REQUIRED_ENVIRONMENTS, IapVerifier
 
 logger = logging.getLogger(__name__)
 
 Clock = Callable[[], datetime]
-IAP_NOT_REQUIRED_ENVIRONMENTS = frozenset({"local", "test", "dev"})
 
 
 def utc_now() -> datetime:
@@ -49,6 +50,7 @@ class StaffServices:
     android_session_lifetime: timedelta = timedelta(hours=12)
     android_access_ttl: timedelta = timedelta(minutes=10)
     android_refresh_grace: timedelta = timedelta(seconds=60)
+    iap: IapVerifier | None = None
     clock: Clock = utc_now
 
     @property
@@ -105,9 +107,12 @@ def build_staff_services(settings: Settings) -> tuple[StaffServices | None, list
         identity = FirebaseTokenVerifier(project_id=settings.firebase_project_id)
     if settings.redis_url is None and not settings.emulators_allowed:
         problems.append("STRADING_REDIS_URL")
+    iap: IapVerifier | None = None
     if settings.env not in IAP_NOT_REQUIRED_ENVIRONMENTS:
-        # The IAP header verifier needs the cloud project and arrives in P12 (fail closed).
-        problems.append("IAP verification (not available before P12)")
+        if settings.admin_iap_audience is None:
+            problems.append("STRADING_ADMIN_IAP_AUDIENCE")
+        else:
+            iap = IapVerifier(audience=settings.admin_iap_audience)
     if problems or keys is None or identity is None:
         logger.warning("staff_auth_unavailable", extra={"missing_settings": problems})
         return None, problems
@@ -134,6 +139,7 @@ def build_staff_services(settings: Settings) -> tuple[StaffServices | None, list
             android_session_lifetime=timedelta(seconds=settings.admin_android_session_seconds),
             android_access_ttl=timedelta(seconds=settings.admin_android_access_ttl_seconds),
             android_refresh_grace=timedelta(seconds=settings.admin_android_refresh_grace_seconds),
+            iap=iap,
         ),
         [],
     )
