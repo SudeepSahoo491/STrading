@@ -32,7 +32,7 @@ from strading.payments.jobs import run_once
 logger = logging.getLogger(__name__)
 
 
-def _deletion_store(settings: JobsSettings) -> DeletionStore | None:
+def deletion_store(settings: JobsSettings) -> DeletionStore | None:
     if settings.env in {"local", "test"}:
         if settings.storage_emulator_host is None:
             return None  # local runs without the emulator delete nothing
@@ -40,9 +40,24 @@ def _deletion_store(settings: JobsSettings) -> DeletionStore | None:
     return GcsContentStore(emulator_host=None)  # the cloud: the worker's own identity (F5)
 
 
+async def run_pass(db: Database, store: DeletionStore | None) -> dict[str, object]:
+    """One pass of every job (the poll loop locally; one wake-up in the cloud)."""
+    counts = await run_once(db)
+    counts.update(await notification_jobs.run_once(db))
+    counts.update(await retention_pass(db, store))
+    counts.update(await evidence_retention_pass(db, store))
+    logger.info("order_jobs_pass", extra={"counts": counts})
+    return counts
+
+
 async def run(settings: JobsSettings, *, once: bool) -> None:
-    db = Database(settings.database_url.get_secret_value(), pool_size=2, max_overflow=1)
-    store = _deletion_store(settings)
+    db = Database(
+        settings.database_url.get_secret_value(),
+        pool_size=2,
+        max_overflow=1,
+        cloudsql_instance=settings.cloudsql_instance,
+    )
+    store = deletion_store(settings)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
@@ -52,11 +67,7 @@ async def run(settings: JobsSettings, *, once: bool) -> None:
         logger.info("order_jobs_started")
         while not stop.is_set():
             try:
-                counts = await run_once(db)
-                counts.update(await notification_jobs.run_once(db))
-                counts.update(await retention_pass(db, store))
-                counts.update(await evidence_retention_pass(db, store))
-                logger.info("order_jobs_pass", extra={"counts": counts})
+                await run_pass(db, store)
             except Exception:
                 logger.exception("order_jobs_loop_error")
             if once:

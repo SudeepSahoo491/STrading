@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 
 import strading.db.models  # noqa: F401 - registers every table on Base.metadata
 from strading.db.base import Base
+from strading.db.engine import CloudSqlConnections
 from strading.db.roles import SCHEMAS
 
 config = context.config
@@ -59,12 +60,19 @@ def _run_sync(connection: Connection) -> None:
 
 
 async def _run_async() -> None:
-    engine = create_async_engine(_database_url(), poolclass=NullPool)
+    # In the cloud (D-127) the migration job reaches Cloud SQL through the connector on the
+    # private IP (``STRADING_CLOUDSQL_INSTANCE``); locally the URL is used directly.
+    instance = os.environ.get("STRADING_CLOUDSQL_INSTANCE")
+    cloudsql = CloudSqlConnections(_database_url(), instance) if instance else None
+    options: dict[str, Any] = {} if cloudsql is None else {"async_creator": cloudsql.connect}
+    engine = create_async_engine(_database_url(), poolclass=NullPool, **options)
     try:
         async with engine.connect() as connection:
             await connection.run_sync(_run_sync)
     finally:
         await engine.dispose()
+        if cloudsql is not None:
+            await cloudsql.close()
 
 
 def run_migrations_offline() -> None:

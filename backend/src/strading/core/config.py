@@ -17,6 +17,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from strading.db.engine import CLOUDSQL_INSTANCE_PATTERN
+
 Environment = Literal["local", "test", "dev", "staging", "prod"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
@@ -53,7 +55,14 @@ class Settings(BaseSettings):
     log_json: bool = True
     docs_enabled: bool | None = None
     database_url: SecretStr | None = None
+    # Cloud SQL connection name ``<project>:<region>:<instance>`` (D-127): connections then use the
+    # Cloud SQL connector, the private IP and IAM database authentication (``db.engine``).
+    cloudsql_instance: str | None = Field(default=None, pattern=CLOUDSQL_INSTANCE_PATTERN)
     redis_url: SecretStr | None = None
+    # Cloud (D-127): Memorystore for Valkey over TLS (``rediss://``, verified against this public
+    # CA certificate) with IAM authentication; both are required outside local and test.
+    redis_iam_auth: bool = False
+    redis_ca_pem: str | None = Field(default=None, max_length=20_000)
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
     database_pool_size: int = Field(default=5, ge=1, le=50)
     idempotency_retention_hours: int = Field(default=168, ge=24, le=24 * 90)
@@ -63,6 +72,11 @@ class Settings(BaseSettings):
     # position of the client in X-Forwarded-For counted from the right. 0 = the socket peer
     # (local and test only); 1 = Cloud Run directly; 2 = the external load balancer.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=4)
+    # Cloud wake-ups (D-127, F6): the project and the two Pub/Sub topics. Unset locally, where
+    # the workers poll.
+    gcp_project_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    wake_topic_events: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{2,62}$")
+    wake_topic_uploads: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{2,62}$")
 
     # ---- identity and sessions (P3: D-005, D-027, D-042, D-043, D-044) ----
     firebase_project_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{4,29}$")
@@ -220,10 +234,21 @@ class Settings(BaseSettings):
                 raise ValueError("STRADING_ADMIN_ALLOWED_ORIGINS must list plain origins.")
             if self.env in _HARDENED_ENVIRONMENTS and not origin.startswith("https://"):
                 raise ValueError("The admin web origin must use HTTPS in staging and prod.")
-        if self.trusted_proxy_hops == 0 and self.env not in _EMULATOR_ENVIRONMENTS:
+        if self.env not in _EMULATOR_ENVIRONMENTS:
+            self._enforce_cloud_rules()
+        return self
+
+    def _enforce_cloud_rules(self) -> None:
+        """D-127: what every cloud environment (DEV included) must have."""
+        if self.redis_url is not None and (
+            not self.redis_url.get_secret_value().startswith("rediss://")
+            or not self.redis_iam_auth
+            or self.redis_ca_pem is None
+        ):
+            raise ValueError("Cloud Redis needs TLS (rediss://), its CA and IAM authentication.")
+        if self.trusted_proxy_hops == 0:
             # In the cloud the socket peer is Google's proxy: every user would share one IP.
             raise ValueError("STRADING_TRUSTED_PROXY_HOPS is required outside local and test.")
-        return self
 
     @property
     def emulators_allowed(self) -> bool:

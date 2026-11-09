@@ -17,6 +17,7 @@ dependencies = [
   "cryptography>=44",
   "google-cloud-storage>=3.4",
   "argon2-cffi>=23.1",
+  "cloud-sql-python-connector[asyncpg]>=1.18",
 ]
 
 [project.optional-dependencies]
@@ -81,6 +82,8 @@ max-args = 10
 # --------------------------------------------------------------------------- mypy
 [tool.mypy]
 python_version = "3.12"
+# Every deployed image is Linux; check for it on Windows workstations too (D-127).
+platform = "linux"
 strict = true
 files = ["src", "tests"]
 plugins = ["pydantic.mypy"]

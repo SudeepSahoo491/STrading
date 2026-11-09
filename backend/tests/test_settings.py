@@ -15,7 +15,9 @@ DB_URL = "postgresql+asyncpg://nobody@127.0.0.1:1/none"
 def test_reads_prefixed_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STRADING_ENV", "dev")
     monkeypatch.setenv("STRADING_LOG_LEVEL", "WARNING")
-    monkeypatch.setenv("STRADING_REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setenv("STRADING_REDIS_URL", "rediss://10.0.0.3:6379/0")
+    monkeypatch.setenv("STRADING_REDIS_IAM_AUTH", "true")
+    monkeypatch.setenv("STRADING_REDIS_CA_PEM", "-----BEGIN CERTIFICATE-----")
     monkeypatch.setenv("STRADING_TRUSTED_PROXY_HOPS", "1")
 
     settings = Settings()
@@ -23,7 +25,22 @@ def test_reads_prefixed_environment_variables(monkeypatch: pytest.MonkeyPatch) -
     assert settings.env == "dev"
     assert settings.log_level == "WARNING"
     assert settings.redis_url is not None
-    assert settings.redis_url.get_secret_value() == "redis://localhost:6379/0"
+    assert settings.redis_url.get_secret_value() == "rediss://10.0.0.3:6379/0"
+    assert settings.redis_iam_auth is True
+
+
+@pytest.mark.parametrize(
+    "redis",
+    [
+        {"redis_url": "redis://10.0.0.3:6379/0", "redis_iam_auth": True, "redis_ca_pem": "ca"},
+        {"redis_url": "rediss://10.0.0.3:6379/0", "redis_iam_auth": False, "redis_ca_pem": "ca"},
+        {"redis_url": "rediss://10.0.0.3:6379/0", "redis_iam_auth": True},
+    ],
+    ids=["no-tls", "no-iam", "no-ca"],
+)
+def test_cloud_redis_needs_tls_its_ca_and_iam(redis: dict[str, object]) -> None:
+    with pytest.raises(ValidationError, match="Cloud Redis"):
+        Settings(env="dev", trusted_proxy_hops=1, **redis)  # type: ignore[arg-type]
 
 
 def test_connection_urls_are_secret_and_never_rendered() -> None:

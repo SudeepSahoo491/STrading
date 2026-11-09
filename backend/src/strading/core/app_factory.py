@@ -24,6 +24,7 @@ from strading.core.health import router as health_router
 from strading.core.logging_config import configure_logging
 from strading.core.middleware import RequestContextMiddleware, RequestSizeLimitMiddleware
 from strading.db.engine import Database
+from strading.ops.wakeup import build_wake_notifier
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,12 @@ def _lifespan(
         db: Database | None = None
         if settings.database_url is not None:
             db = Database(
-                settings.database_url.get_secret_value(), pool_size=settings.database_pool_size
+                settings.database_url.get_secret_value(),
+                pool_size=settings.database_pool_size,
+                cloudsql_instance=settings.cloudsql_instance,
+            )
+            db.notifier = build_wake_notifier(
+                settings.gcp_project_id, settings.wake_topic_events, settings.wake_topic_uploads
             )
         app.state.db = db
         checks, closers = build_readiness_checks(settings, db)

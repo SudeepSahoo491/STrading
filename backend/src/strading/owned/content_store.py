@@ -18,9 +18,9 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Final, Protocol
 
+import google.cloud.storage as storage  # noqa: PLR0402 - typed namespace (D-127)
 from google.api_core import exceptions as gexc
 from google.auth.credentials import AnonymousCredentials
-from google.cloud import storage
 
 from strading.core.config import Settings
 from strading.owned.retention import StorageDeleteError

@@ -25,7 +25,12 @@ async def _run(once: bool, interval: float) -> None:
     settings = get_settings()
     if settings.database_url is None:
         raise SystemExit("STRADING_DATABASE_URL is required.")
-    db = Database(settings.database_url.get_secret_value(), pool_size=2, max_overflow=0)
+    db = Database(
+        settings.database_url.get_secret_value(),
+        pool_size=2,
+        max_overflow=0,
+        cloudsql_instance=settings.cloudsql_instance,
+    )
     publisher = LoggingPublisher()
     try:
         while True:

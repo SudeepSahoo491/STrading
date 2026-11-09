@@ -25,6 +25,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from strading.core.errors import AppError, ErrorCode
+from strading.core.redis_client import redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +50,16 @@ def _limited(retry_after: int) -> AppError:
 
 
 class RedisRateLimiter:
-    def __init__(self, url: str, *, timeout_seconds: float = 2.0) -> None:
-        self._client: Redis = Redis.from_url(
-            url, socket_connect_timeout=timeout_seconds, socket_timeout=timeout_seconds
+    def __init__(
+        self,
+        url: str,
+        *,
+        timeout_seconds: float = 2.0,
+        iam_auth: bool = False,
+        ca_pem: str | None = None,
+    ) -> None:
+        self._client: Redis = redis_client(
+            url, timeout_seconds=timeout_seconds, iam_auth=iam_auth, ca_pem=ca_pem
         )
 
     async def hit(self, bucket: str, identity: str, *, limit: int, window_seconds: int) -> None:

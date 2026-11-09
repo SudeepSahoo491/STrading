@@ -22,11 +22,11 @@ from datetime import timedelta
 from typing import Protocol
 
 import google.auth
+import google.cloud.storage as storage  # noqa: PLR0402 - typed namespace (D-127)
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from google.auth import crypt, iam
 from google.auth.transport.requests import Request as AuthRequest
-from google.cloud import storage
 from google.oauth2 import service_account
 
 CONTENT_LENGTH_RANGE = "x-goog-content-length-range"

@@ -24,6 +24,7 @@ from redis.asyncio import Redis
 from strading.core.config import Settings
 from strading.core.envelope import ErrorEnvelope, StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
+from strading.core.redis_client import redis_client
 from strading.db.engine import Database
 
 logger = logging.getLogger(__name__)
@@ -46,8 +47,14 @@ class ReadyStatus(StrictModel):
     status: Literal["ready"]
 
 
-def _redis_probe(url: str, timeout: float) -> tuple[Probe, Closer]:
-    client: Redis = Redis.from_url(url, socket_connect_timeout=timeout, socket_timeout=timeout)
+def _redis_probe(settings: Settings) -> tuple[Probe, Closer]:
+    assert settings.redis_url is not None  # noqa: S101 - checked by the caller
+    client: Redis = redis_client(
+        settings.redis_url.get_secret_value(),
+        timeout_seconds=settings.readiness_timeout_seconds,
+        iam_auth=settings.redis_iam_auth,
+        ca_pem=settings.redis_ca_pem,
+    )
 
     async def probe() -> None:
         result = client.ping()
@@ -66,9 +73,7 @@ def build_readiness_checks(
     if db is not None:
         checks.append(ReadinessCheck("database", db.ping))
     if settings.redis_url is not None:
-        probe, closer = _redis_probe(
-            settings.redis_url.get_secret_value(), settings.readiness_timeout_seconds
-        )
+        probe, closer = _redis_probe(settings)
         checks.append(ReadinessCheck("redis", probe))
         closers.append(closer)
     return checks, closers

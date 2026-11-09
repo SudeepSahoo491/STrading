@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import struct
 from collections.abc import AsyncIterator, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -16,7 +16,7 @@ from pydantic import SecretStr, ValidationError
 from strading.auth.tokens import generate_signing_key_pem
 from strading.core.config import Settings
 from strading.core.masking import mask_text
-from strading.media.clamav import ClamdScanner, ScanResult
+from strading.media.clamav import ClamdScanner, ScanResult, signature_date
 from strading.media.errors import Rejection, TransientError
 from strading.media.pipeline import Analysis, FileContext, analyze
 from strading.media.registry import V1_EXTENSIONS
@@ -98,6 +98,78 @@ async def test_clamd_client_protocol(tmp_path: Path, clamd_port: int) -> None:
         assert caught.value.code == code
     with pytest.raises(TransientError):
         await scanner.scan(s.write(tmp_path / "e", b"ERR"))
+
+
+def _path_verdict(command: bytes, version: bytes) -> bytes:
+    if command == b"zVERSION\0":
+        return version
+    name = command.removeprefix(b"zSCAN ").rstrip(b"\0")
+    data = Path(name.decode()).read_bytes()
+    if s.EICAR in data:
+        return name + b": Eicar-Test-Signature FOUND\0"
+    return name + b": OK\0"
+
+
+async def _fake_path_clamd(version: bytes) -> AsyncIterator[int]:
+    """A clamd that answers zVERSION and zSCAN <path> (the in-container cloud mode, F7)."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(_path_verdict(await reader.readuntil(b"\0"), version))
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    try:
+        yield server.sockets[0].getsockname()[1]
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def _version_for(when: datetime) -> bytes:
+    return f"ClamAV 1.4.3/27812/{when.strftime('%a %b %d %H:%M:%S %Y')}\0".encode()
+
+
+async def test_scan_by_path_with_fresh_signatures(tmp_path: Path) -> None:
+    fresh = _version_for(datetime.now(UTC) - timedelta(hours=3))
+    async for port in _fake_path_clamd(fresh):
+        scanner = ClamdScanner(
+            "127.0.0.1", port, timeout_seconds=5, scan_by_path=True, max_signature_age_hours=48
+        )
+        assert await scanner.scan(s.write(tmp_path / "ok", b"clean")) == ScanResult("clamav")
+        with pytest.raises(Rejection) as caught:
+            await scanner.scan(s.write(tmp_path / "bad", b"x" + s.EICAR))
+        assert caught.value.code == "MALWARE_DETECTED"
+
+
+async def test_stale_signatures_never_give_a_clean_result(tmp_path: Path) -> None:
+    stale = _version_for(datetime.now(UTC) - timedelta(hours=60))
+    async for port in _fake_path_clamd(stale):
+        scanner = ClamdScanner(
+            "127.0.0.1", port, timeout_seconds=5, scan_by_path=True, max_signature_age_hours=48
+        )
+        with pytest.raises(TransientError, match="stale"):
+            await scanner.scan(s.write(tmp_path / "ok", b"clean"))
+
+
+async def test_unreadable_signature_version_is_transient(tmp_path: Path) -> None:
+    async for port in _fake_path_clamd(b"ClamAV 1.4.3\0"):
+        scanner = ClamdScanner("127.0.0.1", port, scan_by_path=True, max_signature_age_hours=48)
+        with pytest.raises(TransientError):
+            await scanner.scan(s.write(tmp_path / "ok", b"clean"))
+
+
+def test_signature_date_parsing() -> None:
+    parsed = signature_date("ClamAV 1.4.3/27812/Sun Nov  8 09:24:02 2026")
+    assert parsed == datetime(2026, 11, 8, 9, 24, 2, tzinfo=UTC)
+    assert signature_date("ClamAV 1.4.3") is None
+    assert signature_date("ClamAV 1.4.3/1/not a date") is None
+
+
+def test_the_self_test_sample_is_the_standard_eicar_string() -> None:
+    from strading.media.clamd_runtime import EICAR  # noqa: PLC0415
+
+    assert EICAR == s.EICAR
 
 
 async def test_clamd_unreachable_is_transient_never_clean(tmp_path: Path) -> None:
