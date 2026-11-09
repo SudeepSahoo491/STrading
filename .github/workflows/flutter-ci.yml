@@ -7,7 +7,7 @@ name: flutter-ci
 
 on:
   push:
-    branches: ["feature/**"]
+    branches: [develop, "feature/**", "hotfix/**"]
   pull_request:
     branches: [develop]
 
