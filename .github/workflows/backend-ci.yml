@@ -162,3 +162,88 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1
           git /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1
+
+  # ---- Phase 12 (D-127): automatic DEV deployment ------------------------------------------
+  # Only for pushes to develop, only after every check above passed. Short-lived credentials
+  # through Workload Identity Federation (no keys). Images are scanned (Trivy: fixable critical
+  # or high blocks; dated owner-approved exceptions in .trivyignore), pushed and deployed by
+  # digest; the migration job runs first; new revisions start with no traffic, are checked, and
+  # only then receive traffic. Third-party actions are pinned to commit SHAs.
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: [lint-type, test, security, semgrep, container-build, media-e2e, admin-web, secret-scan]
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    env:
+      REGION: asia-south1
+      REGISTRY: asia-south1-docker.pkg.dev/strading-dev-uniqueid/strading
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/14537563512/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: strading-deployer@strading-dev-uniqueid.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Build the images
+        run: |
+          docker build --tag "$REGISTRY/backend:$GITHUB_SHA" .
+          docker build --target media --tag "$REGISTRY/media:$GITHUB_SHA" .
+      - name: Trivy scan, API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/backend:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: Trivy scan, media image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/media:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: SBOM (CycloneDX)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.REGISTRY }}/backend:${{ github.sha }}
+          format: cyclonedx
+          output: backend/sbom-backend.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: backend/sbom-*.cdx.json
+          retention-days: 90
+      - name: Push and resolve digests
+        run: |
+          gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
+          for image in backend media; do docker push --quiet "$REGISTRY/$image:$GITHUB_SHA"; done
+          echo "BACKEND=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/backend:$GITHUB_SHA")" >> "$GITHUB_ENV"
+          echo "MEDIA=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/media:$GITHUB_SHA")" >> "$GITHUB_ENV"
+          echo "TAG=c-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+      - name: Migrate (forward-only, before any traffic moves)
+        run: |
+          gcloud run jobs update migrate --region "$REGION" --image "$BACKEND" --quiet
+          gcloud run jobs execute migrate --region "$REGION" --wait --quiet
+          gcloud run jobs update clamav-mirror --region "$REGION" --image "$MEDIA" --quiet
+      - name: Deploy new revisions with no traffic
+        run: |
+          for svc in api admin-api jobs-worker; do
+            gcloud run deploy "$svc" --region "$REGION" --image "$BACKEND" --no-traffic --tag "$TAG" --quiet
+          done
+          gcloud run deploy media-processor --region "$REGION" --image "$MEDIA" --no-traffic --tag "$TAG" --quiet
+      - name: Check the candidates before they serve anyone
+        run: python3 ../infra/scripts/check_candidates.py "$REGION" "$TAG"
+      - name: Move traffic to the checked revisions
+        run: |
+          for svc in api admin-api jobs-worker media-processor; do
+            gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
+          done

@@ -28,10 +28,11 @@ from strading.auth.security_log import security_event
 from strading.core.logging_config import configure_logging
 from strading.core.request_context import correlation_scope
 from strading.db.engine import Database
-from strading.jobs.schedule import next_wake_at
+from strading.jobs.schedule import next_wake_at, uploads_waiting
 from strading.jobs.settings import JobsSettings
 from strading.jobs.worker import deletion_store, run_pass
 from strading.ops.wakeup import (
+    UPLOAD_RECEIVED,
     CloudTasksWakeScheduler,
     PushAuthError,
     PushAuthVerifier,
@@ -117,6 +118,13 @@ def create_jobs_app(
                 due = await next_wake_at(db)
                 if due is not None and await scheduler.schedule(due):
                     scheduled = due.isoformat()
-        return JSONResponse({"status": "ok", "counts": counts, "next_wake": scheduled})
+            # The safety net for uploads: a lost wake-up never leaves a file waiting, and the
+            # media-processor (which loads ClamAV on start) is never woken without work.
+            uploads = await uploads_waiting(db)
+            if uploads and db.notifier is not None:
+                await db.notifier.notify(frozenset({UPLOAD_RECEIVED}))
+        return JSONResponse(
+            {"status": "ok", "counts": counts, "next_wake": scheduled, "uploads_waiting": uploads}
+        )
 
     return app

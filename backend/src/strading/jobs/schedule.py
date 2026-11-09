@@ -16,13 +16,33 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import Integer, func, select
+from sqlalchemy import Integer, func, select, text
 
 from strading.db.engine import Database
 from strading.db.models.listings import Listing
 from strading.db.models.orders import Order
 from strading.listings.policies import LIFETIME_KEY, ListingLifetime
 from strading.orders.policies import required
+
+_UPLOADS_WAITING = text(
+    """
+    SELECT EXISTS (
+        SELECT 1 FROM ops.outbox_events e
+        LEFT JOIN ops.event_consumptions c
+               ON c.consumer = 'media-processor' AND c.event_id = e.id
+        WHERE e.event_type = 'upload.received'
+          AND e.created_at < now() - interval '2 minutes'
+          AND (c.event_id IS NULL OR (c.status = 'PROCESSING' AND c.lease_expires_at < now()))
+    )
+    """
+)
+
+
+async def uploads_waiting(db: Database) -> bool:
+    """Whether an upload has waited more than two minutes without being claimed: then the sweep
+    wakes the media-processor (its own cold start loads ClamAV, so it is never woken idly)."""
+    async with db.transaction() as session:
+        return bool((await session.execute(_UPLOADS_WAITING)).scalar_one())
 
 
 async def next_wake_at(db: Database) -> datetime | None:

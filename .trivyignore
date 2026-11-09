@@ -1,0 +1,4 @@
+# Container vulnerability exceptions (D-127 item 5). Deployment fails on any fixable CRITICAL or
+# HIGH finding unless it is listed here with the owner's approval and an expiry date:
+#   CVE-YYYY-NNNNN exp:YYYY-MM-DD  # reason; approved by the owner on YYYY-MM-DD
+# No exceptions are approved.

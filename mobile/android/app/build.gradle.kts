@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -34,13 +35,38 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release signing (D-127 item 8): the owner's own keystore, outside the repository. The
+    // properties file named by STRADING_SIGNING_PROPERTIES gives storeFile and keyAlias; the
+    // password comes only from STRADING_SIGNING_PASSWORD in the build shell. Without them a
+    // release build stays unsigned (it never falls back to the debug key).
+    val signingProperties = System.getenv("STRADING_SIGNING_PROPERTIES")
+    val repositoryRoot = rootProject.rootDir.parentFile.parentFile.canonicalPath
+    signingConfigs {
+        if (signingProperties != null) {
+            create("release") {
+                val source = file(signingProperties)
+                require(!source.canonicalPath.startsWith(repositoryRoot)) {
+                    "The signing properties must live outside the repository."
+                }
+                val values = Properties().apply { source.inputStream().use { load(it) } }
+                val keystore = file(values.getProperty("storeFile"))
+                require(!keystore.canonicalPath.startsWith(repositoryRoot)) {
+                    "The keystore must live outside the repository."
+                }
+                storeFile = keystore
+                storeType = "pkcs12"
+                keyAlias = values.getProperty("keyAlias")
+                val password = System.getenv("STRADING_SIGNING_PASSWORD")
+                    ?: error("STRADING_SIGNING_PASSWORD is not set in this shell.")
+                storePassword = password
+                keyPassword = password
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Deliberately no signing config. The consumer app is APK-only with no
-            // Google Play App Signing (D-089); how release builds are signed and how
-            // the key is held is an open decision (Q-064). Until then a release build
-            // is unsigned and cannot be installed, and it is never signed with the
-            // debug key.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }

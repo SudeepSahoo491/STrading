@@ -6,10 +6,10 @@ import secrets
 
 import pytest
 
-from strading.jobs.schedule import next_wake_at
+from strading.jobs.schedule import next_wake_at, uploads_waiting
 from strading.ops.outbox import enqueue_event
 from tests.integration.conftest import DbUrls
-from tests.integration.db_helpers import database
+from tests.integration.db_helpers import database, execute
 from tests.integration.order_helpers import create_order, listing_for_sale, p6_env, scalar
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -68,3 +68,33 @@ async def test_the_next_wake_is_the_buyer_lock_deadline(db_urls: DbUrls) -> None
         )
         assert await next_wake_at(env.db) == lock
         assert lock < due  # 29 minutes, well before the listing ends
+
+
+async def test_the_sweep_wakes_the_media_processor_only_for_a_waiting_upload(
+    db_urls: DbUrls,
+) -> None:
+    async with database(db_urls.admin) as jobs_db, database(db_urls.app) as app_db:
+        assert await uploads_waiting(jobs_db) is False
+        async with app_db.transaction() as session:
+            event_id = await enqueue_event(
+                session,
+                aggregate_type="upload",
+                aggregate_id="u-1",
+                event_type="upload.received",
+                payload={},
+            )
+        # Just published: the push is still on its way, the sweep leaves it alone.
+        assert await uploads_waiting(jobs_db) is False
+        await execute(
+            db_urls.migrator,
+            "UPDATE ops.outbox_events SET created_at = now() - interval '5 minutes' WHERE id = :i",
+            {"i": event_id},
+        )
+        assert await uploads_waiting(jobs_db) is True
+        await execute(
+            db_urls.migrator,
+            "INSERT INTO ops.event_consumptions (consumer, event_id, status, attempts) "
+            "VALUES ('media-processor', :i, 'DONE', 1)",
+            {"i": event_id},
+        )
+        assert await uploads_waiting(jobs_db) is False
