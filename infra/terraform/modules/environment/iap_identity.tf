@@ -28,6 +28,10 @@ resource "google_identity_platform_config" "auth" {
     phone_number {
       enabled = true
     }
+    email {
+      enabled           = false # no email/password sign-in (D-044: OTP only)
+      password_required = false
+    }
     allow_duplicate_emails = false
   }
   sms_region_config {

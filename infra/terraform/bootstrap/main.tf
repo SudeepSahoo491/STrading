@@ -7,6 +7,8 @@
 
 terraform {
   required_version = ">= 1.11"
+  # Partial configuration: -backend-config="bucket=<project>-tfstate" -backend-config="prefix=bootstrap"
+  backend "gcs" {}
   required_providers {
     google = {
       source  = "hashicorp/google"

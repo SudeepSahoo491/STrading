@@ -65,7 +65,7 @@ module "env" {
   project_number      = "14537563512"
   env                 = "dev"
   billing_account     = "017F27-C90937-6B4991"
-  budget_usd          = 60
+  budget_amount       = 5000 # INR, about $60 (owner, 2026-11-10); STAGING: 15000
   alert_email         = var.alert_email
   github_deploy_ref   = "refs/heads/develop"
   firebase_project_id = "strading-dev-uniqueid"

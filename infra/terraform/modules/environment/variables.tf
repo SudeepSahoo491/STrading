@@ -29,9 +29,15 @@ variable "billing_account" {
   type = string
 }
 
-variable "budget_usd" {
+variable "budget_amount" {
   type        = number
-  description = "Monthly budget; alerts at 50, 80 and 100 % (warnings, not a cap)."
+  description = "Monthly budget in the billing account's currency; alerts at 50, 80, 100 % (warnings, not a cap)."
+}
+
+variable "budget_currency" {
+  type        = string
+  default     = "INR"
+  description = "Must equal the billing account's currency (the account bills in INR)."
 }
 
 variable "alert_email" {
