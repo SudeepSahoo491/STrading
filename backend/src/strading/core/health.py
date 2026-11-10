@@ -47,10 +47,9 @@ class ReadyStatus(StrictModel):
     status: Literal["ready"]
 
 
-def _redis_probe(settings: Settings) -> tuple[Probe, Closer]:
-    assert settings.redis_url is not None  # noqa: S101 - checked by the caller
+def _redis_probe(settings: Settings, url: str) -> tuple[Probe, Closer]:
     client: Redis = redis_client(
-        settings.redis_url.get_secret_value(),
+        url,
         timeout_seconds=settings.readiness_timeout_seconds,
         iam_auth=settings.redis_iam_auth,
         ca_pem=settings.redis_ca_pem,
@@ -73,7 +72,7 @@ def build_readiness_checks(
     if db is not None:
         checks.append(ReadinessCheck("database", db.ping))
     if settings.redis_url is not None:
-        probe, closer = _redis_probe(settings)
+        probe, closer = _redis_probe(settings, settings.redis_url.get_secret_value())
         checks.append(ReadinessCheck("redis", probe))
         closers.append(closer)
     return checks, closers
