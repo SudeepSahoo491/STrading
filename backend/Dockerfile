@@ -12,6 +12,11 @@
 FROM python:3.12.14-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+# Debian security updates at build time (D-127): the deploy gate refuses an image with a fixable
+# critical or high finding, and the base image lags behind the published fixes.
+RUN apt-get update \
+    && apt-get -y upgrade --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 # ---- build: resolve the locked dependencies into /app/.venv -----------------------------
 FROM base AS builder
