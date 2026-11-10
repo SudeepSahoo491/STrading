@@ -16,9 +16,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import google.cloud.storage as storage  # noqa: PLR0402 - typed namespace (D-127)
 from google.api_core import exceptions as gexc
 from google.auth.credentials import AnonymousCredentials
-from google.cloud import storage
 
 from strading.media.errors import Rejection, TransientError
 

@@ -15,14 +15,32 @@ DB_URL = "postgresql+asyncpg://nobody@127.0.0.1:1/none"
 def test_reads_prefixed_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STRADING_ENV", "dev")
     monkeypatch.setenv("STRADING_LOG_LEVEL", "WARNING")
-    monkeypatch.setenv("STRADING_REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setenv("STRADING_REDIS_URL", "rediss://10.0.0.3:6379/0")
+    monkeypatch.setenv("STRADING_REDIS_IAM_AUTH", "true")
+    monkeypatch.setenv("STRADING_REDIS_CA_PEM", "-----BEGIN CERTIFICATE-----")
+    monkeypatch.setenv("STRADING_TRUSTED_PROXY_HOPS", "1")
 
     settings = Settings()
 
     assert settings.env == "dev"
     assert settings.log_level == "WARNING"
     assert settings.redis_url is not None
-    assert settings.redis_url.get_secret_value() == "redis://localhost:6379/0"
+    assert settings.redis_url.get_secret_value() == "rediss://10.0.0.3:6379/0"
+    assert settings.redis_iam_auth is True
+
+
+@pytest.mark.parametrize(
+    "redis",
+    [
+        {"redis_url": "redis://10.0.0.3:6379/0", "redis_iam_auth": True, "redis_ca_pem": "ca"},
+        {"redis_url": "rediss://10.0.0.3:6379/0", "redis_iam_auth": False, "redis_ca_pem": "ca"},
+        {"redis_url": "rediss://10.0.0.3:6379/0", "redis_iam_auth": True},
+    ],
+    ids=["no-tls", "no-iam", "no-ca"],
+)
+def test_cloud_redis_needs_tls_its_ca_and_iam(redis: dict[str, object]) -> None:
+    with pytest.raises(ValidationError, match="Cloud Redis"):
+        Settings(env="dev", trusted_proxy_hops=1, **redis)  # type: ignore[arg-type]
 
 
 def test_connection_urls_are_secret_and_never_rendered() -> None:
@@ -71,7 +89,8 @@ def test_invalid_service_name_is_rejected() -> None:
 def test_docs_default_per_environment(env: str, enabled: bool) -> None:
     # Hardened environments require a database URL; the engine never connects in this test.
     database_url = "postgresql+asyncpg://nobody@127.0.0.1:1/none" if env == "prod" else None
-    settings = Settings(env=env, database_url=database_url, redis_url=None)  # type: ignore[arg-type]
+    hops = 0 if env == "local" else 1
+    settings = Settings(env=env, database_url=database_url, redis_url=None, trusted_proxy_hops=hops)  # type: ignore[arg-type]
     assert settings.api_docs_enabled is enabled
 
     with TestClient(create_api_app(settings)) as client:

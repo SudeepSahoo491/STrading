@@ -113,9 +113,16 @@ void main() {
       expect(config, contains("kDebugMode && environment == 'local'"));
     });
 
-    test('no signing configuration or key lives here', () {
+    test('no key lives here; release signing comes only from outside the repository', () {
+      // D-127 item 8: the owner's keystore and its properties live outside the repository and
+      // the password only in the build shell; a release build is never signed with the debug key.
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
-      expect(gradle, isNot(contains('signingConfig')));
+      expect(gradle, contains('System.getenv("STRADING_SIGNING_PROPERTIES")'));
+      expect(gradle, contains('System.getenv("STRADING_SIGNING_PASSWORD")'));
+      expect(gradle, contains('must live outside the repository'));
+      expect(gradle, isNot(contains('signingConfigs.getByName("debug")')));
+      expect(gradle, isNot(matches(RegExp(r'(storePassword|keyPassword)\s*=\s*"'))));
+      expect(gradle, isNot(matches(RegExp(r'storeFile\s*=\s*file\("'))));
       final keys = _files('.', (path) => RegExp(r'\.(jks|keystore|p12|pem)$').hasMatch(path));
       expect(keys, isEmpty);
     });

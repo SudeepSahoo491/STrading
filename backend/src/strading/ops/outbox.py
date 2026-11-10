@@ -8,8 +8,8 @@ publish the same event concurrently. Consumers must be idempotent on the event `
 Payloads carry identifiers and non-sensitive facts only. Keys that look like secrets
 (password, token, OTP, ...) are rejected outright.
 
-The only publisher in Phase 2 is ``LoggingPublisher`` (local development). The Pub/Sub
-publisher arrives with cloud infrastructure (P12).
+``LoggingPublisher`` is the local publisher. In the cloud the committed transaction itself wakes
+the workers through Pub/Sub (``ops.wakeup``, D-127); the rows stay the source of truth.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from strading.core.masking import is_secret_key
 from strading.core.request_context import correlation_scope, get_request_id
 from strading.db.engine import Database
 from strading.db.models.ops import OutboxEvent
+from strading.ops.wakeup import note_outbox_event
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,7 @@ async def enqueue_event(
     """Record an event in the current (business) transaction."""
     _check_payload(payload)
     event_id = uuid7()
+    note_outbox_event(session, event_type)
     await session.execute(
         insert(OutboxEvent).values(
             id=event_id,

@@ -20,7 +20,7 @@ from datetime import timedelta
 from strading.core.logging_config import configure_logging
 from strading.core.request_context import correlation_scope
 from strading.db.engine import Database
-from strading.media.clamav import ClamdScanner
+from strading.media.clamav import ClamdScanner, MalwareScanner
 from strading.media.consumer import EventConsumer
 from strading.media.objects import ObjectStore
 from strading.media.processor import MediaConfig, MediaProcessor
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 def build_processor(
-    settings: MediaSettings, db: Database
+    settings: MediaSettings, db: Database, scanner: MalwareScanner | None = None
 ) -> tuple[MediaProcessor, EventConsumer, ObjectStore]:
     from PIL import Image  # noqa: PLC0415 - worker-only dependency
 
@@ -43,7 +43,7 @@ def build_processor(
         db,
         consumer,
         store,
-        ClamdScanner(settings.clamav_host, settings.clamav_port),
+        scanner or ClamdScanner(settings.clamav_host, settings.clamav_port),
         ToolRunner(timeout_seconds=settings.media_subprocess_timeout_seconds),
         MediaConfig(
             quarantine=settings.storage_bucket_quarantine,
@@ -73,7 +73,12 @@ async def process_pending(processor: MediaProcessor, consumer: EventConsumer) ->
 
 
 async def run(settings: MediaSettings, *, once: bool) -> None:
-    db = Database(settings.database_url.get_secret_value(), pool_size=2, max_overflow=1)
+    db = Database(
+        settings.database_url.get_secret_value(),
+        pool_size=2,
+        max_overflow=1,
+        cloudsql_instance=settings.cloudsql_instance,
+    )
     processor, consumer, store = build_processor(settings, db)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

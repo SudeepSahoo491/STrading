@@ -328,15 +328,25 @@ async def verify_phone_step(
 
 
 async def verify_google_step(  # noqa: PLR0912 - one branch per flow and step
-    session: AsyncSession, services: StaffServices, flow: AdminAuthFlow, id_token: str
+    session: AsyncSession,
+    services: StaffServices,
+    flow: AdminAuthFlow,
+    id_token: str,
+    *,
+    iap_subject: str | None = None,
 ) -> FlowState:
     """Google OAuth/OIDC (D-082 item 4): the primary or secondary trusted Gmail, the invited
-    Gmail, or a recovery's new Gmail. Only verified account identifiers are kept."""
+    Gmail, or a recovery's new Gmail. Only verified account identifiers are kept.
+
+    Behind IAP (``iap_subject``, D-127) a trusted-Gmail step must use the same Google account
+    that IAP admitted; only a recovery's or invitation's *new* Gmail may differ."""
     step = _expect(flow, "GOOGLE_PRIMARY", "GOOGLE_SECONDARY", "NEW_GOOGLE", "GOOGLE_ANY")
     try:
         identity = await services.identity.verify_google(id_token)
     except IdentityTokenError:
         raise FlowRefused from None
+    if iap_subject is not None and step != "NEW_GOOGLE" and identity.subject != iap_subject:
+        raise FlowRefused
     if not _fresh(identity.auth_time, flow):
         raise FlowRefused
     values: dict[str, object] = {}

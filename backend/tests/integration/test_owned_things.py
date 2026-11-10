@@ -15,9 +15,9 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+import google.cloud.storage as storage  # noqa: PLR0402 - typed namespace (D-127)
 import pytest
 from google.auth.credentials import AnonymousCredentials
-from google.cloud import storage
 
 from strading.owned.content_store import (
     ContentUnavailableError,

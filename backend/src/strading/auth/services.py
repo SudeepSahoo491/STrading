@@ -144,6 +144,8 @@ def build_auth_services(settings: Settings) -> tuple[AuthServices | None, list[s
         limiter = RedisRateLimiter(
             settings.redis_url.get_secret_value(),
             timeout_seconds=settings.readiness_timeout_seconds,
+            iam_auth=settings.redis_iam_auth,
+            ca_pem=settings.redis_ca_pem,
         )
     else:
         limiter = MemoryRateLimiter()

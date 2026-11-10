@@ -5,8 +5,8 @@ With no signer or bucket configured, the upload and preview endpoints answer
 
 * ``local`` and ``test``: a local-only RSA key signs URLs for the storage emulator. Test runs
   may omit the key: one is generated for the process.
-* ``dev``, ``staging``, ``prod``: signing needs IAM ``signBlob`` through workload identity,
-  which arrives with the cloud (P12). Until then storage is unavailable there.
+* ``dev``, ``staging``, ``prod``: IAM ``signBlob`` as the service's own identity
+  (``STRADING_STORAGE_SIGNER_EMAIL``), with no key file (D-127, F4).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from functools import lru_cache
 
 from strading.core.config import Settings
 from strading.storage.signing import (
+    IamUrlSigner,
     LocalRsaUrlSigner,
     UrlSigner,
     generate_rsa_signing_key_pem,
@@ -57,7 +58,14 @@ def build_storage_services(settings: Settings) -> tuple[StorageServices | None, 
 
     signer: UrlSigner | None = None
     if not settings.emulators_allowed:
-        problems.append("storage URL signing (IAM signBlob, not available before P12)")
+        if settings.storage_signer_email is None:
+            problems.append("STRADING_STORAGE_SIGNER_EMAIL")
+        else:
+            try:
+                signer = IamUrlSigner(settings.storage_signer_email)
+            except Exception:  # no runtime identity: unavailable, never a local fallback
+                logger.exception("storage_signer_unavailable")
+                problems.append("storage URL signing (no runtime identity)")
     elif settings.storage_public_endpoint is None:
         problems.append("STRADING_STORAGE_PUBLIC_ENDPOINT")
     else:
