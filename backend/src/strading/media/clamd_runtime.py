@@ -52,7 +52,6 @@ DatabaseDirectory {database}
 TemporaryDirectory {temp}
 Foreground yes
 LogTime yes
-LogFile /dev/stderr
 StreamMaxLength 2048M
 MaxFileSize 2048M
 MaxScanSize 4000M
@@ -67,7 +66,6 @@ SelfCheck 3600
 
 FRESHCLAM_CONF: Final = """\
 DatabaseDirectory {database}
-UpdateLogFile /dev/stderr
 DatabaseMirror database.clamav.net
 DNSDatabaseInfo current.cvd.clamav.net
 Checks 1

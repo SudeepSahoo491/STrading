@@ -234,6 +234,10 @@ jobs:
           gcloud run jobs update migrate --region "$REGION" --image "$BACKEND" --quiet
           gcloud run jobs execute migrate --region "$REGION" --wait --quiet
           gcloud run jobs update clamav-mirror --region "$REGION" --image "$MEDIA" --quiet
+      - name: Refresh the virus signatures before the media processor starts
+        # The media processor refuses to start without fresh signatures (fail closed, F7); the
+        # first deployment would otherwise find the private mirror empty. Incremental update.
+        run: gcloud run jobs execute clamav-mirror --region "$REGION" --wait --quiet
       - name: Deploy new revisions with no traffic
         run: |
           for svc in api admin-api jobs-worker; do
