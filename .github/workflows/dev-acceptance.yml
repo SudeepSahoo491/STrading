@@ -1,0 +1,48 @@
+# DEV acceptance checks that need a fast single-address client (D-127 item 7 / Step 7).
+# Runs only on pushes to acceptance/** branches; uses no credentials; calls DEV's public URLs only.
+name: dev-acceptance
+
+on:
+  push:
+    branches: ["acceptance/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  public-endpoints:
+    runs-on: ubuntu-latest
+    env:
+      API: https://api-14537563512.asia-south1.run.app
+      ADMIN: https://admin-api-14537563512.asia-south1.run.app
+      JOBS: https://jobs-worker-14537563512.asia-south1.run.app
+      MEDIA: https://media-processor-14537563512.asia-south1.run.app
+    steps:
+      - name: Health, readiness, IAP and internal-only ingress
+        run: |
+          set -u
+          check() { code=$(curl -s -o /tmp/b -w '%{http_code}' "$2"); echo "$1: $code $(head -c 120 /tmp/b)"; [ "$code" = "$3" ]; }
+          check "api live" "$API/health/live" 200
+          check "api ready (database via IAM, Valkey via IAM+TLS)" "$API/health/ready" 200
+          check "admin without IAP token" "$ADMIN/v1/admin/auth/session" 302
+          check "jobs worker from the internet" "$JOBS/internal/wake" 404
+          check "media processor from the internet" "$MEDIA/health/live" 404
+      - name: Per-IP limit is keyed on the real client address (F1)
+        run: |
+          set -u
+          body='{"refresh_token":"rt_not_a_real_token"}'
+          # The refresh limit is 300 per address per minute; start at the top of a minute.
+          sleep $(( 61 - $(date +%S | sed 's/^0//') ))
+          seq 1 420 | xargs -P 60 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/v1/auth/refresh" \
+            -H 'Content-Type: application/json' -d "$body" > codes.txt
+          sort codes.txt | uniq -c
+          limited=$(grep -c '^429$' codes.txt || true)
+          echo "429 responses: $limited"
+          [ "$limited" -ge 100 ] || { echo "the per-IP limit did not trigger"; exit 1; }
+          # A forged X-Forwarded-For must not escape the limit (still the same minute).
+          for forged in 1.2.3.4 203.0.113.77 "198.51.100.9, 10.0.0.1"; do
+            code=$(curl -s -o /tmp/b -w '%{http_code}' -X POST "$API/v1/auth/refresh" \
+              -H "X-Forwarded-For: $forged" -H 'Content-Type: application/json' -d "$body")
+            echo "forged X-Forwarded-For '$forged': $code $(head -c 100 /tmp/b)"
+            [ "$code" = "429" ] || { echo "a forged header escaped the limit"; exit 1; }
+          done
