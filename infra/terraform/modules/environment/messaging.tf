@@ -41,11 +41,13 @@ resource "google_pubsub_subscription" "push" {
     dead_letter_topic     = google_pubsub_topic.dead[each.key].id
     max_delivery_attempts = 5
   }
+  # The deterministic service URL, exactly what the worker expects as the token audience
+  # (STRADING_PUSH_AUDIENCE) and what Cloud Scheduler uses.
   push_config {
-    push_endpoint = "${google_cloud_run_v2_service.svc[each.value.target].uri}/internal/wake"
+    push_endpoint = "${local.url[each.value.target]}/internal/wake"
     oidc_token {
       service_account_email = local.sa["invoker"]
-      audience              = google_cloud_run_v2_service.svc[each.value.target].uri
+      audience              = local.url[each.value.target]
     }
   }
 }
