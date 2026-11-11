@@ -231,6 +231,13 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
         "Account security alert",
         "Your account was signed in on another device, so your earlier session ended.",
     ),
+    # D-130: payment destinations change without an SMS step-up, so every change is announced.
+    "PAYMENT_DESTINATION_CHANGED": Template(
+        "SECURITY",
+        "Payment destination changed",
+        "A payment destination on your account was added, removed or reactivated. If this was "
+        "not you, contact Customer Care at once.",
+    ),
     # ---- refunds (§64 "notify users") ----
     "REFUND_CASE_OPENED": Template(
         "REFUND",

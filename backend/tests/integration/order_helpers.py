@@ -230,7 +230,7 @@ class OrdersApi(ListingsApi):
         return await self.client.get(path, headers=bearer(account.access_token))
 
     async def destination(self, account: Account, body: dict[str, Any]) -> httpx2.Response:
-        await self.step_up(account)
+        # D-130: no step-up; the seller's own session is the proof.
         return await self.post("/v1/payment-destinations", account, body)
 
     async def attach(

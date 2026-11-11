@@ -420,12 +420,15 @@ async def test_removal_racing_order_creation_never_strands_an_order(db_urls: DbU
 async def test_destination_rules(db_urls: DbUrls) -> None:
     async with p6_env(db_urls) as env:
         seller = await env.member("destrules")
-        # Step-up is required (§48).
+        # D-130: no SMS step-up, but only the seller's own authenticated session.
+        anonymous = await env.api.client.post(
+            "/v1/payment-destinations", json={"type": "UPI", "upi_vpa": "x.y@okaxis"}
+        )
+        assert anonymous.status_code == 401
         no_step_up = await env.api.post(
             "/v1/payment-destinations", seller, {"type": "UPI", "upi_vpa": "a.b@okaxis"}
         )
-        assert no_step_up.status_code == 403
-        assert no_step_up.json()["error"]["code"] == "STEP_UP_REQUIRED"
+        assert no_step_up.status_code == 201, no_step_up.text
         bank = await env.api.destination(
             seller,
             {
@@ -451,7 +454,7 @@ async def test_destination_rules(db_urls: DbUrls) -> None:
         assert duplicate.status_code == 409
         bad = await env.api.destination(seller, {"type": "UPI", "upi_vpa": "not-a-vpa"})
         assert bad.status_code == 422
-        for n in range(4):
+        for n in range(3):  # with the UPI and bank destinations above: five in all
             assert (
                 await env.api.destination(seller, {"type": "UPI", "upi_vpa": f"u{n}@okaxis"})
             ).status_code == 201

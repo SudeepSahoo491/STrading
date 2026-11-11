@@ -2,10 +2,12 @@
 owner decision D-062 items 2 and 3).
 
 * No approval system: a seller saves bank, UPI or QR details and reuses them on listings.
-* Saving, removing or re-activating a destination changes payout details, so it needs a fresh
-  step-up re-authentication (§48) besides the ``can_sell`` capability, Play Integrity and an
-  ``Idempotency-Key``. Responses are masked; the full account number or UPI ID is never
-  returned here.
+* Saving, removing or re-activating a destination changes payout details. Owner D-130 removed
+  the SMS step-up (cost): it still needs the signed-in seller's own session, the ``can_sell``
+  capability on an active account, Play Integrity, server-side ownership checks and an
+  ``Idempotency-Key``; every change is audited (masked values only) and announced to the owner
+  as a Message Box security alert. Responses are masked; the full account number or UPI ID is
+  never returned here.
 """
 
 from __future__ import annotations
@@ -21,7 +23,6 @@ from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
     READ_LIMIT,
     IntegrityCheck,
-    StepUpAuth,
     auth_services,
     authenticated_principal,
     require_capability,
@@ -133,7 +134,6 @@ async def qr_upload(
 async def create_destination(
     body: DestinationCreateIn,
     auth: Seller,
-    _step_up: StepUpAuth,
     service: Service,
     guard: CreateGuard,
     _: IntegrityCheck,
@@ -166,7 +166,6 @@ async def create_destination(
 async def remove_destination(
     destination_id: str,
     auth: Seller,
-    _step_up: StepUpAuth,
     service: Service,
     guard: RemoveGuard,
     _: IntegrityCheck,
@@ -187,7 +186,6 @@ async def remove_destination(
 async def reactivate_destination(
     destination_id: str,
     auth: Seller,
-    _step_up: StepUpAuth,
     service: Service,
     guard: ReactivateGuard,
     _: IntegrityCheck,
