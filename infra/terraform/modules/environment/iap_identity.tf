@@ -11,15 +11,10 @@ resource "google_iap_web_cloud_run_service_iam_member" "admins" {
   member                 = each.value
 }
 
-resource "google_iap_settings" "admin" {
-  count = var.iap_android_client_id == "" ? 0 : 1
-  name  = "projects/${var.project_number}/iap_web/cloud_run-${var.region}/services/${google_cloud_run_v2_service.svc["admin-api"].name}"
-  access_settings {
-    oauth_settings {
-      programmatic_clients = [var.iap_android_client_id]
-    }
-  }
-}
+# IAP settings (custom OAuth client, programmatic clients) are NOT managed here: the provider's
+# resource also controls the OAuth client secret the owner entered in the console, and an update
+# could erase it. The Android client is allowed with a field-masked API update instead
+# (accessSettings.oauthSettings.programmaticClients only), recorded in the DEV report.
 
 # Identity Platform: phone OTP for customers and staff, India only (SMS cost and abuse control).
 resource "google_identity_platform_config" "auth" {
@@ -27,6 +22,8 @@ resource "google_identity_platform_config" "auth" {
   sign_in {
     phone_number {
       enabled = true
+      # DEV only: fictional numbers with fixed codes for automated tests, no SMS is ever sent.
+      test_phone_numbers = var.env == "dev" ? var.dev_test_phone_numbers : {}
     }
     email {
       enabled           = false # no email/password sign-in (D-044: OTP only)

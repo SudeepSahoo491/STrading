@@ -59,7 +59,10 @@ Future<void> bootstrap() async {
     final httpClient = await createHttpClient(config.pinning, rootBundle);
     final PhoneVerifier phoneVerifier;
     try {
-      phoneVerifier = await FirebaseEmulatorSetup.connect(config);
+      final project = config.firebaseProject;
+      phoneVerifier = project != null
+          ? await FirebaseProjectSetup.connect(project)
+          : await FirebaseEmulatorSetup.connect(config);
     } on Object catch (error) {
       logger.error('Phone verification unavailable', error);
       runApp(const ConfigurationErrorApp());

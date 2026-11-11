@@ -1,4 +1,5 @@
-/// Firebase phone verification against the local Firebase Auth emulator (owner, D-092).
+/// Firebase phone verification: the real DEV/STAGING Firebase project (D-127), or the local
+/// Firebase Auth emulator (owner, D-092).
 ///
 /// [FirebaseEmulatorSetup.connect] is the only way to create a provider, and it refuses
 /// any environment outside local, test and dev ([AppConfig] already refuses an emulator
@@ -14,6 +15,24 @@ import 'package:firebase_core/firebase_core.dart';
 
 import '../../../core/config/app_config.dart';
 import 'phone_verifier.dart';
+
+/// The real Firebase project (D-127): initialised once, with explicit options from the build
+/// (no generated Firebase JSON file and no Firebase Gradle plugin). Phone numbers are verified by
+/// Firebase with its normal app verification; nothing here weakens it.
+abstract final class FirebaseProjectSetup {
+  static Future<PhoneVerifier> connect(FirebaseProject project) async {
+    final app = await Firebase.initializeApp(
+      name: 'strading-auth',
+      options: FirebaseOptions(
+        apiKey: project.apiKey,
+        appId: project.appId,
+        messagingSenderId: project.senderId,
+        projectId: project.projectId,
+      ),
+    );
+    return FirebasePhoneVerifier(FirebaseAuth.instanceFor(app: app));
+  }
+}
 
 abstract final class FirebaseEmulatorSetup {
   /// The offline demo project shared with the backend and the emulator container.

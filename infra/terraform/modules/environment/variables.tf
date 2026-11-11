@@ -89,10 +89,11 @@ variable "psa_prefix" {
   description = "Private services access range for Cloud SQL (network address only)."
 }
 
-variable "iap_android_client_id" {
-  type        = string
-  default     = ""
-  description = "The Super Admin app's Android OAuth client (Google Auth Platform); empty until created."
+variable "dev_test_phone_numbers" {
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+  description = "DEV only: fictional E.164 numbers and their fixed codes (TF_VAR_*, never committed)."
 }
 
 variable "iap_members" {

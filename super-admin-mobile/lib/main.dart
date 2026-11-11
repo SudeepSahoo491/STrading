@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
 import 'core/config.dart';
+import 'core/iap.dart';
 import 'core/identity.dart';
 import 'core/platform_security.dart';
 import 'core/session.dart';
@@ -19,14 +20,19 @@ Future<void> main() async {
     return;
   }
   final IdentityProviders identity;
+  IapTokens? iap;
   try {
-    identity = await FirebaseIdentity.connect(config);
+    final iapClientId = config.iapClientId;
+    if (iapClientId != null) {
+      iap = IapTokens(await CredentialManagerAccounts.start(iapClientId));
+    }
+    identity = await FirebaseIdentity.connect(config, iap: iap);
   } on IdentityFailure catch (failure) {
     runApp(_Notice(failure.message));
     return;
   }
   const security = ChannelPlatformSecurity();
-  final transport = ApiTransport(config.apiBaseUrl);
+  final transport = ApiTransport(config.apiBaseUrl, iap: iap);
   runApp(
     SuperAdminApp(
       transport: transport,

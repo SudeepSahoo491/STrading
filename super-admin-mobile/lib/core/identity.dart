@@ -4,7 +4,11 @@
 /// **Local builds** use the Firebase Auth emulator, whose tokens are unsigned and refused outside
 /// local and test by the backend's settings. The local Google path signs in with the emulator's
 /// documented test credential and exists only in debug builds of the local environment.
-/// **Real builds** use Firebase's own Google provider; the real Firebase project arrives in P12.
+/// **Cloud builds** (D-127) use the real Firebase project with explicit options (no
+/// generated Firebase JSON file, initialised once). The Google factor is a fresh, interactive Google
+/// sign-in through Android's Credential Manager (audience: the web OAuth client IAP uses); that
+/// Google ID token signs in to Firebase for the factor and also becomes the IAP token, so one
+/// account choice serves both layers and the backend can check they are the same account.
 library;
 
 import 'dart:async';
@@ -15,6 +19,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import 'config.dart';
+import 'iap.dart';
 
 class IdentityFailure implements Exception {
   const IdentityFailure(this.message);
@@ -48,10 +53,11 @@ abstract interface class IdentityProviders {
 }
 
 class FirebaseIdentity implements IdentityProviders {
-  FirebaseIdentity._(this._auth, this._config);
+  FirebaseIdentity._(this._auth, this._config, [this._iap]);
 
   final FirebaseAuth _auth;
   final AppConfig _config;
+  final IapTokens? _iap;
 
   static const FirebaseOptions _localOptions = FirebaseOptions(
     apiKey: 'demo-api-key',
@@ -60,9 +66,23 @@ class FirebaseIdentity implements IdentityProviders {
     projectId: 'demo-strading',
   );
 
-  /// Real Firebase options come from the real project in P12, so a build without an emulator
-  /// fails here rather than falling back to anything.
-  static Future<FirebaseIdentity> connect(AppConfig config) async {
+  /// The real project for cloud builds, the emulator for local ones; anything else fails here
+  /// rather than falling back to anything.
+  static Future<FirebaseIdentity> connect(AppConfig config, {IapTokens? iap}) async {
+    final firebase = config.firebase;
+    if (firebase != null) {
+      if (iap == null) throw const IdentityFailure('Sign-in is not configured for this build.');
+      final app = await Firebase.initializeApp(
+        name: 'super-admin',
+        options: FirebaseOptions(
+          apiKey: firebase.apiKey,
+          appId: firebase.appId,
+          messagingSenderId: firebase.senderId,
+          projectId: firebase.projectId,
+        ),
+      );
+      return FirebaseIdentity._(FirebaseAuth.instanceFor(app: app), config, iap);
+    }
     final emulator = config.emulator;
     if (emulator == null) {
       throw const IdentityFailure('Sign-in is not configured for this build.');
@@ -122,7 +142,11 @@ class FirebaseIdentity implements IdentityProviders {
           ),
         );
       } else {
-        result = await _auth.signInWithProvider(GoogleAuthProvider());
+        final iap = _iap;
+        if (iap == null) throw const IdentityFailure('Google sign-in did not finish.');
+        // A fresh account choice for the factor; IAP then carries the same account.
+        final google = await iap.interactive();
+        result = await _auth.signInWithCredential(GoogleAuthProvider.credential(idToken: google));
       }
       final token = await result.user?.getIdToken();
       if (token == null || token.isEmpty) {

@@ -22,6 +22,48 @@ class _FakeCache implements ProtectedContentCache {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('the real Firebase project (D-127)', () {
+    const project = {
+      'apiKey': 'public-api-key',
+      'appId': '1:14537563512:android:9b61bf4a32897f5ca83c8d',
+      'projectId': 'strading-dev-uniqueid',
+      'senderId': '14537563512',
+    };
+    const api = 'https://api-14537563512.asia-south1.run.app';
+
+    test('a DEV build takes all four public settings', () {
+      final config = AppConfig.create(environment: 'dev', apiBaseUrl: api, firebaseProject: project);
+      expect(config.firebaseProject?.appId, '1:14537563512:android:9b61bf4a32897f5ca83c8d');
+      expect(config.firebaseProject?.projectId, 'strading-dev-uniqueid');
+      expect(config.firebaseAuthEmulator, isNull);
+    });
+
+    test('partial or malformed settings are refused', () {
+      for (final broken in [
+        {...project, 'senderId': ''},
+        {...project, 'appId': '1:1:ios:abc'},
+        {...project, 'projectId': 'Bad Project'},
+      ]) {
+        expect(
+          () => AppConfig.create(environment: 'dev', apiBaseUrl: api, firebaseProject: broken),
+          throwsA(isA<ConfigurationError>()),
+        );
+      }
+    });
+
+    test('the emulator and a real project are never mixed', () {
+      expect(
+        () => AppConfig.create(
+          environment: 'dev',
+          apiBaseUrl: api,
+          firebaseAuthEmulator: '127.0.0.1:9099',
+          firebaseProject: project,
+        ),
+        throwsA(isA<ConfigurationError>()),
+      );
+    });
+  });
+
   group('configuration fails closed', () {
     test('local development may use cleartext to the emulator host', () {
       final config = AppConfig.create(environment: 'local', apiBaseUrl: 'http://10.0.2.2:8000');

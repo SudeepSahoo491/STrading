@@ -43,15 +43,27 @@ void main() {
   });
 
   group('configuration', () {
+    const firebase = {
+      'apiKey': 'public-api-key',
+      'appId': '1:14537563512:android:36936cb0e0b357ada83c8d',
+      'projectId': 'strading-dev-uniqueid',
+      'senderId': '14537563512',
+    };
+    const iapClient = '14537563512-4u09tprg65lgdgu2lkqfiu84r5qfp920.apps.googleusercontent.com';
+
     (AppConfig?, String?) parse(
       String env,
       String url, {
       String emulator = '',
       bool release = false,
+      Map<String, String> firebaseValues = firebase,
+      String iap = iapClient,
     }) => AppConfig.parse(
       environment: env,
       apiBaseUrl: url,
       emulator: emulator,
+      firebase: env == 'local' ? const {} : firebaseValues,
+      iapClientId: env == 'local' ? '' : iap,
       releaseBuild: release,
     );
 
@@ -71,6 +83,24 @@ void main() {
 
     test('a release build can never use a local environment', () {
       expect(parse('local', 'http://127.0.0.1:8001', release: true).$1, isNull);
+    });
+
+    test('a cloud build needs the real Firebase app and the IAP audience (D-127)', () {
+      final (config, _) = parse('dev', 'https://admin-api-14537563512.asia-south1.run.app');
+      expect(config?.firebase?.appId, '1:14537563512:android:36936cb0e0b357ada83c8d');
+      expect(config?.iapClientId, iapClient);
+      expect(config?.emulator, isNull);
+      expect(parse('dev', 'https://a.example.com', firebaseValues: const {}).$1, isNull);
+      expect(parse('dev', 'https://a.example.com', iap: '').$1, isNull);
+      expect(parse('dev', 'https://a.example.com', iap: 'not-a-client').$1, isNull);
+      expect(
+        parse('dev', 'https://a.example.com', firebaseValues: {...firebase, 'appId': 'x'}).$1,
+        isNull,
+      );
+      expect(
+        parse('dev', 'https://a.example.com', firebaseValues: {...firebase, 'senderId': ''}).$1,
+        isNull,
+      );
     });
 
     test('an unknown environment or a credentialed URL is refused', () {
