@@ -53,9 +53,10 @@ variable "iap_members" {
   sensitive = true
 }
 
-variable "iap_android_client_id" {
-  type    = string
-  default = ""
+variable "dev_test_phone_numbers" {
+  type      = map(string)
+  default   = {}
+  sensitive = true
 }
 
 module "env" {
@@ -81,8 +82,8 @@ module "env" {
   subnet_cidr   = "10.20.0.0/24"
   psa_prefix    = "10.21.0.0"
 
-  iap_members           = var.iap_members
-  iap_android_client_id = var.iap_android_client_id
+  iap_members            = var.iap_members
+  dev_test_phone_numbers = var.dev_test_phone_numbers
 }
 
 output "service_urls" {

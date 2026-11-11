@@ -56,12 +56,24 @@ class FirebaseEmulatorAddress {
   String toString() => '$host:$port';
 }
 
+/// The public settings of the registered Firebase Android app (D-127): inside every APK by
+/// design, never a secret.
+class FirebaseProject {
+  const FirebaseProject({required this.apiKey, required this.appId, required this.projectId, required this.senderId});
+
+  final String apiKey;
+  final String appId;
+  final String projectId;
+  final String senderId;
+}
+
 class AppConfig {
   AppConfig._({
     required this.environment,
     required this.apiBaseUri,
     required this.pinning,
     required this.firebaseAuthEmulator,
+    this.firebaseProject,
   });
 
   /// Validates and builds a configuration. Throws [ConfigurationError] instead of
@@ -71,6 +83,7 @@ class AppConfig {
     required String apiBaseUrl,
     PinningPolicy pinning = PinningPolicy.none,
     String firebaseAuthEmulator = '',
+    Map<String, String> firebaseProject = const {},
   }) {
     final env = AppEnvironment.parse(environment.trim());
     if (env == null) {
@@ -99,11 +112,36 @@ class AppConfig {
         'Staging and production builds need certificate pins (a primary and a backup); none are configured.',
       );
     }
+    final emulator = _emulator(firebaseAuthEmulator.trim(), env);
+    final project = _project(firebaseProject);
+    if (emulator != null && project != null) {
+      throw const ConfigurationError('Use either the Firebase Auth emulator or a real Firebase project.');
+    }
     return AppConfig._(
       environment: env,
       apiBaseUri: uri,
       pinning: pinning,
-      firebaseAuthEmulator: _emulator(firebaseAuthEmulator.trim(), env),
+      firebaseAuthEmulator: emulator,
+      firebaseProject: project,
+    );
+  }
+
+  /// All four public Firebase values, or none. Anything partial or malformed is refused.
+  static FirebaseProject? _project(Map<String, String> values) {
+    final present = values.values.where((v) => v.trim().isNotEmpty).length;
+    if (present == 0) return null;
+    final appId = values['appId']?.trim() ?? '';
+    final projectId = values['projectId']?.trim() ?? '';
+    if (present != 4 ||
+        !RegExp(r'^1:[0-9]+:android:[0-9a-f]+$').hasMatch(appId) ||
+        !RegExp(r'^[a-z][a-z0-9-]{4,28}[a-z0-9]$').hasMatch(projectId)) {
+      throw const ConfigurationError('The Firebase project settings are incomplete or invalid.');
+    }
+    return FirebaseProject(
+      apiKey: values['apiKey']!.trim(),
+      appId: appId,
+      projectId: projectId,
+      senderId: values['senderId']!.trim(),
     );
   }
 
@@ -113,6 +151,12 @@ class AppConfig {
     environment: const String.fromEnvironment('STRADING_ENV'),
     apiBaseUrl: const String.fromEnvironment('STRADING_API_BASE_URL'),
     firebaseAuthEmulator: const String.fromEnvironment('STRADING_FIREBASE_AUTH_EMULATOR'),
+    firebaseProject: const {
+      'apiKey': String.fromEnvironment('STRADING_FIREBASE_API_KEY'),
+      'appId': String.fromEnvironment('STRADING_FIREBASE_APP_ID'),
+      'projectId': String.fromEnvironment('STRADING_FIREBASE_PROJECT_ID'),
+      'senderId': String.fromEnvironment('STRADING_FIREBASE_SENDER_ID'),
+    },
   );
 
   /// Parses `host:port`. Only local/test/dev may name an emulator, and only on a local
@@ -139,9 +183,11 @@ class AppConfig {
   final Uri apiBaseUri;
   final PinningPolicy pinning;
 
-  /// The local Firebase Auth emulator, or null (no phone verification provider; the
-  /// real Firebase project is P12).
+  /// The local Firebase Auth emulator, or null.
   final FirebaseEmulatorAddress? firebaseAuthEmulator;
+
+  /// The real Firebase project (cloud builds, D-127), or null.
+  final FirebaseProject? firebaseProject;
 
   /// Whether the app may fetch a server-issued media URL (a short-lived signed preview
   /// URL): HTTPS always; cleartext only to a local host in local/test, exactly like

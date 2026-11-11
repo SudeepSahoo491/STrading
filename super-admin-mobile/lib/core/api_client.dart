@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'iap.dart';
+
 class ApiFailure implements Exception {
   const ApiFailure(this.status, this.code, this.message, {this.requestId});
 
@@ -22,13 +24,16 @@ class ApiFailure implements Exception {
 }
 
 class ApiTransport {
-  ApiTransport(this.baseUrl, {http.Client? client, Duration? timeout})
+  ApiTransport(this.baseUrl, {http.Client? client, Duration? timeout, this.iap})
     : _client = client ?? http.Client(),
       _timeout = timeout ?? const Duration(seconds: 30);
 
   final Uri baseUrl;
   final http.Client _client;
   final Duration _timeout;
+
+  /// Cloud builds: the Google ID token for IAP, sent in `Proxy-Authorization` (D-127 item 4).
+  final IapTokens? iap;
 
   static const Set<String> _methods = {'GET', 'POST', 'PATCH'};
   static const String adminPrefix = '/v1/admin/';
@@ -45,6 +50,43 @@ class ApiTransport {
     if (!_methods.contains(method)) {
       throw const ApiFailure(0, 'CLIENT_ERROR', 'This request is not allowed.');
     }
+    var (response, envelope) = await _exchange(method, path, body, headers, renew: false);
+    if (iap != null && envelope == null && _iapRefused(response.statusCode)) {
+      // IAP itself refused (not our API): renew the Google token once and retry.
+      (response, envelope) = await _exchange(method, path, body, headers, renew: true);
+      if (envelope == null && _iapRefused(response.statusCode)) {
+        iap!.forget();
+        throw const ApiFailure(
+          401,
+          'IAP_REQUIRED',
+          'Choose your authorised Google account again to reach the admin service.',
+        );
+      }
+    }
+    final ok = response.statusCode >= 200 && response.statusCode < 300;
+    if (ok && envelope?['success'] == true) {
+      final data = envelope?['data'];
+      return data is Map<String, dynamic> ? data : <String, dynamic>{'value': data};
+    }
+    final error = envelope?['error'];
+    final map = error is Map<String, dynamic> ? error : const <String, dynamic>{};
+    throw ApiFailure(
+      response.statusCode,
+      map['code'] as String? ?? 'UNEXPECTED',
+      map['message'] as String? ?? 'The request failed. Please try again.',
+      requestId: envelope?['request_id'] as String?,
+    );
+  }
+
+  static bool _iapRefused(int status) => status == 401 || status == 403 || status == 302;
+
+  Future<(http.Response, Map<String, dynamic>?)> _exchange(
+    String method,
+    String path,
+    Object? body,
+    Map<String, String> headers, {
+    required bool renew,
+  }) async {
     final request = http.Request(method, baseUrl.resolve(path))
       ..followRedirects = false
       ..headers['Accept'] = 'application/json'
@@ -52,6 +94,19 @@ class ApiTransport {
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
+    }
+    final tokens = iap;
+    if (tokens != null) {
+      try {
+        final token = renew ? await tokens.refresh() : await tokens.current();
+        request.headers['Proxy-Authorization'] = 'Bearer $token';
+      } on IapSignInRequired {
+        throw const ApiFailure(
+          401,
+          'IAP_REQUIRED',
+          'Choose your authorised Google account to reach the admin service.',
+        );
+      }
     }
     final http.Response response;
     try {
@@ -68,18 +123,6 @@ class ApiTransport {
     } on Object {
       envelope = null;
     }
-    final ok = response.statusCode >= 200 && response.statusCode < 300;
-    if (ok && envelope?['success'] == true) {
-      final data = envelope?['data'];
-      return data is Map<String, dynamic> ? data : <String, dynamic>{'value': data};
-    }
-    final error = envelope?['error'];
-    final map = error is Map<String, dynamic> ? error : const <String, dynamic>{};
-    throw ApiFailure(
-      response.statusCode,
-      map['code'] as String? ?? 'UNEXPECTED',
-      map['message'] as String? ?? 'The request failed. Please try again.',
-      requestId: envelope?['request_id'] as String?,
-    );
+    return (response, envelope);
   }
 }
