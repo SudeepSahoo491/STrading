@@ -65,6 +65,7 @@ OUTBOX_TYPES: Final = frozenset(
         "support.reply_posted",
         "user.new_device_sign_in",
         "user.session_replaced",
+        "payment_destination.changed",  # D-130: no SMS step-up, so the owner is told
         "referral.commission_confirmed",
         "referral.milestone_claimed",
         "promotion.bonus_claimed",  # D-124; a grant alone is no longer announced
@@ -270,6 +271,7 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
     user_template = {
         "user.new_device_sign_in": "ACCOUNT_SECURITY_ALERT",
         "user.session_replaced": "SESSION_REPLACED_ALERT",
+        "payment_destination.changed": "PAYMENT_DESTINATION_CHANGED",
         "referral.milestone_claimed": "MILESTONE_CLAIMED",
         "penalty.applied": "ACCOUNT_OBLIGATION_RECORDED",
         "refund.obligation_recorded": "ACCOUNT_OBLIGATION_RECORDED",

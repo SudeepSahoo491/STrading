@@ -114,6 +114,27 @@ def _actor(auth: AuthContext) -> Actor:
     return Actor("USER", auth.user_public_id)
 
 
+DESTINATION_CHANGED: Final = "payment_destination.changed"
+
+
+async def _announce_change(
+    session: AsyncSession, auth: AuthContext, destination_public_id: str, change: str
+) -> None:
+    """D-130: every add, removal and reactivation tells the account owner in the Message Box
+    (a security alert). The payload names IDs only, never account details."""
+    await enqueue_event(
+        session,
+        aggregate_type="user",
+        aggregate_id=auth.user_public_id,
+        event_type=DESTINATION_CHANGED,
+        payload={
+            "user_id": auth.user_public_id,
+            "destination_id": destination_public_id,
+            "change": change,
+        },
+    )
+
+
 def _public(raw: str, prefix: str) -> str:
     try:
         return normalize_public_id(raw, expected_prefix=prefix)
@@ -471,6 +492,7 @@ class DestinationService:
                 "upi_vpa_masked": values.get("upi_vpa_masked"),
             },
         )
+        await _announce_change(session, auth, public_id, "ADDED")
         row = (
             await session.execute(
                 select(PayoutDestination).where(PayoutDestination.id == destination_id)
@@ -523,6 +545,7 @@ class DestinationService:
             before={"status": row.status},
             after={"status": "REMOVED"},
         )
+        await _announce_change(session, auth, row.public_id, "REMOVED")
         await session.refresh(row)
         return await self._out(session, row)
 
@@ -559,6 +582,7 @@ class DestinationService:
             before={"status": "UNAVAILABLE"},
             after={"status": "ACTIVE"},
         )
+        await _announce_change(session, auth, row.public_id, "REACTIVATED")
         await session.refresh(row)
         return await self._out(session, row)
 

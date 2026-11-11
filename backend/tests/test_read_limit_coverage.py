@@ -130,3 +130,23 @@ def test_the_owner_policy_values() -> None:
     defaults = Settings.model_fields
     assert defaults["api_read_limit_per_user"].default == 120
     assert defaults["api_read_window_seconds"].default == 60
+
+
+def test_no_consumer_route_requires_an_sms_step_up_dependency() -> None:
+    """D-130: SMS step-up is never a route-level requirement (no payment-destination change, no
+    browsing, estimate or balance view sends an OTP). The only remaining SMS step-up is the
+    listing service's price threshold (``listing.step_up``), an owner policy."""
+    from strading.auth.dependencies import _current_auth, require_step_up  # noqa: PLC0415
+
+    routes = _routes()
+    offenders = [route.path for route, _, calls in routes if require_step_up in calls]
+    assert offenders == []
+    # Positive control: the walk really sees nested dependencies (no vacuous pass).
+    destination_writes = [
+        calls
+        for route, _, calls in routes
+        if route.path.startswith("/v1/payment-destinations")
+        and (route.methods or set()) & {"POST", "DELETE"}
+    ]
+    assert destination_writes
+    assert all(_current_auth in calls for calls in destination_writes)
