@@ -21,8 +21,8 @@ SERVICES = ("api", "admin-api", "jobs-worker", "media-processor")
 
 
 def describe(service: str, region: str) -> dict:  # type: ignore[type-arg]
-    out = subprocess.run(  # nosec B603 B607
-        ["gcloud", "run", "services", "describe", service, "--region", region, "--format", "json"],
+    out = subprocess.run(  # noqa: S603  # nosec B603 B607 - fixed gcloud command
+        ["gcloud", "run", "services", "describe", service, "--region", region, "--format", "json"],  # noqa: S607
         check=True,
         capture_output=True,
         text=True,
@@ -39,8 +39,8 @@ def candidate(service: str, region: str, tag: str) -> dict:  # type: ignore[type
 
 
 def revision_ready(revision: str, region: str) -> bool:
-    out = subprocess.run(  # nosec B603 B607
-        ["gcloud", "run", "revisions", "describe", revision, "--region", region, "--format", "json"],
+    out = subprocess.run(  # noqa: S603  # nosec B603 B607 - fixed gcloud command
+        ["gcloud", "run", "revisions", "describe", revision, "--region", region, "--format", "json"],  # noqa: S607
         check=True,
         capture_output=True,
         text=True,
