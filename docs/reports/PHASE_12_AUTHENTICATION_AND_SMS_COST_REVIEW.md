@@ -44,26 +44,79 @@ The SMS step-up existed for **one real reason**: if someone steals a seller's *s
 - a **cooldown** (for example, a new destination can't receive orders for 24 hours);
 - a Customer Care alert for destination changes within minutes of a new-device sign-in.
 
-## 3. Official prices and your cost cases
+## 3. Official prices and your cost cases (corrected 2026-11-11)
 
-**Prices** come from the Cloud Billing Catalog API, read on 2026-11-11, in INR, before 18% GST:
-- **Identity Platform**, "SMS messages sent in Region IN": **₹6.6661 per SMS** ($0.07).
-  - This is what **DEV** uses: the project was upgraded to Identity Platform, which can't be reversed.
-- **Identity Platform** monthly active users: the first 50,000 free.
-- **Firebase Auth**, "Verification of phone number in US, Canada and India": **₹0 for the first 10,000 a month, then ₹0.9523** each.
-  - This is the plain Firebase Authentication price list.
-  - *Whether STAGING and production can stay on it, and which protections would be lost (the India-only SMS region policy and abuse controls), is not yet verified. It needs a separate migration plan and your approval.*
+**Your decision (2026-11-11):** keep Firebase Authentication with Google Identity Platform. Don't migrate to plain Firebase Authentication.
 
-**Assumption:** one SMS per sign-in, i.e. the code arrives first time. "Logins" means SMS-triggering sign-ins, not app opens.
+**Correction:** an earlier version showed a "Firebase Auth price list" with 10,000 free SMS a month, then ₹0.95. That came from an old Cloud Billing Catalog entry and is **not current**.
+- **Firebase pricing:** phone authentication is "Billed per SMS sent" at the Identity Platform rates.
+- **Firebase Authentication limits:** phone SMS is available on the "Pay as you go (Blaze) plan only". Without Identity Platform there is a **3,000 SMS per day** cap; with it, "No limit".
+- **Plain Firebase Authentication would not lower the price.** It would only add the cap.
 
-| Case | SMS / month | Identity Platform (DEV today) | Firebase Auth price list (if STAGING/production could stay on it) |
-|---|---|---|---|
-| 1 Super Admin login per day | 30 | **₹200** | ₹0 (within 10,000 free) |
-| 2 Super Admin logins per day | 60 | **₹400** | ₹0 |
-| 100 customer sign-ins per day | 3,000 | **₹19,998** | ₹0 |
-| 1,000 customer sign-ins per day | 30,000 | **₹1,99,983** | ₹19,046 (20,000 × ₹0.9523) |
+**Official price** ([Identity Platform pricing](https://cloud.google.com/identity-platform/pricing), checked 2026-11-11):
+- "The first ten SMS that you send per day are not billed."
+- India (IN) costs **$0.07 per SMS**. In INR, the Cloud Billing Catalog lists **₹6.6661** per SMS, before 18 % GST.
+- The 10 free SMS are **per project per day**, shared by everyone: customers, the Super Admin, resends and failed attempts.
+- Monthly active users are free up to 50,000.
 
-GST (18%) is added on top. Resent codes add to these numbers. **SMS is the largest cost driver at scale**, so the price-list question in §3 is worth deciding before STAGING.
+| Case | SMS / month | Free (10/day) | Billed | Cost / month | With 18 % GST |
+|---|---|---|---|---|---|
+| 1 Super Admin login per day, no other SMS | 30 | 30 | 0 | **₹0** | ₹0 |
+| 2 Super Admin logins per day, no other SMS | 60 | 60 | 0 | **₹0** | ₹0 |
+| 100 customer sign-ins per day | 3,000 | 300 | 2,700 | **₹17,998** | ₹21,238 |
+| 1,000 customer sign-ins per day | 30,000 | 300 | 29,700 | **₹1,97,983** | ₹2,33,620 |
+
+**How to read the table:**
+- "Sign-ins" are SMS sign-ins on a new phone, after a logout or after a reinstall. App opens send no SMS.
+- Once customers use more than 10 SMS a day (production), each Super Admin login SMS costs ₹6.67.
+- Fictional test numbers send no SMS and cost ₹0.
+
+**Ways to lower the cost:**
+1. **Send fewer SMS** (in place): no SMS on app open, and no SMS for payment destinations (D-130).
+2. **Listing check at ₹5,000 or more:** your decision; see §3B.
+3. **Later, a DLT-registered Indian SMS gateway or WhatsApp OTP:**
+   - not verified; market prices are roughly ₹0.15–0.30 per message;
+   - it needs TRAI DLT registration (entity, sender ID, template), our own carefully tested OTP verification, a security review, verified pricing and a migration plan;
+   - it would be a separate project needing your approval. Nothing is built.
+
+## 3A. SMS security and abuse protection (DEV, checked 2026-11-11, read-only)
+
+| Protection | State in DEV | Evidence |
+|---|---|---|
+| **SMS region policy** | **On: allowlist-only, India (`IN`) only.** SMS can't be sent to any other country, which blocks international SMS-pumping fraud. Already in Terraform and live; **no change needed.** | Identity Platform config `smsRegionConfig.allowlistOnly.allowedRegions = ["IN"]`; `infra/terraform/modules/environment/iap_identity.tf` |
+| Fictional test numbers | DEV only (4 numbers); no SMS is sent. STAGING and production get none. | Terraform `var.env == "dev"` |
+| App verification before an SMS | Firebase's own check: on Android, the request must come from the registered app (package plus SHA-256 certificate, via Play Integrity), with reCAPTCHA as the fallback. Other requests get no SMS. | Firebase Android SDK behaviour; both apps registered with SHA-1 and SHA-256 |
+| Google's built-in limits | Per IP address: 150 verification requests an hour; 50 SMS a minute and 500 an hour. Per project: 900 SMS a minute. Per phone number: a limit exists, but Google doesn't publish it. | [Firebase Authentication limits](https://firebase.google.com/docs/auth/limits) |
+| Backend limits on `/v1/auth/start` | 5 per phone number an hour, and 300 per IP an hour. These limit sign-in attempts at our server, but the SMS itself is requested from Google by the app, so the Google limits above are what limit SMS. | `auth/service.py`, `core/config.py`; the per-IP limit was proven live (300, then 429) |
+| reCAPTCHA Enterprise **SMS defense** (toll-fraud risk scoring) | **Not enabled** (`recaptchaConfig` is empty). | Identity Platform config |
+| Authentication request logging | **Off** (`monitoring.requestLogging` is empty). | Identity Platform config |
+| Budget alert | ₹5,000 for DEV, with alerts at 50 %, 80 % and 100 %; SMS charges count toward it. | Terraform budget |
+| Firebase API keys | **Not restricted yet**, so anyone holding the key can call the API. App verification still applies. | Your pending decision (§6, item 4) |
+
+**Nothing was weakened or changed.** These strengthenings are proposals only; none is applied:
+- **Restrict the Firebase API keys** to the two Android apps (your pending decision).
+- **Turn on Identity Platform request logging**, so that SMS abuse is visible. The cost is a few rupees a month in DEV.
+- **Look at reCAPTCHA Enterprise SMS defense before STAGING.**
+  - It needs the reCAPTCHA Enterprise API, its own pricing check, and app support checked first.
+  - If it's turned on before the apps support it, real users could be blocked from signing in.
+
+## 3B. The listing check at ₹5,000 or more (kept; for your final decision)
+
+**What it does:** creating, re-pricing or publishing a listing at ₹5,000 or more needs a fresh phone OTP (`listing.step_up`, D-064). One check covers 5 minutes of such actions.
+
+**Cost:** at most one SMS per such listing session, ₹6.67 after the 10 free SMS a day.
+- Example: 10 high-value listing sessions a day ≈ 300 SMS a month ≈ ₹2,000.
+- Within the free allowance, it costs ₹0.
+
+**Security, now more important after D-130:**
+- Payment destinations no longer need an SMS.
+- So, for someone holding a stolen signed-in phone or session, this check is the **last SMS barrier** before they can:
+  1. add their own UPI or bank destination;
+  2. list a ₹5,000–₹10,000 item;
+  3. collect buyers' payments.
+- Without it, the remaining protections are the owner's Message Box alert, the audit trail, the automatic pause after 3 complaints in an hour, the one-session-per-account rule, and the frozen per-order instruction. Each running order keeps its frozen instruction, but a new order made after the change would pay the attacker.
+
+**My recommendation:** keep it, unless you add the destination cooldown. A 24-hour cooldown would close the same gap without an SMS. Either way, the decision is yours.
 
 ## 4. Code changes and tests
 
@@ -113,8 +166,9 @@ GST (18%) is added on top. Resent codes add to these numbers. **SMS is the large
 
 ## 6. Owner decisions still open
 
-1. **Apply** the bootstrap-secret plan (§5), and choose a time to bootstrap. That sends real SMS to your number: probably 1–2 × ₹6.67.
-2. **Listing step-up at ₹5,000+:** keep the SMS, or replace it (for example with the alert approach used for destinations)?
-3. **Destination safeguards:** add a cooldown or a Customer Care alert (§2)?
-4. **STAGING/production price list:** I prepare a migration plan comparing Identity Platform (₹6.67 per SMS) with the Firebase Authentication price list (10,000 free, then ₹0.95), including what each loses.
-5. **Firebase API keys:** restrict both auto-created keys to the two Android apps' package and certificate (console change, before STAGING).
+1. **Bootstrap:** apply the bootstrap-secret plan (§5), issue the token and choose a time for the first Super Admin activation. This sends real SMS to your number, probably 1–2. In DEV that's likely ₹0, within the 10 free a day.
+2. **Listing check at ₹5,000 or more:** keep it or replace it (§3B).
+3. **Cooldown for new payment destinations** (§2).
+4. **Firebase API key restrictions:** I'll give you exact console steps; you make the change.
+
+Decided on 2026-11-11: stay on Identity Platform (§3).
