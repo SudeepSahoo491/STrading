@@ -281,3 +281,22 @@ They remain in the backup.
 - **Customer app:** analyze clean, **544 passed**. **Super Admin app:** analyze clean, **128 passed**.
 
 **The full local suite (§7)** is not repeated. Its failures and errors are the environment-dependent fixtures listed there: the ClamAV bind mount, fake Cloud Storage reached at `127.0.0.1` from inside a container, and timing under load. The deployed code shows the same pattern, and the files involved are unchanged. **GitHub CI on Linux is the authoritative full run.** Its result is reported to the owner and recorded in the next commit.
+
+## 12. GitHub CI results (commit `5d805a3`)
+
+All results below are for commit `5d805a3c220d9fed52de5c4a952e10eab5eb40fd` on `feature/p12-customer-website-firebase-auth`, from the push of 2026-11-12.
+
+| Workflow | Run | Result |
+|---|---|---|
+| backend-ci | https://github.com/SudeepSahoo491/STrading/actions/runs/43214167219 | **Success.** 1,683 passed, 10 skipped, 91 % coverage. All jobs passed: lint-type, test, security, semgrep, container-build, media-e2e, admin-web, secret-scan. **deploy-dev skipped.** |
+| flutter-ci | https://github.com/SudeepSahoo491/STrading/actions/runs/43214167013 | **Success.** 544 tests passed, analyze clean. |
+| super-admin-ci | https://github.com/SudeepSahoo491/STrading/actions/runs/43214167003 | **Success.** 128 tests passed, analyze clean. |
+
+**What this confirms:**
+- The full backend suite passes on Linux. The local failures in §7 came from this PC's test setup, not the code.
+- **The feature branch did not deploy.** `deploy-dev` runs only on a push to `develop`, and it was skipped. There is no STAGING deployment workflow, and the Cloud Build API is disabled in the DEV project.
+- **DEV is still on revision 00011 for all four services** (`api`, `admin-api`, `jobs-worker`, `media-processor`; checked read-only after CI finished).
+- **No Firebase, Google Cloud, IAM, Terraform or Super Admin configuration was changed. No SMS was sent.**
+- The review fix and the D-133 item 9 follow-up (a future account purge must delete `core.user_passwords`) are documented in §11 and in DECISIONS.md.
+
+**Still not done:** no merge into `develop`, no deployment, no migration on any shared database. Each waits for the owner's approval.
