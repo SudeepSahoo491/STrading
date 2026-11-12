@@ -377,6 +377,6 @@ The backend alone decides the following. Any client value for them is ignored:
 
 **There is no password-reset endpoint (Q-072).**
 
-**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document.
+**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document. The five `/v1/web/auth/*` routes are registered only under the same switch: off or unset, they answer `404` like any unknown path (D-133 item 10). The committed OpenAPI document is generated with the switch on, so it still lists them.
 
 **Unchanged:** the app's `/v1/auth/*` endpoints.

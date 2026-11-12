@@ -36,6 +36,22 @@ locals {
   push_env = {
     STRADING_PUSH_INVOKER_EMAILS = jsonencode([local.sa["invoker"]])
   }
+  # The customer website (D-133), on the customer API only and only while enabled. Off: no
+  # variable is set at all, so the backend default (website and its routes unavailable) applies.
+  # The names are kept apart from the values so the for_each keys never depend on the values
+  # (public Web SDK configuration, owner F9).
+  public_site_env = {
+    STRADING_PUBLIC_SITE_ENABLED              = "true"
+    STRADING_PUBLIC_SITE_FIREBASE_API_KEY     = var.public_site_firebase_api_key
+    STRADING_PUBLIC_SITE_FIREBASE_AUTH_DOMAIN = var.public_site_firebase_auth_domain
+    STRADING_PUBLIC_SITE_FIREBASE_APP_ID      = var.public_site_firebase_app_id
+  }
+  public_site_env_names = var.public_site_enabled ? [
+    "STRADING_PUBLIC_SITE_ENABLED",
+    "STRADING_PUBLIC_SITE_FIREBASE_API_KEY",
+    "STRADING_PUBLIC_SITE_FIREBASE_APP_ID",
+    "STRADING_PUBLIC_SITE_FIREBASE_AUTH_DOMAIN",
+  ] : []
 
   services = {
     api = {
@@ -147,12 +163,22 @@ resource "google_cloud_run_v2_service" "svc" {
           }
         }
       }
+      dynamic "env" {
+        for_each = each.key == "api" ? toset(local.public_site_env_names) : toset([])
+        content {
+          name  = env.value
+          value = local.public_site_env[env.value]
+        }
+      }
     }
   }
 
   lifecycle {
-    # GitHub Actions deploys the images (by digest) and their revision names.
-    ignore_changes = [template[0].containers[0].image, template[0].revision, client, client_version]
+    # GitHub Actions deploys the images (by digest). The revision name is deliberately NOT
+    # ignored: the deploy step stamps a name such as api-00011-dop into the service, and an
+    # ignored name would make every Terraform update re-send it, which Cloud Run refuses (409).
+    # Left unset here, Terraform clears it and Cloud Run generates a fresh name.
+    ignore_changes = [template[0].containers[0].image, client, client_version]
   }
 
   depends_on = [

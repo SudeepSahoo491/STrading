@@ -59,6 +59,31 @@ variable "dev_test_phone_numbers" {
   sensitive = true
 }
 
+# The customer website (owner D-133). Off by default: a plan without these values changes
+# nothing. To enable it, pass the Firebase Web App's public configuration from a local,
+# git-ignored variables file (never committed):
+#
+#   terraform plan -var-file=website-dev.tfvars -out dev.plan
+variable "public_site_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "public_site_firebase_api_key" {
+  type    = string
+  default = ""
+}
+
+variable "public_site_firebase_auth_domain" {
+  type    = string
+  default = ""
+}
+
+variable "public_site_firebase_app_id" {
+  type    = string
+  default = ""
+}
+
 module "env" {
   source = "../../modules/environment"
 
@@ -84,6 +109,14 @@ module "env" {
 
   iap_members            = var.iap_members
   dev_test_phone_numbers = var.dev_test_phone_numbers
+
+  public_site_enabled              = var.public_site_enabled
+  public_site_firebase_api_key     = var.public_site_firebase_api_key
+  public_site_firebase_auth_domain = var.public_site_firebase_auth_domain
+  public_site_firebase_app_id      = var.public_site_firebase_app_id
+  # DEV has no load balancer: the website is opened on the customer API's own Cloud Run host.
+  # firsttracker.in is not served from DEV and is deliberately not listed here.
+  public_site_hosts = ["api-14537563512.asia-south1.run.app"]
 }
 
 output "service_urls" {

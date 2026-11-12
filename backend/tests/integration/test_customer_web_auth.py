@@ -296,7 +296,83 @@ async def test_website_sign_in_attempts_are_limited_per_phone(api: AuthApi) -> N
 
 async def test_there_is_no_password_reset_endpoint(api: AuthApi) -> None:
     app = create_api_app(make_settings(public_site_enabled=True))
-    paths = {getattr(route, "path", "") for route in app.routes}
+    paths = set(app.openapi()["paths"])
+    assert "/v1/web/auth/sign-in" in paths  # the list really holds the website routes
     assert not any(word in path for path in paths for word in ("reset", "forgot", "recover"))
     for path in ("/v1/web/auth/reset", "/v1/web/auth/forgot", "/v1/auth/password/reset"):
         assert (await api.client.post(path, json={})).status_code in (404, 405)
+
+
+@pytest.mark.parametrize("flag", [{}, {"public_site_enabled": False}], ids=["unset", "false"])
+async def test_with_the_site_off_a_genuine_firebase_token_reaches_nothing(
+    db_urls: DbUrls, flag: dict[str, Any]
+) -> None:
+    """One switch for the whole feature: off or unset, the website's API is not registered, so
+    even a genuine Firebase phone token earns no ticket, password or account there, while the
+    app's own sign-up keeps working with the same kind of token."""
+    async with (
+        database(db_urls.app, pool_size=5) as db,
+        api_client(build_app(db, **flag)) as off,
+    ):
+        assert (await off.client.get("/v1/web/auth/config")).status_code == 404
+        token = emulator_token(NEW)
+        for path, body in (
+            ("/v1/web/auth/register/verify-phone", {"firebase_id_token": token}),
+            ("/v1/web/auth/sign-in", {"firebase_id_token": token, "password": STRONG}),
+            (
+                "/v1/web/auth/referral-preview",
+                {"signup_ticket": "sut_example", "referral_code": "REF-ABCDEFGHJKMN"},
+            ),
+            (
+                "/v1/web/auth/register",
+                {
+                    "signup_ticket": "sut_example",
+                    "username": "webcustomer",
+                    "password": STRONG,
+                    "password_confirmation": STRONG,
+                    "referral_confirmation": None,
+                },
+            ),
+        ):
+            assert (await off.client.post(path, json=body)).status_code == 404, path
+        assert await _scalar(db_urls, "SELECT count(*) FROM core.auth_challenges") == 0
+        assert await _scalar(db_urls, "SELECT count(*) FROM core.users") == 0
+        assert await _scalar(db_urls, "SELECT count(*) FROM core.user_passwords") == 0
+
+        # The Android app's phone-code sign-up is untouched by the switch.
+        await off.sign_up(OTHER, "appcustomer")
+        assert await _scalar(db_urls, "SELECT count(*) FROM core.users") == 1
+        assert await _scalar(db_urls, "SELECT count(*) FROM core.user_passwords") == 0
+
+
+async def test_enabled_routes_keep_strict_validation_and_token_checks(api: AuthApi) -> None:
+    """Switching the website on adds nothing but the routes themselves: bodies are still strict
+    and a string that is not a Firebase ID token still proves nothing."""
+    bodies: dict[str, dict[str, Any]] = {
+        "/v1/web/auth/register/verify-phone": {"firebase_id_token": "x.y.z"},
+        "/v1/web/auth/referral-preview": {
+            "signup_ticket": "sut_example",
+            "referral_code": "REF-ABCDEFGHJKMN",
+        },
+        "/v1/web/auth/register": {
+            "signup_ticket": "sut_example",
+            "username": "webcustomer",
+            "password": STRONG,
+            "password_confirmation": STRONG,
+            "referral_confirmation": None,
+        },
+        "/v1/web/auth/sign-in": {"firebase_id_token": "x.y.z", "password": STRONG},
+    }
+    for path, body in bodies.items():
+        assert (await api.client.post(path, json={})).status_code == 422, path
+        # An unknown field, such as a phone number typed by the caller, is refused outright.
+        unknown = await api.client.post(path, json={**body, "phone": NEW})
+        assert unknown.status_code == 422, path
+    for path in ("/v1/web/auth/register/verify-phone", "/v1/web/auth/sign-in"):
+        forged = await api.client.post(path, json=bodies[path])
+        assert forged.status_code == 401, path
+        assert forged.json()["error"]["code"] == "UNAUTHENTICATED"
+    # A ticket the server never issued registers nobody.
+    invalid = await api.client.post("/v1/web/auth/register", json=bodies["/v1/web/auth/register"])
+    assert invalid.status_code == 401
+    assert invalid.json()["error"]["code"] == "SIGNUP_TICKET_INVALID"

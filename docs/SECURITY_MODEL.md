@@ -97,6 +97,8 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 **No browser session or cookie** is ever issued.
 
+**One switch (D-133 item 10):** the pages and the five `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
+
 **Registration:**
 - Only a phone without an account gets a single-use sign-up ticket.
 - `UNIQUE(phone_lookup_hash)` makes a second account impossible.
@@ -111,7 +113,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 **Page security:**
 - A strict CSP: no inline script or style, no eval, no framing. Only these other origins are allowed: Firebase's SDK, reCAPTCHA, the project's auth domain and Google's identity endpoints.
-- `Referrer-Policy: no-referrer`.
+- `Referrer-Policy: strict-origin` (D-133 item 11): only the origin, never the path, so a referral code never leaks, while the browser API key's website restriction can check the origin.
 
 **The Super Admin** (§3.2) is untouched: no import between the packages, and an identical admin API.
 

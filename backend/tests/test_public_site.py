@@ -1,4 +1,5 @@
-"""The public customer website (owner D-131 as amended by D-133): served only when enabled, a
+"""The public customer website (owner D-131 as amended by D-133): its pages and its
+``/v1/web/auth/*`` routes exist only when enabled (one switch for the whole feature), a
 strict CSP that allows only Firebase Phone Authentication's origins, the required content and
 responsive layout, Firebase's official web SDK for the SMS code, and nothing secret, admin-related
 or MSG91 in what the browser receives."""
@@ -8,6 +9,8 @@ from __future__ import annotations
 import re
 from importlib import resources
 
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from strading.api.main import create_api_app
@@ -29,10 +32,95 @@ def _file(name: str) -> str:
     return resources.files("strading.public_site").joinpath(name).read_text(encoding="utf-8")
 
 
-def test_the_site_is_off_by_default() -> None:
-    with TestClient(create_api_app(make_settings())) as client:
-        assert client.get("/").status_code == 404
-        assert client.get("/site/site.js").status_code == 404
+# The website's API: every route, with a well-formed body for the ones that take one.
+WEB_AUTH_ROUTES: dict[tuple[str, str], dict[str, object] | None] = {
+    ("GET", "/v1/web/auth/config"): None,
+    ("POST", "/v1/web/auth/register/verify-phone"): {"firebase_id_token": "x.y.z"},
+    ("POST", "/v1/web/auth/referral-preview"): {
+        "signup_ticket": "sut_example",
+        "referral_code": "REF-ABCDEFGHJKMN",
+    },
+    ("POST", "/v1/web/auth/register"): {
+        "signup_ticket": "sut_example",
+        "username": "newcustomer",
+        "password": "Plum7harbour!Kite",
+        "password_confirmation": "Plum7harbour!Kite",
+        "referral_confirmation": None,
+    },
+    ("POST", "/v1/web/auth/sign-in"): {
+        "firebase_id_token": "x.y.z",
+        "password": "Plum7harbour!Kite",
+    },
+}
+WEB_PAGES = ("/", "/r/REF-ABCDEFGHJKMN", "/site/site.js", "/site/site.css", "/site/app-icon.png")
+
+
+def _website_routes(app: FastAPI) -> set[tuple[str, str]]:
+    """The website operations the app really serves, read from its own route table."""
+    return {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        if path.startswith("/v1/web/")
+        for method in operations
+    }
+
+
+def _assert_the_website_is_absent(app: FastAPI) -> None:
+    assert _website_routes(app) == set()
+    with TestClient(app) as client:
+        for (method, path), body in WEB_AUTH_ROUTES.items():
+            # Not registered at all: 404 like any unknown path, never 401, 422 or 200.
+            response = client.request(method, path, json=body)
+            assert response.status_code == 404, (method, path)
+            assert response.json()["success"] is False
+        for path in WEB_PAGES:
+            assert client.get(path).status_code == 404, path
+        # The app's own sign-in is still registered.
+        assert "/v1/auth/start" in app.openapi()["paths"]
+        assert client.post("/v1/auth/start", json={}).status_code != 404
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {},  # unset: the default
+        {"public_site_enabled": False},
+        # The Firebase values alone never switch the website on.
+        {"public_site_enabled": False, **FIREBASE_WEB},
+        FIREBASE_WEB,
+    ],
+    ids=["unset", "false", "false-with-firebase-config", "unset-with-firebase-config"],
+)
+def test_the_whole_website_is_unavailable_unless_enabled(settings: dict[str, object]) -> None:
+    _assert_the_website_is_absent(create_api_app(make_settings(**settings)))
+
+
+@pytest.mark.parametrize("value", [None, "false", "0"])
+def test_the_environment_flag_unset_or_false_keeps_the_website_off(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("STRADING_PUBLIC_SITE_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("STRADING_PUBLIC_SITE_ENABLED", value)
+    settings = make_settings()
+    assert settings.public_site_enabled is False
+    _assert_the_website_is_absent(create_api_app(settings))
+
+
+def test_the_environment_flag_true_registers_exactly_the_five_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STRADING_PUBLIC_SITE_ENABLED", "true")
+    app = create_api_app(make_settings(**FIREBASE_WEB))
+    assert _website_routes(app) == set(WEB_AUTH_ROUTES)
+    with TestClient(app) as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/v1/web/auth/config").status_code == 200
+        # Every route is registered. (This app has no database, so the POSTs can't succeed
+        # here; their behaviour is proved against PostgreSQL in test_customer_web_auth.py.)
+        for (method, path), body in WEB_AUTH_ROUTES.items():
+            assert client.request(method, path, json=body).status_code != 404, path
 
 
 def test_the_page_and_referral_links_are_served_with_a_strict_policy() -> None:
@@ -52,7 +140,7 @@ def test_the_page_and_referral_links_are_served_with_a_strict_policy() -> None:
             assert "https://demo-strading.firebaseapp.com" in csp
             assert "https://identitytoolkit.googleapis.com" in csp
             assert "msg91" not in csp.lower()
-            assert page.headers["referrer-policy"] == "no-referrer"
+            assert page.headers["referrer-policy"] == "strict-origin"
             assert page.headers["x-frame-options"] == "DENY"
         for name, kind in (
             ("site.css", "text/css"),
@@ -155,3 +243,55 @@ def test_the_site_is_never_served_by_the_admin_api() -> None:
     assert "/r/{code}" not in paths
     assert "/site/{name}" not in paths
     assert not any(path.startswith("/v1/web") for path in paths)
+
+
+def test_referrers_carry_only_the_site_origin_never_a_path() -> None:
+    """The browser API key is restricted to the site's origin, so the page must send its origin
+    to Google; it must never send the path (a referral code) or a query. ``strict-origin`` does
+    exactly that, and also sends nothing over a downgrade to plain HTTP. The header and the HTML
+    meta tag must agree, so neither can loosen the other."""
+    allowed = "strict-origin"
+    loose = {"unsafe-url", "no-referrer-when-downgrade", "origin-when-cross-origin", "same-origin"}
+    with _client(**FIREBASE_WEB) as client:
+        for path in ("/", "/r/REF-ABCDEFGHJKMN", "/site/site.js", "/site/missing.js"):
+            policy = client.get(path).headers["referrer-policy"]
+            assert policy == allowed, path
+    metas = re.findall(r'<meta\s+name="referrer"\s+content="([^"]+)"', _file("index.html"))
+    assert metas == [allowed]
+    assert not loose & {allowed, *metas}
+    # The script never sets a looser policy or a referrer of its own.
+    script = _file("site.js")
+    assert "referrerPolicy" not in script
+    assert "referrer:" not in script
+
+
+def test_the_served_files_contain_no_credential_or_internal_detail() -> None:
+    """Everything the browser downloads is public. It must hold no key, token, password, private
+    key, service account, internal address or admin route; the Firebase web configuration
+    reaches the page only at run time, from the config endpoint."""
+    patterns = {
+        "google api key": r"AIza[0-9A-Za-z_-]{30,}",
+        "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        "service account": r"[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com",
+        "bearer token": r"(?i)bearer\s+[A-Za-z0-9._-]{20,}",
+        "jwt": r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.",
+        "database url": r"(?i)postgres(ql)?(\+\w+)?://",
+        "cloud run host": r"[a-z0-9-]+\.run\.app",
+        "private address": (
+            r"\b(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)\b"
+        ),
+        "admin route": r"/v1/admin",
+        "web app id": r"\d+:\d+:web:[0-9a-f]{6,}",
+    }
+    for name in ("index.html", "site.js", "site.css"):
+        text = _file(name)
+        for label, pattern in patterns.items():
+            assert not re.search(pattern, text), (name, label)
+    # The only server data the page reads: the public config and the five website routes.
+    assert set(re.findall(r'"(/v1/[a-z/-]+)"', _file("site.js"))) <= {
+        "/v1/web/auth/config",
+        "/v1/web/auth/register/verify-phone",
+        "/v1/web/auth/referral-preview",
+        "/v1/web/auth/register",
+        "/v1/web/auth/sign-in",
+    }

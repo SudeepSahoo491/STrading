@@ -10,9 +10,10 @@ request. Every response carries a strict Content-Security-Policy:
   CDN, reCAPTCHA (scripts and its frame), the project's auth domain frame and Google's
   identity endpoints (the same origins the admin web already allows for its phone sign-in).
 
-``Referrer-Policy: no-referrer`` keeps a referral code in the address from leaking. Customer
-only: there is no admin page here, and the Super Admin app and APK are never served. Off unless
-``STRADING_PUBLIC_SITE_ENABLED`` is true.
+``Referrer-Policy: strict-origin`` sends Google only the site's origin, never the path, so a
+referral code in the address never leaks, while the browser API key's website restriction
+(which checks the origin) still works. Customer only: there is no admin page here, and the
+Super Admin app and APK are never served. Off unless ``STRADING_PUBLIC_SITE_ENABLED`` is true.
 """
 
 from __future__ import annotations
@@ -73,7 +74,8 @@ def _headers(settings: Settings) -> dict[str, str]:
     return {
         "Content-Security-Policy": build_csp(settings),
         "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
+        # Origin only, never the path; also what the browser key's referrer restriction needs.
+        "Referrer-Policy": "strict-origin",
         "X-Frame-Options": "DENY",
         # reCAPTCHA may open its challenge in a popup.
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",

@@ -98,4 +98,4 @@ def test_no_msg91_integration_remains() -> None:
                 assert "msg91" not in path.read_text(encoding="utf-8").lower(), path
     assert not [name for name in Settings.model_fields if "msg91" in name or "sms_provider" in name]
     app = create_api_app(make_settings(public_site_enabled=True))
-    assert not [r for r in app.routes if "msg91" in getattr(r, "path", "").lower()]
+    assert not [path for path in app.openapi()["paths"] if "msg91" in path.lower()]
