@@ -107,3 +107,75 @@ variable "firebase_project_id" {
   type        = string
   description = "Identity Platform/Firebase project for phone OTP and Google sign-in (this project)."
 }
+
+# ---- The customer website (owner D-133): off unless explicitly enabled ---------------------
+# One switch for the whole feature. Off (the default): the customer API gets none of these
+# variables and Firebase gets no extra authorised domain, so nothing changes. The three Firebase
+# values are the Web App's public configuration (not secrets). They are still supplied from a
+# local, git-ignored variables file and never committed.
+
+variable "public_site_enabled" {
+  type        = bool
+  default     = false
+  description = "Serve the customer website and its /v1/web/auth routes from the customer API."
+
+  validation {
+    condition = !var.public_site_enabled || (
+      var.public_site_firebase_api_key != "" &&
+      var.public_site_firebase_auth_domain != "" &&
+      var.public_site_firebase_app_id != ""
+    )
+    error_message = "Enabling the website needs all three Firebase Web App values: public_site_firebase_api_key, public_site_firebase_auth_domain and public_site_firebase_app_id."
+  }
+
+  validation {
+    condition     = !var.public_site_enabled || length(var.public_site_hosts) > 0
+    error_message = "Enabling the website needs at least one host in public_site_hosts (it becomes a Firebase authorised domain)."
+  }
+}
+
+variable "public_site_firebase_api_key" {
+  type    = string
+  default = ""
+  # Public Web SDK configuration, not a secret (owner F9): kept visible in plans for review.
+  description = "apiKey of the Firebase Web App (the browser key, never an Android key)."
+
+  validation {
+    condition     = var.public_site_firebase_api_key == "" || can(regex("^[A-Za-z0-9_-]{8,64}$", var.public_site_firebase_api_key))
+    error_message = "public_site_firebase_api_key is not a Firebase API key."
+  }
+}
+
+variable "public_site_firebase_auth_domain" {
+  type        = string
+  default     = ""
+  description = "authDomain of the Firebase Web App, for example <project>.firebaseapp.com."
+
+  validation {
+    condition     = var.public_site_firebase_auth_domain == "" || can(regex("^[a-z0-9.-]{4,128}$", var.public_site_firebase_auth_domain))
+    error_message = "public_site_firebase_auth_domain must be a host name without a scheme or path."
+  }
+}
+
+variable "public_site_firebase_app_id" {
+  type    = string
+  default = ""
+  # Public Web SDK configuration, not a secret (owner F9): kept visible in plans for review.
+  description = "appId of the Firebase Web App (1:<project number>:web:<hex>), never an Android app ID."
+
+  validation {
+    condition     = var.public_site_firebase_app_id == "" || can(regex("^[0-9]:[0-9]{1,20}:web:[0-9a-f]{1,40}$", var.public_site_firebase_app_id))
+    error_message = "public_site_firebase_app_id must be a Firebase Web App ID (…:web:…), not an Android app ID."
+  }
+}
+
+variable "public_site_hosts" {
+  type        = list(string)
+  default     = []
+  description = "Hosts the website is opened on. Added to Firebase's authorised domains only while the website is enabled."
+
+  validation {
+    condition     = alltrue([for h in var.public_site_hosts : can(regex("^[a-z0-9]([a-z0-9.-]{2,251})[a-z0-9]$", h))])
+    error_message = "public_site_hosts takes bare host names (no https://, no path)."
+  }
+}

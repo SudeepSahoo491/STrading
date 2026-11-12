@@ -1913,6 +1913,43 @@
         "title": "FingerprintsOut",
         "type": "object"
       },
+      "FirebaseWebConfigOut": {
+        "additionalProperties": false,
+        "description": "The existing Firebase project's public web configuration (not secrets).",
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": "string"
+          },
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "auth_domain": {
+            "title": "Auth Domain",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "api_key",
+          "auth_domain",
+          "project_id",
+          "app_id"
+        ],
+        "title": "FirebaseWebConfigOut",
+        "type": "object"
+      },
       "HelpRequestOut": {
         "additionalProperties": false,
         "properties": {
@@ -4956,6 +4993,33 @@
         "title": "RegisterIn",
         "type": "object"
       },
+      "RegisteredOut": {
+        "additionalProperties": false,
+        "properties": {
+          "app_download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Download Url"
+          },
+          "registered": {
+            "const": true,
+            "default": true,
+            "title": "Registered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_download_url"
+        ],
+        "title": "RegisteredOut",
+        "type": "object"
+      },
       "RegistrationRequiredOut": {
         "additionalProperties": false,
         "properties": {
@@ -5631,6 +5695,25 @@
           "user"
         ],
         "title": "SignedInOut",
+        "type": "object"
+      },
+      "SignupTicketOut": {
+        "additionalProperties": false,
+        "properties": {
+          "signup_ticket": {
+            "title": "Signup Ticket",
+            "type": "string"
+          },
+          "signup_ticket_expires_in": {
+            "title": "Signup Ticket Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "signup_ticket",
+          "signup_ticket_expires_in"
+        ],
+        "title": "SignupTicketOut",
         "type": "object"
       },
       "StartIn": {
@@ -6909,6 +6992,30 @@
         "title": "SuccessEnvelope[RefundListOut]",
         "type": "object"
       },
+      "SuccessEnvelope_RegisteredOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RegisteredOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[RegisteredOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_RepliesReadOut_": {
         "additionalProperties": false,
         "properties": {
@@ -7171,6 +7278,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[SignedInOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_SignupTicketOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SignupTicketOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[SignupTicketOut]",
         "type": "object"
       },
       "SuccessEnvelope_StartOut_": {
@@ -7491,6 +7622,54 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[VersionOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_WebConfigOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebConfigOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[WebConfigOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_WebSignedInOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebSignedInOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[WebSignedInOut]",
         "type": "object"
       },
       "SyncAccessOut": {
@@ -8105,6 +8284,22 @@
         "title": "VerifyIn",
         "type": "object"
       },
+      "VerifyPhoneIn": {
+        "additionalProperties": false,
+        "properties": {
+          "firebase_id_token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Firebase Id Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "firebase_id_token"
+        ],
+        "title": "VerifyPhoneIn",
+        "type": "object"
+      },
       "VersionIn": {
         "additionalProperties": false,
         "properties": {
@@ -8238,6 +8433,159 @@
           }
         },
         "title": "ViewerPolicyOut",
+        "type": "object"
+      },
+      "WebConfigOut": {
+        "additionalProperties": false,
+        "properties": {
+          "app_download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Download Url"
+          },
+          "firebase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirebaseWebConfigOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "firebase",
+          "app_download_url"
+        ],
+        "title": "WebConfigOut",
+        "type": "object"
+      },
+      "WebReferralIn": {
+        "additionalProperties": false,
+        "properties": {
+          "referral_code": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Referral Code",
+            "type": "string"
+          },
+          "signup_ticket": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Signup Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signup_ticket",
+          "referral_code"
+        ],
+        "title": "WebReferralIn",
+        "type": "object"
+      },
+      "WebRegisterIn": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "password_confirmation": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password Confirmation",
+            "type": "string"
+          },
+          "referral_confirmation": {
+            "anyOf": [
+              {
+                "pattern": "^ro_[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral Confirmation"
+          },
+          "signup_ticket": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Signup Ticket",
+            "type": "string"
+          },
+          "username": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{2,29}$",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signup_ticket",
+          "username",
+          "password",
+          "password_confirmation"
+        ],
+        "title": "WebRegisterIn",
+        "type": "object"
+      },
+      "WebSignInIn": {
+        "additionalProperties": false,
+        "properties": {
+          "firebase_id_token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Firebase Id Token",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "firebase_id_token",
+          "password"
+        ],
+        "title": "WebSignInIn",
+        "type": "object"
+      },
+      "WebSignedInOut": {
+        "additionalProperties": false,
+        "properties": {
+          "app_download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Download Url"
+          },
+          "verified": {
+            "const": true,
+            "default": true,
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_download_url"
+        ],
+        "title": "WebSignedInOut",
         "type": "object"
       },
       "strading__api__routes__order_schemas__EvidenceIn": {
@@ -18704,6 +19052,416 @@
         "summary": "Create Upload",
         "tags": [
           "products"
+        ]
+      }
+    },
+    "/v1/web/auth/config": {
+      "get": {
+        "description": "What the page needs to start Firebase Phone Authentication, and the app download.",
+        "operationId": "config_v1_web_auth_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_WebConfigOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Config",
+        "tags": [
+          "website"
+        ]
+      }
+    },
+    "/v1/web/auth/referral-preview": {
+      "post": {
+        "description": "The masked referrer for the code in the referral link, bound to this sign-up ticket\n(D-069). Records nothing until the customer confirms and registers.",
+        "operationId": "referral_preview_v1_web_auth_referral_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebReferralIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ReferralPreviewOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Referral Preview",
+        "tags": [
+          "website"
+        ]
+      }
+    },
+    "/v1/web/auth/register": {
+      "post": {
+        "description": "Create the account (only for a phone with none). No session is issued.",
+        "operationId": "register_v1_web_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebRegisterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_RegisteredOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "website"
+        ]
+      }
+    },
+    "/v1/web/auth/register/verify-phone": {
+      "post": {
+        "description": "A Firebase-verified phone with no account gets a single-use sign-up ticket.",
+        "operationId": "verify_phone_for_registration_v1_web_auth_register_verify_phone_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPhoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_SignupTicketOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Verify Phone For Registration",
+        "tags": [
+          "website"
+        ]
+      }
+    },
+    "/v1/web/auth/sign-in": {
+      "post": {
+        "description": "A Firebase-verified phone and the website password; then the app download.",
+        "operationId": "sign_in_v1_web_auth_sign_in_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebSignInIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_WebSignedInOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Sign In",
+        "tags": [
+          "website"
         ]
       }
     }

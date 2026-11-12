@@ -358,3 +358,25 @@ The backend alone decides the following. Any client value for them is ignored:
 ## Additions (D-116)
 - `GET /v1/licenses`, `GET /v1/licenses/{id}`: `resale_eligible` (bool) and `active_listing_id` (string or null).
 - `GET /v1/orders`: `license_id`, `licence_type_code` and `resale_eligible` (null unless the caller is the buyer of a completed order).
+
+## Additions (D-133): the customer website
+
+**How it works:**
+- `/v1/web/auth/*` never creates a session, sets no cookie and needs no Play Integrity.
+- The phone is proved in the browser by Google/Firebase Phone Authentication: the official web SDK with reCAPTCHA, against the existing project.
+- Each route takes only the Firebase ID token. It is verified like the app's (signature, project, provider `phone`), and the sign-in must be at most 5 minutes old.
+- Limits: per IP, and per phone for login.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /v1/web/auth/config` | — | `firebase` (`api_key`, `auth_domain`, `project_id`, `app_id`: public identifiers) or null; `app_download_url` |
+| `POST /v1/web/auth/register/verify-phone` | `firebase_id_token` | `signup_ticket`, `signup_ticket_expires_in`; `409` when the phone already has an account |
+| `POST /v1/web/auth/referral-preview` | `signup_ticket`, `referral_code` | `referrer_display`, `referral_confirmation`, `expires_at` (D-069) |
+| `POST /v1/web/auth/register` | `signup_ticket`, `username`, `password`, `password_confirmation`, `referral_confirmation` | `201` `registered`, `app_download_url` (no session; the `FIREBASE_PHONE` identity with the UID) |
+| `POST /v1/web/auth/sign-in` | `firebase_id_token`, `password` | `verified`, `app_download_url`. One generic `401` for a wrong password or unknown number; `409` for an app-only account (no website password). |
+
+**There is no password-reset endpoint (Q-072).**
+
+**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document. The five `/v1/web/auth/*` routes are registered only under the same switch: off or unset, they answer `404` like any unknown path (D-133 item 10). The committed OpenAPI document is generated with the switch on, so it still lists them.
+
+**Unchanged:** the app's `/v1/auth/*` endpoints.

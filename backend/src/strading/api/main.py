@@ -21,6 +21,7 @@ from strading.api.routes import (
     account,
     auth,
     behaviour,
+    customer_auth,
     legal,
     licences,
     listings,
@@ -31,6 +32,7 @@ from strading.api.routes import (
     products,
     promotions,
     public_config,
+    public_site,
     referrals,
     refunds,
     reports,
@@ -101,6 +103,10 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
             notifications.router,
             refunds.router,
             reviews.router,
+            # The customer website (D-133) is one feature behind one switch: its pages and its
+            # /v1/web/auth/* routes exist only when STRADING_PUBLIC_SITE_ENABLED is true. Off or
+            # unset, none of them is registered, so they answer 404 like any unknown path.
+            *((customer_auth.router, public_site.router) if settings.public_site_enabled else ()),
         ),
         readiness_checks=(
             ReadinessCheck("auth", auth_configured),

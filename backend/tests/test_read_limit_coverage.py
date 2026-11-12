@@ -18,6 +18,7 @@ from strading.api.routes import (
     account,
     auth,
     behaviour,
+    customer_auth,
     legal,
     licences,
     listings,
@@ -60,6 +61,7 @@ ROUTERS = (
     legal,
     auth,
     behaviour,
+    customer_auth,  # the public website (D-133), registered only when the site is enabled
     licences,
     listings,
     notifications,
@@ -90,7 +92,7 @@ def _routes() -> list[tuple[APIRoute, list[Any], list[Any]]]:
 
 
 def test_the_routers_checked_here_are_all_the_api_serves() -> None:
-    served = create_api_app(make_settings()).openapi()["paths"]
+    served = create_api_app(make_settings(public_site_enabled=True)).openapi()["paths"]
     checked = {route.path for route, _top, _calls in _routes()}
     assert {path for path in served if path.startswith("/v1/")} == checked
 

@@ -83,6 +83,40 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 ---
 
+### 3.3 The customer website (D-133)
+
+**Phone proof:** Google/Firebase Phone Authentication in the browser.
+- The official web SDK, pinned to 12.19.0 from Google's CDN.
+- reCAPTCHA app verification; the SMS region allowlist `IN`; Google's per-IP limits.
+- In-memory persistence and an immediate sign-out, so no Firebase session stays in the browser.
+
+**Backend checks:**
+- The backend verifies the Firebase ID token with the app's verifier: signature, project, provider `phone`.
+- The sign-in must be no more than 5 minutes old.
+- The phone comes only from the token.
+
+**No browser session or cookie** is ever issued.
+
+**One switch (D-133 item 10):** the pages and the five `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
+
+**Registration:**
+- Only a phone without an account gets a single-use sign-up ticket.
+- `UNIQUE(phone_lookup_hash)` makes a second account impossible.
+- The referral is confirmed through the server-issued token (D-069).
+
+**Passwords:**
+- Argon2id with the customer's own hasher.
+- Policy: 10–128 characters, letters and digits, a blocklist, no phone digits, username or app name.
+- Confirmation is checked on the server.
+- `core.user_passwords` is readable only by the consumer API.
+- An SMS code alone never sets or resets a password for an existing account; there is no reset endpoint (Q-072).
+
+**Page security:**
+- A strict CSP: no inline script or style, no eval, no framing. Only these other origins are allowed: Firebase's SDK, reCAPTCHA, the project's auth domain and Google's identity endpoints.
+- `Referrer-Policy: strict-origin` (D-133 item 11): only the origin, never the path, so a referral code never leaks, while the browser API key's website restriction can check the origin.
+
+**The Super Admin** (§3.2) is untouched: no import between the packages, and an identical admin API.
+
 ## 4. Authorization
 
 - **Every endpoint authorizes** (§4). Roles and permissions come only from the server DB, never from token claims set by the client or from request bodies.

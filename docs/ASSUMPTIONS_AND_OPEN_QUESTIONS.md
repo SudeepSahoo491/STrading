@@ -512,3 +512,44 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 ### Found at the D-118 decisions
 
 **Q-070 🟡 (before release) May a licence document skip review too?** D-118 removes approval for ORIGINAL products. A LICENSED_RESALE product still waits for SUPER_ADMIN, because PDF §6 and the rights gate say a licence document proves nothing until the backend accepts it. The owner's words were general, so this was kept and is flagged.
+
+### Found at D-131 and D-133 (the customer website with Firebase phone sign-in and passwords)
+
+**C-017 🟡 (before the website is public) The heading "Earn up to ₹10,000/day".**
+- STrading is "a marketplace, not an investment platform".
+- D-133 keeps the heading with a visible disclaimer ("an upper limit, not a promise … never guaranteed") and a footer saying it's not an investment or earning scheme.
+- A legal review of the wording is still recommended before the site is public.
+
+**Q-071 — retired (D-133):** no MSG91.
+
+**Q-072 🔴 (before any password reset exists) The customer recovery design.**
+- An SMS code alone never resets a password, because numbers are recycled.
+- The website's Forgot Password explains this; no reset endpoint exists.
+- The options are in the local backup's D-131 report §6: recovery codes, a verified email later, and support-assisted recovery with identity checks and a notice period.
+- The owner chooses.
+
+**Q-073 — retired (D-133):** the app keeps phone-code sign-in, so there is no cutover.
+
+**Q-074 🟡 (website) The username at website registration.**
+- D-043 requires a permanent username at sign-up, so the website form asks for one.
+- The owner's field list did not name it; the owner may decide otherwise.
+
+**Q-075 🟡 (website) The Telegram link and the customer APK download.**
+- "Our Telegram community link is coming soon" (not clickable) until the owner supplies the link.
+- `STRADING_CUSTOMER_APK_DOWNLOAD_URL` stays unset until a signed customer APK exists (D-089).
+
+**Q-076 🟡 (referral fraud signals) Website registrations have no app device yet.**
+- The P8 shared-device and shared-network checks have no device at website registration.
+- Re-evaluating them at the first app sign-in is a possible follow-up.
+
+**Q-077 🟡 (before the website is used) Firebase web setup for the website** (the owner, in the console; D-133):
+- authorise `firsttracker.in` (and the DEV address used for testing) as Firebase Authentication domains;
+- register a Web app in the existing project, or confirm the browser API key and auth domain;
+- restrict that browser key to the website's HTTP referrers and the Identity Toolkit API.
+
+The values go in `STRADING_PUBLIC_SITE_FIREBASE_API_KEY`, `…_AUTH_DOMAIN` and `…_APP_ID`. They are public identifiers, not secrets.
+
+**Q-078 🟡 (cost) Website codes are Google SMS.**
+- Every website code request is a Google SMS: ₹6.67 after the project's first 10 free SMS a day, plus GST.
+- They are protected by reCAPTCHA, Google's per-IP limits and the India-only region policy.
+- Optional strengthening (owner decision, with a price check): reCAPTCHA SMS defense, and Identity Platform request logging.

@@ -25,8 +25,15 @@ ADMIN_OUTPUT = Path(__file__).resolve().parents[3] / "openapi" / "admin-api-v1.j
 
 def _settings(service: str) -> Settings:
     # Fixed, dependency-free settings: the schema must not depend on the local environment.
+    # The contract documents every route the consumer API can serve, so the customer website's
+    # /v1/web/auth/* routes are included; a deployment serves them only when the site is on.
     return Settings(
-        env="test", service_name=service, database_url=None, redis_url=None, log_json=True
+        env="test",
+        service_name=service,
+        database_url=None,
+        redis_url=None,
+        log_json=True,
+        public_site_enabled=True,
     )
 
 

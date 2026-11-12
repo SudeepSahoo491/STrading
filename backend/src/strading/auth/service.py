@@ -47,6 +47,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import ColumnElement, exists, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -417,49 +418,13 @@ class AuthService:
                 if ticket is None:
                     raise AppError(ErrorCode.SIGNUP_TICKET_INVALID)
 
-                user_id = uuid7()
-                user_public_id = await insert_with_public_id(
+                user = await self.create_account(
                     session,
-                    "USR",
-                    lambda public_id: pg_insert(User).values(
-                        id=user_id,
-                        public_id=public_id,
-                        username=username,
-                        phone_encrypted=ticket.phone_encrypted,
-                        phone_key_version=ticket.phone_key_version,
-                        phone_lookup_hash=ticket.phone_lookup_hash,
-                        phone_hmac_key_version=ticket.phone_hmac_key_version,
-                        phone_last4=ticket.phone_last4,
-                    ),
-                    constraint="uq_users_public_id",
-                )
-                user = _UserRow(
-                    id=user_id,
-                    public_id=user_public_id,
+                    ticket=ticket,
                     username=username,
-                    phone_last4=ticket.phone_last4,
-                    status="ACTIVE",
+                    referral_confirmation=referral_confirmation,
+                    now=now,
                 )
-                await session.execute(
-                    pg_insert(UserAuthIdentity).values(
-                        id=uuid7(),
-                        user_id=user.id,
-                        provider=FIREBASE_PHONE,
-                        provider_subject=ticket.provider_subject,
-                    )
-                )
-                # P8 (D-076): every account starts with a behaviour account at 10.0 points.
-                await session.execute(pg_insert(BehaviourAccount).values(user_id=user.id))
-                if referral_confirmation is not None:
-                    # D-069: only a server-issued, user-confirmed attribution for this ticket.
-                    await record_at_registration(
-                        session,
-                        signup_challenge_id=ticket.id,
-                        confirmation_token=referral_confirmation,
-                        referred_user_id=user.id,
-                        referred_public_id=user.public_id,
-                        now=now,
-                    )
                 tokens, _, session_public_id = await self._open_session(
                     session, user, client, verdict, now
                 )
@@ -505,6 +470,84 @@ class AuthService:
             session_public_id=session_public_id,
         )
         return SignedIn(tokens=tokens, user=summary)
+
+    async def create_account(
+        self,
+        session: AsyncSession,
+        *,
+        ticket: Any,
+        username: str,
+        referral_confirmation: str | None,
+        now: datetime,
+    ) -> _UserRow:
+        """Insert the user, its Firebase identity link, its behaviour account and a confirmed
+        referral from a consumed sign-up ticket, in the caller's transaction (D-043, D-069,
+        D-076). Shared by the app's sign-up and the website's (D-133); ``UNIQUE`` constraints
+        make a second account for one phone impossible, even under races."""
+        user_id = uuid7()
+        user_public_id = await insert_with_public_id(
+            session,
+            "USR",
+            lambda public_id: pg_insert(User).values(
+                id=user_id,
+                public_id=public_id,
+                username=username,
+                phone_encrypted=ticket.phone_encrypted,
+                phone_key_version=ticket.phone_key_version,
+                phone_lookup_hash=ticket.phone_lookup_hash,
+                phone_hmac_key_version=ticket.phone_hmac_key_version,
+                phone_last4=ticket.phone_last4,
+            ),
+            constraint="uq_users_public_id",
+        )
+        user = _UserRow(
+            id=user_id,
+            public_id=user_public_id,
+            username=username,
+            phone_last4=ticket.phone_last4,
+            status="ACTIVE",
+        )
+        await session.execute(
+            pg_insert(UserAuthIdentity).values(
+                id=uuid7(),
+                user_id=user.id,
+                provider=FIREBASE_PHONE,
+                provider_subject=ticket.provider_subject,
+            )
+        )
+        # P8 (D-076): every account starts with a behaviour account at 10.0 points.
+        await session.execute(pg_insert(BehaviourAccount).values(user_id=user.id))
+        if referral_confirmation is not None:
+            # D-069: only a server-issued, user-confirmed attribution for this ticket.
+            await record_at_registration(
+                session,
+                signup_challenge_id=ticket.id,
+                confirmation_token=referral_confirmation,
+                referred_user_id=user.id,
+                referred_public_id=user.public_id,
+                now=now,
+            )
+        return user
+
+    # ---- shared with the customer website (D-133) -------------------------------------------
+    async def verified_phone(self, firebase_id_token: str) -> tuple[VerifiedPhoneIdentity, str]:
+        """The Firebase phone identity and its E.164 number, verified exactly as for the app
+        (signature, project, provider ``phone``); the phone comes only from the token."""
+        identity = await self._verified_identity(firebase_id_token)
+        return identity, self._normalize_verified_phone(identity)
+
+    async def user_by_phone_hash(
+        self, session: AsyncSession, lookup_hash: bytes
+    ) -> _UserRow | None:
+        return await self._user_by_phone_hash(session, lookup_hash)
+
+    async def referral_signals(
+        self, session: AsyncSession, referred_id: uuid.UUID, now: datetime
+    ) -> None:
+        await self._referral_signals(session, referred_id, now)
+
+    async def limit_ip(self, bucket: str, ip: str | None) -> None:
+        await self._limit_ip(bucket, ip)
 
     # ---- referral attribution (D-069) ---------------------------------------------------
     async def referral_preview(
