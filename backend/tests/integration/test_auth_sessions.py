@@ -55,6 +55,12 @@ PUBLIC_ROUTES = {
     "/v1/auth/refresh",
     "/v1/auth/referral-preview",
     "/v1/config/public",  # D-119: maintenance mode, read before sign-in
+    # The public website (D-133): proved by a Firebase phone token, never a session.
+    "/v1/web/auth/config",
+    "/v1/web/auth/register/verify-phone",
+    "/v1/web/auth/referral-preview",
+    "/v1/web/auth/register",
+    "/v1/web/auth/sign-in",
 }
 
 

@@ -21,6 +21,7 @@ from strading.api.routes import (
     account,
     auth,
     behaviour,
+    customer_auth,
     legal,
     licences,
     listings,
@@ -31,6 +32,7 @@ from strading.api.routes import (
     products,
     promotions,
     public_config,
+    public_site,
     referrals,
     refunds,
     reports,
@@ -84,6 +86,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
         routers=(
             public_config.router,
             auth.router,
+            customer_auth.router,
             account.router,
             legal.router,
             products.router,
@@ -101,6 +104,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
             notifications.router,
             refunds.router,
             reviews.router,
+            *((public_site.router,) if settings.public_site_enabled else ()),
         ),
         readiness_checks=(
             ReadinessCheck("auth", auth_configured),

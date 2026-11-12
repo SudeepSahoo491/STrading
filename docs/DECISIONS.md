@@ -2582,3 +2582,112 @@ Items 1 to 5 are the owner's words in the task. The details marked *engineering 
 3. **Super Admin privileged actions** keep the D-121 step-up: the separate action password and a fresh authenticator (TOTP) code, verified server-side; they never send SMS. Login keeps all four D-082 factors, IAP, the device key and the 12-hour session.
 4. Still SMS and **open for the owner**: the listing step-up at ₹5,000 and above (`listing.step_up`, D-064). Not changed by this decision.
 5. Prices: Identity Platform SMS to India is **$0.07** each (Cloud Billing Catalog: **₹6.6661**, before GST), and **the first ten SMS a project sends each day are not billed** ([Identity Platform pricing](https://cloud.google.com/identity-platform/pricing), checked 2026-11-11). The DEV project is on Identity Platform (irreversible). *Corrected 2026-11-11:* a catalog SKU showing Firebase Authentication phone verification in India as 10,000 free a month, then ₹0.9523, is not current. Firebase bills phone authentication per SMS at the Identity Platform rates, and plain Firebase Authentication also caps SMS at 3,000 a day (Blaze only). **Owner decision (2026-11-11): keep Firebase Authentication with Identity Platform for every environment; no migration to plain Firebase Authentication.** The India-only SMS region allowlist stays. Any other OTP channel (a DLT SMS gateway or WhatsApp OTP) needs a security review, verified pricing, a migration plan and owner approval. Still open for the owner: the listing step-up at ₹5,000 and above, a cooldown for new destinations, the bootstrap and the Firebase API key restrictions.
+
+## D-131 — Customer passwords, the customer website and MSG91 SMS delivery for customers · Owner decisions (2026-11-12) · **amended by D-133 (2026-11-12): no MSG91; the website keeps passwords and uses Google/Firebase; the app stays on phone codes** — supersedes D-044 ("OTP-only, no consumer passwords") for customers; amends D-043 (sign-up moves to the website), D-069 (the website shows the referral) and D-130 item 1; keeps D-082, D-121 and D-127 unchanged for the Super Admin
+1. **MSG91 delivers customer SMS codes only** (the customer app and the customer website). The Super Admin keeps all of these exactly as they are:
+   - Firebase/Identity Platform phone OTP and Google sign-in;
+   - IAP;
+   - the action password and TOTP;
+   - recovery, bootstrap and sessions.
+
+   No Super Admin code, configuration or Firebase record changes.
+2. **Codes are generated, stored, expired, counted and verified by our FastAPI backend.** MSG91 is only the delivery channel, through its SMS **Flow** API:
+   - `POST https://control.msg91.com/api/v5/flow`;
+   - headers `accept`, `authkey` and `content-type`;
+   - body `template_id` and `recipients[].mobiles`, plus the template variable that carries the code (`VAR1` by default);
+   - no optional fields.
+
+   MSG91 SendOTP, Verify OTP, Resend OTP and the OTP Widget are **not** used. MSG91 is never called from Flutter or browser code.
+3. **The Authkey** lives only in Google Cloud Secret Manager (DEV secret `msg91-authkey`).
+   - The backend reads it at run time with its own service identity (`strading-api@…`, holding `roles/secretmanager.secretAccessor` on that secret only).
+   - It is never in code, logs, Git, the app, the website, chat or public files.
+   - The owner adds it in the console.
+4. **The provider is off by default** (`STRADING_CUSTOMER_SMS_PROVIDER=disabled`).
+   - It is enabled only after the owner supplies the configuration through a secure channel and approves a controlled test.
+   - There is **no automatic fallback** to Google SMS.
+   - The owner has not bought the 5,000-message plan, and the ₹50 trial credit is not used without approval.
+5. **Customer passwords:**
+   - Argon2id, with its own hasher, separate from the staff one;
+   - a strong-password policy with a common-password blocklist;
+   - never unique across customers;
+   - never stored or logged in plain text, and never returned to a client;
+   - confirmation checked on the server.
+6. **The customer website** (`firsttracker.in`) has two modes:
+   - **Register:** phone; SMS code with send and resend; username (D-043); password and confirmation with show/hide; the referral code from the referrer's link, shown but not editable.
+   - **Existing-customer sign-in:** phone, SMS code and password.
+
+   After success it shows the customer app download (no URL until a signed APK exists, D-089). The Telegram section reads "Telegram link coming soon" until the owner gives the link. There is no admin page, the Super Admin APK is never served, and the website never receives a session.
+7. **Recovery:** an SMS code alone never resets a password or claims an existing account, because phone numbers are recycled (DoT: reallocation after 90 days).
+   - No password-reset endpoint is built.
+   - A legacy account (no password) sets its first password only from a signed-in session at least 7 days old.
+   - Forgot Password on web and Android explains the safe options.
+   - The recovery design (recovery codes, a verified email as a later second factor, support-assisted recovery with a notice period) waits for the owner (Q-072).
+8. **The customer app:**
+   - signs in with phone and password only (no SMS, no account creation);
+   - existing sessions keep working without SMS (D-099);
+   - an account with a password never signs in by a code alone;
+   - the listing step-up at ₹5,000+ is unchanged (still a Firebase code; owner decision pending).
+9. **Email OTP** is a later phase: the MSG91 Email API, as an additional factor, never a replacement for phone verification. Nothing is enabled, bought or changed in DNS now.
+
+## D-132 — Engineering specifics of D-131 · Engineering (2026-11-12) · **mostly superseded by D-133 (MSG91, codes, caps and the app password flows removed; the website and passwords kept)**
+1. **Code layout.** Package `strading.customer_auth` (passwords, codes, SMS providers, spend caps, service), with routes `/v1/web/auth/*` (website) and `/v1/auth/password*` (app).
+   - The staff and admin-API packages never import it, and it imports nothing from them (tests).
+   - The admin API's routes, OpenAPI document and sign-in configuration are identical whatever the customer provider settings (test).
+2. **Migration `0029_customer_credentials`:**
+   - `core.user_passwords`: consumer API only; the staff, admin and reporting roles cannot read hashes.
+   - `core.phone_otp_challenges`: codes as HMAC bound to the challenge ID; the API may update only attempts, consumed, superseded, delivery and provider reference.
+   - `core.sms_spend_counters`: per IST day and month.
+   - The identity provider `PHONE_OTP` beside `FIREBASE_PHONE`.
+
+   Existing rows, Firebase UIDs and accounts are unchanged. The downgrade refuses (never deletes) when `PHONE_OTP` accounts exist.
+3. **Codes:** 6 digits from `secrets`; HMAC-SHA256 under `STRADING_CUSTOMER_OTP_PEPPER`; 5-minute expiry; 5 attempts; single use (atomic); superseded by a new code; bound to the number and purpose.
+4. **Sends:**
+   - a per-number advisory lock;
+   - limits counted on stored requests, so they hold across instances: per number 3 an hour and 6 a day, per browser device 5 an hour, per IP 20 an hour;
+   - a 60-second resend cooldown;
+   - an idempotent `request_id`: a repeated request never sends a second SMS;
+   - daily and monthly SMS caps (DEV defaults 50 and 500), checked for every request so the answer never depends on whether the number has an account;
+   - the emergency switch `STRADING_CUSTOMER_SMS_SENDING_ENABLED=false`.
+5. **Enumeration:** a `REGISTER` code is sent only to a number without an account, and a `LOGIN` code only to an account with a password. Otherwise the request is stored as `SUPPRESSED` (no SMS, nothing billed) and answered identically.
+6. **Provider results:**
+   - `ACCEPTED`: the provider took the request (not proof of handset delivery).
+   - `REJECTED`: certainly not sent (configuration, authentication, template, input, or no connection).
+   - `UNCERTAIN`: a timeout or provider error after sending. Never retried automatically; the code stays valid.
+
+   The security events `customer_sms.sent`, `customer_sms.provider_error`, `customer_sms.uncertain` and `customer_sms.cap_reached` carry no number or code, for log-based alerts.
+7. **Tickets never cross:** website tickets (`otp:<challenge>`) and app tickets (Firebase UID); each register endpoint refuses the other's ticket. The website registration opens no session; the app then signs in with the password.
+8. **Legacy sign-in switch:** `STRADING_LEGACY_PHONE_SIGNIN_ENABLED` (default true, for old app versions and local tests) switches off `/v1/auth/start`, `/verify` and `/register` at the cutover.
+9. **Wrong current password:** on the signed-in change endpoint it is a field error (422), never 401, so the app never treats it as an ended session.
+10. **Public site:** served by the consumer API at `/`, `/r/<code>` and `/site/<file>` (allowlisted files only).
+    - A strict CSP: no inline script or style, nothing from another origin, no framing.
+    - `Referrer-Policy: no-referrer`.
+    - Off unless `STRADING_PUBLIC_SITE_ENABLED=true`.
+11. **Found, not changed** (shared with staff code): the local/test in-memory rate limiter drops counters when buckets with different windows mix. Production uses Redis and is unaffected. The customer send limits therefore count stored requests instead.
+
+## D-133 — MSG91 dropped; the Android app is back on Google/Firebase phone codes; the website keeps passwords and uses Firebase web phone sign-in · Owner decision (2026-11-12, corrected the same day) — amends D-131, supersedes most of D-132
+1. **No MSG91 and no DLT registration** (registration cost). MSG91 code, settings, the code-request and spend-cap tables were removed. The MSG91 account and Authkey are untouched; the owner may disable the key manually. No MSG91 setting or secret ever existed in DEV.
+2. **The Android customer app is restored to the known-good `84d53c8`:**
+   - Firebase phone-code sign-in and in-app registration, as before (D-044, D-043);
+   - the backend session creation and logout, unchanged;
+   - no password sign-in in the app.
+   - Accounts are never refused a phone-code sign-in because of a website password: the D-131 rule that did so is not restored.
+3. **The firsttracker.in website stays, rewired to Google/Firebase Phone Authentication:**
+   - **In the browser:** the official web SDK (`RecaptchaVerifier`, `signInWithPhoneNumber`, `ConfirmationResult.confirm()`), Firebase SDK 12.19.0 from Google's CDN, the existing DEV Firebase project (`firebase_project_id`), in-memory persistence and an immediate sign-out.
+   - **In the backend:** `/v1/web/auth/*` verify the Firebase ID token with the app's own verifier (signature, project, provider `phone`), plus a 5-minute `auth_time` window. The phone comes only from the token.
+   - **Registration:** a phone with no account gets the existing single-use sign-up ticket (with the Firebase UID). Then come the referral preview (D-069), and the username (D-043), password and confirmation, all checked on the server. The account has the usual `FIREBASE_PHONE` identity and UID. A phone that already has an account is told to log in; it never gets a second account.
+   - **Login:** a Firebase-verified phone plus the website password; then the app download. No browser session is issued: the website only offers the app.
+   - **App-only accounts:** they are told they have no website password, and one is never set by a code alone.
+4. **Passwords:**
+   - Argon2id, with its own hasher;
+   - a strong policy with a blocklist; confirmation checked on the server;
+   - never logged or returned;
+   - `core.user_passwords` readable only by the consumer API.
+   - **Forgot Password explains; there is no reset endpoint.** Recovery needs independent proof (Q-072).
+5. **Migration `0029_customer_credentials` is kept and reduced to `core.user_passwords`.** It was never applied or committed. Nothing references the removed tables, and the identity provider `PHONE_OTP` was dropped. The downgrade refuses while passwords exist.
+6. **The earnings heading stays, with a disclaimer:** "₹10,000/day is an upper limit, not a promise; earnings are never guaranteed". The footer says it's "not an investment or earning scheme". The Telegram section reads "Join Our Community" with a placeholder.
+7. **The Super Admin is unchanged** (code, Firebase configuration, IAP, TOTP, action password, device key, recovery, invitations).
+8. **The complete D-131/D-132 work stays preserved, verified readable, in the local backup** `D:/STrading-dev-local/backups/d131-customer-auth-msg91-2026-11-12/` (outside Git).
+9. **Pre-commit review (2026-11-12, owner's go-ahead for a feature-branch commit and CI run only):**
+   - The work is committed on `feature/p12-customer-website-firebase-auth` and pushed only for GitHub CI. It is not merged into `develop` and not deployed. The DEV deployment job runs only on a push to `develop`, and Cloud Build is not enabled in the DEV project.
+   - Review fix: when the server refuses the website's phone check after Firebase accepted the code, the page now asks for a new code instead of leaving the code field locked.
+   - **Follow-up:** no flow purges a deleted account's data yet. When one is built, it must also remove the account's `core.user_passwords` row. Until then, website login already refuses deleted accounts.

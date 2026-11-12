@@ -18,6 +18,7 @@ from strading.api.routes import (
     account,
     auth,
     behaviour,
+    customer_auth,
     legal,
     licences,
     listings,
@@ -60,6 +61,7 @@ ROUTERS = (
     legal,
     auth,
     behaviour,
+    customer_auth,  # the public website (D-133): no session, so no per-user read limit
     licences,
     listings,
     notifications,

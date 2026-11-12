@@ -31,6 +31,7 @@ from strading.db.models.conduct import (
     SessionSecurityEvent,
     UserStatusEvent,
 )
+from strading.db.models.customer_auth import UserPassword
 from strading.db.models.evidence import (
     EvidenceFile,
     EvidenceIntegrityResult,
@@ -267,6 +268,7 @@ __all__ = [
     "Upload",
     "User",
     "UserAuthIdentity",
+    "UserPassword",
     "UserSession",
     "UserStatusEvent",
 ]

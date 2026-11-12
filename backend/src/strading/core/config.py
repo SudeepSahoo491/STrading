@@ -165,6 +165,25 @@ class Settings(BaseSettings):
     # Engineering abuse limits (not business limits).
     content_open_limit_per_user_per_hour: int = Field(default=240, ge=1, le=100_000)
     certificate_limit_per_user_per_hour: int = Field(default=60, ge=1, le=10_000)
+    # ---- the public customer website (owner D-131 as amended by D-133) ----
+    # Customer-only. Phone ownership is proved by Google/Firebase Phone Authentication in the
+    # browser (the same Firebase project as the app); the admin API never reads these.
+    public_site_enabled: bool = False
+    # The Firebase *web* configuration of the existing project for the website: public
+    # identifiers, not secrets (the project ID is ``firebase_project_id``). Unset: the site shows
+    # that registration is not open yet.
+    public_site_firebase_api_key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    public_site_firebase_auth_domain: str | None = Field(
+        default=None, pattern=r"^[a-z0-9.-]{4,128}$"
+    )
+    public_site_firebase_app_id: str | None = Field(
+        default=None, pattern=r"^[0-9]:[0-9]{1,20}:web:[0-9a-f]{1,40}$"
+    )
+    # A website Firebase ID token must come from a sign-in at most this old (replay window).
+    web_phone_token_max_age_seconds: int = Field(default=300, ge=60, le=900)
+    web_sign_in_limit_per_phone_per_hour: int = Field(default=10, ge=1, le=100)
+    # The customer APK download; unset until a signed customer APK exists (D-089).
+    customer_apk_download_url: str | None = Field(default=None, pattern=_HTTPS_BASE_PATTERN)
     # ---- the admin API (P10: D-082, D-083, D-087) ----
     # Base64 of 32 random bytes: AES-256-GCM for staff authenticator secrets. KMS in P12.
     staff_secret_encryption_key: SecretStr | None = None
