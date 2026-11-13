@@ -68,7 +68,7 @@ The Terraform plan was produced with a **planning-only local backend** (the STAG
 | Identity Platform | Phone sign-in only, **no test numbers**, SMS region **India only**, authorised domain only `strading-staging-uniqueid.firebaseapp.com` |
 | Secrets | 6 application secrets + the migration URL, each CMEK-encrypted in Mumbai and readable only by the services listed in §4.2; **no bootstrap secret** |
 | Images | Its own Artifact Registry (keep 10, delete after 30 days); **Artifact Analysis** on |
-| Monitoring | 11 alert policies (logs, dead letters, 5xx, database CPU/disk, **connections > 18**, uptime), uptime check on the `api` URL, owner e-mail channel |
+| Monitoring | 10 alert policies (logs, dead letters, 5xx, database CPU/disk, **connections > 18**, uptime-failure) plus 1 uptime check on the `api` URL, owner e-mail channel (corrected 2026-11-13; earlier "11 alert policies" counted the uptime check) |
 | Budget | ₹6,000 a month, alerts at 50/80/100 % and forecast (**alerts only, never a cap**) |
 | Deploy identity | Its own deployer; Google accepts only `deploy-staging.yml` on `main`, started manually by account `230702542` |
 | Not provisioned | Load balancer, Cloud Armor, TLS certificates, public website, bootstrap secret, billing export, Firebase apps, deploy workflow |

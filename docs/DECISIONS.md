@@ -2721,3 +2721,29 @@ Approved after `docs/reports/PHASE_12_STAGING_COST_OPTIMISATION_REVIEW.md` and `
 7. **Billing export:** to BigQuery as prepared (expected ≈ ₹0).
 8. **Real SMS in STAGING:** at most **10 a day** (inside Identity Platform's free allowance). Paid SMS, or more than 10 a day, needs further approval.
 9. **The branch `feature/p12-staging-preparation` is committed and pushed for GitHub CI only:** no merge, no deploy.
+
+## D-135 — STAGING provisioned (Model B); deployment waits for owner actions · Engineering record (2026-11-13)
+
+Under the owner's master authorisation (D-134 decisions). Details: `docs/reports/PHASE_12_STAGING_DEPLOYMENT_AND_ACCEPTANCE_REPORT.md`.
+
+1. **State and infrastructure:**
+   - The state lives in `gs://strading-staging-uniqueid-tfstate` (prefixes `bootstrap`, `env`).
+   - The reviewed 188-resource plan is applied (188 of 188), plus the read-only `containeranalysis.occurrences.viewer` grant for STAGING's deployer, needed for the workflow's Artifact Analysis gate.
+   - No apply in DEV; DEV's plan is unchanged.
+2. **First-apply ordering:**
+   - IAM API and custom-role propagation was retried.
+   - `api` and `admin-api` were created before their secrets had versions. They were **un-tainted rather than replaced**, because their deletion protection stays on, and they were brought to Ready with a new revision of the same placeholder image after seeding.
+3. **Secrets:** fresh STAGING keys from `seed-secrets.sh`, verified different from DEV's; readers verified. No bootstrap-token secret yet.
+4. **Keys:**
+   - STAGING's unused auto-created Browser key is restricted to its own Firebase handler domain and the two sign-in APIs.
+   - The Android key waits for signing fingerprints.
+5. **Firebase:** both Android apps are registered in STAGING; no Web App.
+6. **Billing export:** the private dataset `billing_export` was created in DEV's project; the export link is the owner's console step.
+7. **`deploy-staging.yml` added:** promotes DEV-accepted digests unchanged (crane, checksum-pinned), with an Artifact Analysis gate, migrate, no-traffic candidates, smoke tests, traffic and rollback.
+8. **Blocked on the owner:**
+   - B1: the release path to `main` (`main` is 93 commits behind `develop`);
+   - B2: Google Auth Platform, IAP and Google sign-in (console);
+   - B3: signing fingerprints (no release or STAGING key exists);
+   - B4: Play Integrity in STAGING (Q-064);
+   - B5: the billing export link.
+   - **Phase 12 STAGING is not complete.**

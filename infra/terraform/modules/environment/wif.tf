@@ -43,7 +43,9 @@ resource "google_service_account_iam_member" "deployer_wif" {
 
 # Deploy revisions and run the migration job; push images; act as the runtime identities.
 resource "google_project_iam_member" "deployer" {
-  for_each = toset(["roles/run.developer"])
+  # STAGING also reads Artifact Analysis results: deploy-staging.yml refuses a promoted image with
+  # a fixable critical or high finding. Read-only; DEV has no Artifact Analysis.
+  for_each = toset(var.env == "dev" ? ["roles/run.developer"] : ["roles/run.developer", "roles/containeranalysis.occurrences.viewer"])
   project  = var.project_id
   role     = each.value
   member   = "serviceAccount:${local.sa["deployer"]}"

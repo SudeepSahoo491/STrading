@@ -1,0 +1,209 @@
+# STAGING deployment and rollback (owner D-134). Manual only.
+#
+# The gate is enforced by Google, not by this file: STAGING's Workload Identity provider admits a
+# GitHub token only for THIS workflow file, on refs/heads/main, started by workflow_dispatch, by
+# the owner's GitHub account (ID 230702542). Any other branch, workflow, event or account gets no
+# STAGING credentials. The checks below only make a refusal earlier and clearer.
+#
+# deploy:   promotes the exact images that DEV deployed for `source_commit` (never a rebuild):
+#           verify the source run → resolve digests → copy by digest → verify digests → Artifact
+#           Analysis must finish with no fixable critical/high finding → migrate → no-traffic
+#           candidates → readiness → smoke tests → traffic → record digests and revisions.
+# rollback: moves every service's traffic back to an earlier deployment's tag (c-<sha12>).
+name: deploy-staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy (promote a DEV-accepted commit) or rollback (to an earlier tag)
+        required: true
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      source_commit:
+        description: "deploy: the develop commit whose deploy-dev run succeeded (40 hex characters)"
+        required: false
+        type: string
+      rollback_tag:
+        description: "rollback: the tag to send traffic back to (c-<first 12 of a commit>)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  REGION: asia-south1
+  PROJECT: strading-staging-uniqueid
+  DEV_REGISTRY: asia-south1-docker.pkg.dev/strading-dev-uniqueid/strading
+  STAGING_REGISTRY: asia-south1-docker.pkg.dev/strading-staging-uniqueid/strading
+  CLOUDSDK_CORE_PROJECT: strading-staging-uniqueid
+  CRANE_VERSION: v0.22.1
+  CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+
+jobs:
+  staging:
+    # Early, clearer refusals; Google enforces the same rules on the credentials.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor_id == '230702542'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      actions: read # to verify the source deploy-dev run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          SOURCE: ${{ inputs.source_commit }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+        run: |
+          if [[ "$ACTION" == deploy ]]; then
+            [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]] || { echo "source_commit must be a full 40-character commit"; exit 1; }
+            echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"
+            echo "TAG=c-${SOURCE::12}" >> "$GITHUB_ENV"
+          else
+            [[ "$ROLLBACK_TAG" =~ ^c-[0-9a-f]{12}$ ]] || { echo "rollback_tag must look like c-<12 hex>"; exit 1; }
+            echo "TAG=$ROLLBACK_TAG" >> "$GITHUB_ENV"
+          fi
+
+      - name: Verify the source - DEV accepted exactly this commit
+        if: inputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The commit must be on develop, and its backend-ci push run there must have succeeded,
+          # including deploy-dev: those are the images DEV deployed and that passed Trivy.
+          git fetch --no-tags origin develop
+          git merge-base --is-ancestor "$SOURCE" origin/develop || { echo "not a develop commit"; exit 1; }
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/backend-ci.yml/runs?branch=develop&event=push&head_sha=$SOURCE&status=success" --jq '.workflow_runs[0].id // empty')
+          [[ -n "$run" ]] || { echo "no successful backend-ci run on develop for $SOURCE"; exit 1; }
+          deploy=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="deploy-dev") | .conclusion')
+          [[ "$deploy" == success ]] || { echo "deploy-dev did not succeed for $SOURCE ($deploy)"; exit 1; }
+          echo "source run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/1059947366395/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: strading-deployer@strading-staging-uniqueid.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Install crane (pinned, checksum verified)
+        if: inputs.action == 'deploy'
+        run: |
+          curl -fsSL -o crane.tgz "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  crane.tgz" | sha256sum -c -
+          tar -xzf crane.tgz crane && sudo install -m 0755 crane /usr/local/bin/crane && rm -f crane.tgz crane
+          gcloud auth print-access-token | crane auth login asia-south1-docker.pkg.dev -u oauth2accesstoken --password-stdin
+
+      - name: Promote by digest (copy, never rebuild)
+        if: inputs.action == 'deploy'
+        run: |
+          for image in backend media; do
+            digest=$(crane digest "$DEV_REGISTRY/$image:$SOURCE")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "$image: no image for $SOURCE in DEV"; exit 1; }
+            crane copy "$DEV_REGISTRY/$image@$digest" "$STAGING_REGISTRY/$image:$SOURCE"
+            copied=$(crane digest "$STAGING_REGISTRY/$image:$SOURCE")
+            [[ "$copied" == "$digest" ]] || { echo "$image: digest changed in the copy"; exit 1; }
+            echo "${image^^}=$STAGING_REGISTRY/$image@$digest" >> "$GITHUB_ENV"
+            echo "$image: $digest (copied unchanged)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Artifact Analysis must finish with no fixable critical or high finding
+        if: inputs.action == 'deploy'
+        run: |
+          for ref in "$BACKEND" "$MEDIA"; do
+            for _ in $(seq 1 40); do
+              gcloud artifacts docker images describe "$ref" --show-package-vulnerability --format=json > scan.json || true
+              status=$(python3 -c "import json;d=json.load(open('scan.json'));print(((d.get('discovery_summary') or {}).get('discovery') or [{}])[0].get('discovered',{}).get('analysisStatus',''))")
+              [[ "$status" == FINISHED_SUCCESS ]] && break
+              [[ "$status" == FINISHED_FAILED || "$status" == FINISHED_UNSUPPORTED ]] && { echo "$ref: scan $status"; exit 1; }
+              sleep 15
+            done
+            [[ "$status" == FINISHED_SUCCESS ]] || { echo "$ref: scan not finished in time ($status)"; exit 1; }
+            python3 - "$ref" <<'PY'
+          import json, sys
+          data = json.load(open("scan.json"))
+          blocking = []
+          for severity, items in (data.get("package_vulnerability_summary") or {}).get("vulnerabilities", {}).items():
+              for item in items:
+                  v = item.get("vulnerability", {})
+                  fixable = any(i.get("fixAvailable") for i in v.get("packageIssue", []))
+                  if v.get("effectiveSeverity", severity) in ("CRITICAL", "HIGH") and fixable:
+                      blocking.append(item.get("noteName", "?").rsplit("/", 1)[-1])
+          print(f"{sys.argv[1]}: {len(blocking)} fixable critical/high finding(s)")
+          if blocking:
+              print("blocking:", ", ".join(sorted(set(blocking))))
+              sys.exit(1)
+          PY
+          done
+
+      - name: Migrate (forward-only, before any traffic moves)
+        if: inputs.action == 'deploy'
+        run: |
+          gcloud run jobs update migrate --region "$REGION" --image "$BACKEND" --quiet
+          gcloud run jobs execute migrate --region "$REGION" --wait --quiet
+          gcloud run jobs update clamav-mirror --region "$REGION" --image "$MEDIA" --quiet
+          gcloud run jobs execute clamav-mirror --region "$REGION" --wait --quiet
+
+      - name: Deploy new revisions with no traffic
+        if: inputs.action == 'deploy'
+        run: |
+          for svc in api admin-api jobs-worker; do
+            gcloud run deploy "$svc" --region "$REGION" --image "$BACKEND" --no-traffic --tag "$TAG" --quiet
+          done
+          gcloud run deploy media-processor --region "$REGION" --image "$MEDIA" --no-traffic --tag "$TAG" --quiet
+
+      - name: Check the candidates before they serve anyone
+        if: inputs.action == 'deploy'
+        run: python3 infra/scripts/check_candidates.py "$REGION" "$TAG"
+
+      - name: Smoke tests on the candidates
+        if: inputs.action == 'deploy'
+        run: |
+          api=$(gcloud run services describe api --region "$REGION" --format=json | python3 -c "import json,sys,os;t=[x for x in json.load(sys.stdin)['status']['traffic'] if x.get('tag')==os.environ['TAG']];print(t[0]['url'])")
+          admin=$(gcloud run services describe admin-api --region "$REGION" --format=json | python3 -c "import json,sys,os;t=[x for x in json.load(sys.stdin)['status']['traffic'] if x.get('tag')==os.environ['TAG']];print(t[0]['url'])")
+          expect() { got=$(curl -s -o /dev/null -w '%{http_code}' "$2"); [[ " $1 " == *" $got "* ]] || { echo "FAIL $2 -> $got (expected $1)"; exit 1; }; echo "ok   $2 -> $got"; }
+          expect "200" "$api/health/live"
+          expect "200" "$api/health/ready"
+          expect "404" "$api/"                     # the customer website stays off
+          expect "404" "$api/v1/web/auth/config"   # and its API
+          expect "404" "$api/docs"                 # no interactive docs in STAGING
+          expect "401" "$api/v1/auth/sessions"     # customer data needs a session
+          expect "302 401 403" "$admin/health/live" # the admin API is behind IAP
+
+      - name: Move traffic to the checked revisions
+        if: inputs.action == 'deploy'
+        run: |
+          for svc in api admin-api jobs-worker media-processor; do
+            gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
+          done
+
+      - name: Roll back to an earlier deployment
+        if: inputs.action == 'rollback'
+        run: |
+          for svc in api admin-api jobs-worker media-processor; do
+            gcloud run services describe "$svc" --region "$REGION" --format=json \
+              | python3 -c "import json,sys,os;sys.exit(0 if any(t.get('tag')==os.environ['TAG'] for t in json.load(sys.stdin)['status'].get('traffic',[])) else 1)" \
+              || { echo "$svc: no revision tagged $TAG"; exit 1; }
+          done
+          for svc in api admin-api jobs-worker media-processor; do
+            gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
+          done
+
+      - name: Record what is serving
+        if: always()
+        run: |
+          {
+            echo "### STAGING after this run (${{ inputs.action }}, tag $TAG)"
+            for svc in api admin-api jobs-worker media-processor; do
+              gcloud run services describe "$svc" --region "$REGION" \
+                --format='value(metadata.name,status.traffic[0].revisionName,status.traffic[0].percent,spec.template.spec.containers[0].image)' || true
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

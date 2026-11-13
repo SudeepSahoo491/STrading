@@ -104,6 +104,27 @@ module "env" {
   admin_bootstrap_secret_enabled = false
 }
 
+# ---- Image promotion from DEV (owner D-134 item 4) -------------------------------------------
+# STAGING's deployer may only READ images from DEV's one repository, to copy the exact digest
+# DEV accepted. Repository-level, read-only, never project-wide; no write, delete or admin role,
+# no access to anything else in DEV. A *_member binding: DEV's own grants are left untouched.
+provider "google" {
+  alias                 = "dev"
+  project               = "strading-dev-uniqueid"
+  region                = "asia-south1"
+  billing_project       = "strading-dev-uniqueid"
+  user_project_override = true
+}
+
+resource "google_artifact_registry_repository_iam_member" "promote_from_dev" {
+  provider   = google.dev
+  project    = "strading-dev-uniqueid"
+  location   = "asia-south1"
+  repository = "strading"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${module.env.deployer_service_account}"
+}
+
 output "service_urls" {
   value = module.env.service_urls
 }
