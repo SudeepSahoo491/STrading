@@ -1,0 +1,36 @@
+locals {
+  apis = [
+    "artifactregistry.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudkms.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "cloudtasks.googleapis.com",
+    "compute.googleapis.com",
+    "containeranalysis.googleapis.com",
+    "containerscanning.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "iap.googleapis.com",
+    "identitytoolkit.googleapis.com",
+    "logging.googleapis.com",
+    "memorystore.googleapis.com",
+    "monitoring.googleapis.com",
+    "networkconnectivity.googleapis.com",
+    "pubsub.googleapis.com",
+    "run.googleapis.com",
+    "secretmanager.googleapis.com",
+    "servicenetworking.googleapis.com",
+    "sqladmin.googleapis.com",
+    "sts.googleapis.com",
+  ]
+  # Artifact Analysis scans only promoted release candidates (STAGING), never DEV (approved plan).
+  enabled_apis = var.env == "dev" ? [for api in local.apis : api if api != "containerscanning.googleapis.com"] : local.apis
+}
+
+resource "google_project_service" "api" {
+  for_each           = toset(local.enabled_apis)
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
+}

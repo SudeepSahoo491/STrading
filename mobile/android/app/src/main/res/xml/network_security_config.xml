@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release network policy: HTTPS only, system trust anchors only.
+  Certificate pins for the production API host are added at the release-hardening
+  stage, once the domain exists (P12) and the signing/distribution decision (Q-064)
+  is made. No placeholder pins are shipped.
+  Note: Dart's own HTTP stack (dart:io) does not read this file's pin-set; the app
+  enforces HTTPS and its pinning policy in Dart as well (lib/core/network/pinning.dart).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,273 @@
+# STrading local development environment. LOCAL ONLY: never use for staging or production.
+#
+#   docker compose up --build -d
+#       API, database (PostgreSQL 16 + migrations), Redis and the emulators
+#       (Cloud Storage and Firebase Auth) only. Uploads are issued but not processed.
+#   docker compose --profile media up --build -d
+#       the complete media pipeline: also ClamAV and the media-processor (D-047 item 21),
+#       including payment-screenshot OCR and integrity analysis (P6, D-060).
+#   The order-jobs worker (P6: order expiry, evidence acceptance, seller timers, automatic
+#   verification) starts by default with the API.
+#
+# Every port is bound to 127.0.0.1. There are no credentials in this file: PostgreSQL uses
+# local "trust" auth inside this private Docker network only (cloud uses IAM auth, D-022).
+name: strading
+
+services:
+  postgres:
+    image: postgres:16.15-alpine
+    environment:
+      POSTGRES_USER: strading
+      POSTGRES_DB: strading
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U strading -d strading"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      # First start and crash recovery can be slow on small machines (seen while ClamAV loads);
+      # failures in this window do not count, and a healthy answer ends it at once.
+      start_period: 300s
+
+  redis:
+    image: redis:7.2.11-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: apply migrations as the migration identity, then create the local-only login
+  # users (strading_api etc.). Exits 0 when done; the API waits for it.
+  migrate:
+    build:
+      context: ./backend
+    command: ["sh", "-c", "alembic upgrade head && python -m strading.tools.local_db_users"]
+    environment:
+      STRADING_ENV: local
+      STRADING_MIGRATION_DATABASE_URL: postgresql+asyncpg://strading@postgres:5432/strading
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: create local-only auth keys in the `local-keys` volume on first start (kept on
+  # later starts, deleted by `docker compose down -v`). Keys never enter the repository.
+  local-keys:
+    build:
+      context: ./backend
+    command: ["python", "-m", "strading.tools.local_keys", "--env-file", "/app/local-keys/keys.env"]
+    environment:
+      STRADING_ENV: local
+    volumes:
+      - local-keys:/app/local-keys
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: ./backend
+    # Load the local-only keys, then start the API exactly like the image's default command.
+    command:
+      - sh
+      - -c
+      - set -a && . /app/local-keys/keys.env && set +a && exec uvicorn --factory strading.api.main:create_api_app --host 0.0.0.0 --port 8000 --no-access-log
+    volumes:
+      - local-keys:/app/local-keys:ro
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: api
+      STRADING_LOG_LEVEL: INFO
+      # Test doubles, refused by settings outside local/test (D-005, D-045).
+      STRADING_FIREBASE_PROJECT_ID: demo-strading
+      STRADING_FIREBASE_AUTH_EMULATOR: "true"
+      STRADING_INTEGRITY_MODE: stub
+      # Least privilege locally too: strading_api is a member of the strading_app role.
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_api@postgres:5432/strading
+      STRADING_REDIS_URL: redis://redis:6379/0
+      # Private buckets on the storage emulator; clients get signed URLs only (D-047).
+      # The signing key is local-only and comes from the local-keys volume.
+      STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
+      STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
+      STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
+      # P7 (D-071): the API reads Owned Things content itself; clients never get a storage URL.
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      local-keys:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # P10 admin API (D-013): a separate service with its own login (strading_admin_api, a member
+  # of strading_staff, migration 0014) and sessions. The admin web runs with `npm run dev` in
+  # admin-web/ (proxied to this port) or is served from its build (STRADING_ADMIN_WEB_DIST_DIR).
+  # The first Super Admin is created with a one-time token:
+  #   docker compose exec admin-api python -m strading.tools.admin_bootstrap_token
+  admin-api:
+    build:
+      context: ./backend
+    command:
+      - sh
+      - -c
+      - set -a && . /app/local-keys/keys.env && set +a && exec uvicorn --factory strading.admin_api.main:create_admin_api_app --host 0.0.0.0 --port 8001 --no-access-log
+    volumes:
+      - local-keys:/app/local-keys:ro
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: admin-api
+      STRADING_LOG_LEVEL: INFO
+      # Phone OTP and Google sign-in through the Firebase Auth emulator (D-082; local only).
+      STRADING_FIREBASE_PROJECT_ID: demo-strading
+      STRADING_FIREBASE_AUTH_EMULATOR: "true"
+      STRADING_ADMIN_FIREBASE_EMULATOR_URL: http://127.0.0.1:9099
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_admin_api@postgres:5432/strading
+      STRADING_REDIS_URL: redis://redis:6379/0
+      STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
+      STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
+      STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      local-keys:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # P6 order jobs (D-014 local implementation): its own login (strading_order_jobs, a member
+  # of strading_admin), no auth or payment-data keys (it never decrypts payment details).
+  order-jobs:
+    build:
+      context: ./backend
+    command: ["python", "-m", "strading.jobs.worker"]
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: order-jobs
+      STRADING_LOG_LEVEL: INFO
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_order_jobs@postgres:5432/strading
+      # D-099: the retention pass deletes originals no longer needed (local emulator only).
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # ---- Emulators (started by default since P4; owner decision, D-047 item 21) ------------
+  # fake-gcs-server enforces no access control, so it proves nothing about bucket privacy:
+  # that is verified on real Cloud Storage in P12 (Q-041, D-048 item 7).
+  # -external-url is the in-network address the worker follows for downloads and resumable
+  # uploads; -public-host routes the signed URLs that clients send to 127.0.0.1:4443.
+  gcs-emulator:
+    image: fsouza/fake-gcs-server:1.56.1
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        mkdir -p /storage/strading-local-uploads-quarantine
+        /storage/strading-local-uploads-approved /storage/strading-local-product-previews
+        && exec /bin/fake-gcs-server -scheme http -port 4443
+        -external-url http://gcs-emulator:4443 -public-host 127.0.0.1:4443
+        -backend filesystem -filesystem-root /storage
+    ports:
+      - "127.0.0.1:4443:4443"
+    volumes:
+      - gcs-data:/storage
+
+  firebase-auth-emulator:
+    build:
+      context: ./infra/local/firebase-emulator
+    ports:
+      - "127.0.0.1:9099:9099"
+
+  # ---- Media pipeline (profile "media", D-034) --------------------------------------------
+  # ClamAV with its bundled signature database (freshclam refreshes it when online). It is
+  # reachable only inside the compose network.
+  clamav:
+    profiles: ["media"]
+    image: clamav/clamav:1.5.4
+    volumes:
+      - ./infra/local/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+  # The worker has its own image target, database login (strading_media) and no auth keys.
+  media-processor:
+    profiles: ["media"]
+    build:
+      context: ./backend
+      target: media
+    environment:
+      STRADING_ENV: local
+      STRADING_SERVICE_NAME: media-processor
+      STRADING_LOG_LEVEL: INFO
+      STRADING_DATABASE_URL: postgresql+asyncpg://strading_media_worker@postgres:5432/strading
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
+      STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
+      STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
+      STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_CLAMAV_HOST: clamav
+      STRADING_MEDIA_TEMP_DIR: /app/media-work
+    volumes:
+      - media-work:/app/media-work
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+      gcs-emulator:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres-data:
+  local-keys:
+  gcs-data:
+  media-work:

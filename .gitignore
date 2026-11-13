@@ -3,12 +3,12 @@
 # Never commit secrets. Production secrets live in Google Secret Manager / KMS.
 # ==========================================================================
 
-# --- Owner-decision items (excluded from the first checkpoint) -------------
-# Master specification: kept out of history until the owner decides.
-# History must never be rewritten, so exclusion is the reversible default.
+# --- Owner decision: NEVER commit these (local only) ----------------------
+# Master specification: owner decided it stays out of Git permanently.
+# (History is never rewritten, so it must never be added.)
 /STrading.pdf
 # Third-party app screenshots contain personal account data (UID, name,
-# earnings, referral link). Kept local until the owner decides.
+# earnings, referral link). Owner decided: local only, read from disk.
 /docs/reference/little_ui_example/
 
 # --- Secrets, credentials and environment files ----------------------------
@@ -42,6 +42,11 @@ firebase-debug.log
 firebase-debug.*.log
 .firebaserc.local
 *.tfvars
+# Local Terraform overrides (for example a planning-only backend) are never committed.
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
 *.tfstate
 *.tfstate.*
 .terraform/
@@ -50,6 +55,15 @@ firebase-debug.*.log
 *.sqlite
 *.sqlite3
 *.db
+# Database dumps and backups (PDF §85: never commit production DB dumps)
+*.dump
+*.pgdump
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+dumps/
+backups/
 
 # --- Python / FastAPI -------------------------------------------------------
 __pycache__/
@@ -58,7 +72,7 @@ __pycache__/
 .venv/
 venv/
 env/
-.python-version
+# (.python-version is committed: it pins the interpreter for uv)
 *.egg-info/
 .eggs/
 build/
@@ -131,6 +145,12 @@ temp/
 *.swp
 uploads/
 media/
+# ...but the media-processor's source package is code, not uploaded media (P4).
+!backend/src/strading/media/
+# ...and the app's protected-media Kotlin package and its tests (D-099).
+!mobile/android/app/src/main/kotlin/com/strading/app/media/
+!mobile/android/app/src/test/kotlin/com/strading/app/media/
+!mobile/lib/core/media/
 
 # --- IDE / OS local files ---------------------------------------------------
 .vscode/
@@ -143,3 +163,7 @@ Thumbs.db
 desktop.ini
 ehthumbs.db
 $RECYCLE.BIN/
+
+# Terraform plan files can contain personal values (D-127): never committed.
+*.plan
+*.tfplan

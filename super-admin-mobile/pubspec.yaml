@@ -1,0 +1,39 @@
+name: strading_super_admin
+description: "The separate STrading Super Admin app (P11A, D-083 item 4). An untrusted client of admin-api: it shows server data and asks; the server decides."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.8.1
+
+# Kept deliberately small. This project never imports the consumer app in mobile/.
+dependencies:
+  crypto: ^3.0.6
+  # The same exact pins as the consumer app's toolchain: newer Firebase Android SDKs need Kotlin 2.3.
+  firebase_auth: 5.5.4
+  firebase_core: 3.13.1
+  flutter:
+    sdk: flutter
+  google_sign_in: 7.2.0
+  http: ^1.6.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/logo.png
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/inter/Inter-Bold.ttf
+          weight: 700

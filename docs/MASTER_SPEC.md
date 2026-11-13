@@ -138,17 +138,23 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - rate-limit attempts
   - invalidate older sessions after sensitive changes where appropriate
 
-  ❓ OPEN Q-010: are user passwords in V1? The API list includes `/v1/auth/password/change`.
+  ✅ RESOLVED Q-010 (owner, 2026-09-26): consumer authentication is **OTP-only in V1**; no consumer passwords, and `/v1/auth/password/change` is not built in V1. Passwords may be added later as an additive feature (D-044).
+- **Username (owner decision D-043, resolves Q-035):**
+  - required at sign-up
+  - unique, case-insensitive
+  - 3–30 characters: ASCII letters, digits and underscore, starting with a letter
+  - users cannot change it; an authorized admin or the Super Admin may rename it only through an audited administrative action
+- **Sessions (D-005, D-042):** the backend owns sessions; access tokens are short-lived; refresh tokens rotate, have reuse detection and last 30 days. Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening).
 
 ---
 
 ## 6. Authorization (§4, §36)
 
 - Authentication answers "who is the user?" Authorization answers "what may the user do?" **Every endpoint performs authorization.**
-- **Consumer/platform roles (§4):** CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN.
-- **Admin roles (§36):** Support Agent (support only), Moderator (content/report moderation), **Finance** (transactions/settlements), Admin (operational management), Super Admin (very restricted critical operations). ⚠ CONFLICT C-008: FINANCE is missing from §4.
+- **Consumer/platform roles (§4):** CUSTOMER, SELLER, CREATOR, SUPPORT_AGENT, MODERATOR, ADMIN, SUPER_ADMIN. *(Owner, D-080 item 1: the staff roles are only SUPER_ADMIN and ADMIN.)*
+- **Admin roles (§36):** Support Agent (support only), Moderator (content/report moderation), **Finance** (transactions/settlements), Admin (operational management), Super Admin (very restricted critical operations). ✅ RESOLVED C-008 (owner, 2026-09-26, D-031): consumers have capabilities (`can_buy`, `can_sell`, `can_create`) controlled by account state, terms acceptance and restrictions, with no role selection. Staff are separate identities. *Owner, D-080 item 1 (supersedes the five staff roles): two staff roles, SUPER_ADMIN (the only active role, controls everything) and ADMIN (for later delegation; no permission active now).*
 - Never rely on a role sent by the client. Roles and permissions come from trusted server-side data. Use RBAC.
-- Sensitive admin actions require additional authorization (step-up authentication and/or second-admin approval).
+- Sensitive admin actions require additional authorization (step-up authentication). *Owner, D-080 item 2: no second-admin approval threshold.*
 
 ---
 
@@ -201,14 +207,14 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
 ## 9. Listings (§7, §8, §13, §28, §76)
 
 - Every listing has `listing_type` = **ORIGINAL** or **RESALE**.
-- **ORIGINAL.** The creator/rights-holder sets price, licence and product info. The PDF note says *"the price value can be set according to his previous product buys"*. ⚠ CONFLICT C-011: does capacity cap ORIGINAL listings?
+- **ORIGINAL.** The creator/rights-holder sets price, licence and product info. The PDF note says *"the price value can be set according to his previous product buys"*. ⚠ CONFLICT C-011: does capacity cap ORIGINAL listings? → **Resolved by the owner (D-049 item 1, D-051): yes, both listing types use the pooled capacity ceiling; zero eligible capacity means no sellable listing.**
 - **RESALE.** The backend verifies a valid owned licence, that resale is allowed, that the licence is not revoked, that the product is not frozen, that the account is not suspended, and that capacity rules are satisfied.
 - **Price rules (§8).** The seller chooses the price within platform rules. **Do not hard-code category caps** such as "photos < ₹500". Use:
   - a configured minimum price
   - a configured maximum listing price where applicable
   - category-specific rules if needed
   - fraud/anomaly detection, customer reports and admin review
-- **Buy-screen price filters are discovery filters, not listing limits.** §8 lists ₹100–₹500, ₹500–₹1,999 and ₹2,000–₹10,000. §25 lists ₹2,000–₹30,000 (⚠ CONFLICT C-002). The ranges must be remotely configurable (§39).
+- **Buy-screen price filters are discovery filters, not listing limits.** §8 lists ₹100–₹500, ₹500–₹1,999 and ₹2,000–₹10,000. §25 lists ₹2,000–₹30,000 (⚠ CONFLICT C-002 → **the owner kept the §8 bands exactly, top band ₹10,000; D-049 item 11**). The ranges must be remotely configurable (§39). **Hard listing limits (owner, D-049 item 12): ₹101 minimum, ₹10,000 maximum.**
 - **Sell flow (§13, §28):**
   1. choose product type/category
   2. product name
@@ -241,14 +247,14 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - Worked example: ₹2,000 → ₹124 + ₹5 = **₹129**.
   - ⚠ CONFLICT C-001: other examples in the PDF use ₹125, ₹47 and ₹305, which do not match the formula.
 - **Seller evidence reward:** the seller receives a **fixed ₹5 reward** each time they submit their UTR + screenshot after a buyer's payment (§9). The Home message box shows "+5 reward" *after the seller's UTR verification succeeds* (§24). See ❓ Q-003 on timing (submission vs verification).
-- **Reward properties:** non-cash by default, non-withdrawable, non-transferable, platform-controlled, recorded in a **reward ledger**.
+- **Reward properties:** non-cash by default, non-withdrawable, non-transferable, platform-controlled, recorded in a **reward ledger**. *Owner (D-065 item 1, correcting D-064 item 5): rewards are never spent at checkout; the purchase reward, confirmed referral commission and the ₹5 successful-sale reward count toward the user's resale-listing capacity, shown only on the Sell/listing-price screen.*
 - **Language.** The reward is never called an investment, guaranteed profit, interest or cash appreciation. UI wording is "Purchase Reward". Never write "Investment Return" or "₹2,129 cash balance".
 - **Reward calculation is always server-side.** The client only displays what the API returns.
 - **The product card shows the reward as `₹___ (6.2% + 5)`** (§25). The developer can change this from the backend.
 - **Admin override (§10).**
   - The default maximum is 6.2% + ₹5. Admins can lower the rate (e.g. 3.2%).
   - "Admin (developer) should be allowed to exceed or decrease the global maximum value set through ordinary configuration." ⚠ CONFLICT C-004 vs "can lower".
-  - Store: default rate, override rate, fixed component, reason, admin ID, start time, expiry time, target product/listing, target order if applicable.
+  - Store: default rate, override rate, fixed component, reason, admin ID, start time, expiry time, target product/listing, target order if applicable. *Owner (D-065 item 2): one product or one listing only; no order or user-wide target in V1.*
   - Every override is auditable.
 
 ---
@@ -275,6 +281,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
 
 - The owner explicitly does **not** want a visible "asset balance". The backend keeps an internal **resale-capacity ledger**. The user sees capacity only while creating a sale listing, e.g. *"You can currently list this product up to ₹2,125."* or *"Maximum listing price available for this account: ₹2,129"*, with the rule explained.
 - **Never display** "Wallet ₹…", "Asset ₹…", "Asset balance ₹…" or "Investment ₹…". Capacity is a marketplace pricing entitlement, not a bank balance.
+- *Owner (D-065 item 1):* capacity = purchase value + purchase reward + **confirmed** referral commission + the ₹5 successful-sale reward, e.g. ₹2,000 + ₹129 + ₹20 + ₹5 = ₹2,154; shown only on the Sell/listing-price screen; never used at checkout.
 - **Pooled capacity (owner-requested).**
   - Each eligible completed purchase creates a **capacity lot** (principal + reward).
   - Lots pool across products.
@@ -302,7 +309,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - **Bank:** beneficiary name, bank account number, IFSC (plus the per-order payment amount and order ID)
   - **UPI:** UPI ID/VPA, optional UPI QR code (plus the per-order amount and order ID)
 - Up to **5 destinations** per seller. **Only one approved destination/instruction is active for a given order.**
-- If a destination is reported unavailable (the backend learns this when **2–3 buyers** give it as their cancellation reason; ❓ Q-013), the backend may stop new orders using it and route future orders to another verified destination according to policy.
+- If a destination is reported unavailable (the backend learns this when **2–3 buyers** give it as their cancellation reason; owner: 3 distinct buyers within 1 hour, D-062 item 3), the backend may stop new orders using it and route future orders to another verified destination according to policy.
 - Sensitive bank data is encrypted and access-controlled. Unrelated seller payout destinations or unrelated orders are never exposed.
 - **Instruction record fields (§88):** destination_id, seller_id, type (BANK/UPI/QR), beneficiary_name, account_number_encrypted, IFSC, UPI VPA, QR object reference, amount, order_id, status, created_at, expires_at, audit references.
 
@@ -336,7 +343,7 @@ Flutter app → API client → HTTPS → Cloud Run/FastAPI → authentication ve
   - the buyer or seller typed a UTR
   - either party uploaded a screenshot
   - the client returned a success flag
-- **Without an authoritative automated source:** PENDING → UNDER_REVIEW → admin/support verification → VERIFIED or REJECTED. The admin may request stronger evidence through in-app messages/support: a detailed video of the transaction history, a screenshot, the UTR, the amount, the order ID or other lawful evidence.
+- **Without an authoritative automated source:** PENDING → UNDER_REVIEW → admin/support verification → VERIFIED or REJECTED. *Owner: automatic evidence matching first (D-060). A mismatch is held, with no automatic review, until a party asks for help or staff open it on request (D-068). The one exception is an amount-only mismatch (matching UTRs and evidence, but the paid amount differs from the order amount): an admin review case opens automatically, with no money, capacity or completion change (D-078 item 3), and the seller-side settlement is frozen at once; an overpayment is resolved by SUPER_ADMIN, and an underpayment fails until the buyer's remaining payment is evidenced and verified (D-080 items 6 and 7). SUPER_ADMIN decides review cases (D-080 item 1).* The admin may request stronger evidence through in-app messages/support: a detailed video of the transaction history, a screenshot, the UTR, the amount, the order ID or other lawful evidence.
 - **`TransactionVerificationService` interface:**
   - `submit_buyer_evidence(order_id, utr, screenshot)`
   - `submit_seller_evidence(order_id, utr, screenshot)`
@@ -419,18 +426,18 @@ All authoritative changes are **transactional and idempotent**.
   | 48 h | **−2** more |
   | every further 24 h unresolved | **−2** more |
 
-  ❓ Q-005: when does the 12 h clock start?
+  ✅ Q-005 resolved (owner, D-056): the 12 h clock starts when the buyer's evidence is accepted; the order lock (and buyer evidence deadline) is 29 minutes, the owner's value.
 - **Each deduction stores:** behaviour_event_id, user_id, order_id, rule_code, points_before, points_change, points_after, timestamp, evidence/case reference, system/admin actor.
-- **Intervention threshold.** At **4 points or below**, create an `ADMIN_INTERVENTION` case. The admin may warn, freeze specific transactions, freeze account activity, block the account, or permanently restrict/freeze it where policy permits. The decision and reason are audited.
+- **Intervention threshold.** At **4 points or below**, create an `ADMIN_INTERVENTION` case. The admin may warn, freeze specific transactions, freeze account activity, block the account, or permanently restrict/freeze it where policy permits. The decision and reason are audited. *Owner, D-076: no permanent restriction exists; at the 4.0 floor the account is restricted automatically and reversibly, and SUPER_ADMIN reviews and restores (D-080 item 1).*
 - **Buyer false-UTR rule.**
   - After **3 incidents** of a wrong or fake UTR submitted without a genuine transaction, where the buyer cannot provide verified proof, create a penalty case.
-  - The penalty amount/range comes from **versioned policy config** and may be linked to the attempted product amount. Alternatively the admin may **block the account, and can unblock later**.
+  - The penalty amount/range comes from **versioned policy config** and may be linked to the attempted product amount. Alternatively the admin may **block the account, and can unblock later**. ✅ *Owner (Q-054, D-076 item 4): no formula or policy; the third qualifying incident opens a penalty case and the admin enters the exact amount.*
   - Historical financial records are never silently debited; create an auditable penalty/adjustment entry.
   - Keep a distinct incident history and **never erase it**, even if the account is later reactivated.
 - **Recovery.** Getting points back needs **admin intervention to bring the user up to 4** (to unfreeze). After that, points rise toward 10 by **+0.1 per successful buy** and **+0.1 per successful seller UTR submission**. ❓ Q-006 / Q-007.
 - **Referral accountability (§0A, §21A):**
   - If **≥10 distinct direct referrals** of a user receive a qualifying BLOCKED or FROZEN status event, **in any order** (not the first ten chronologically), create a referrer-accountability / admin freeze case. Both the **referral link and the referrer** are blocked through the admin.
-  - **Also a red flag:** "train-row wise **3** referred users got banned" (§0A). **Also:** "the first **4** referred people #1–#4 blocked → the same condition as 10 applies; admin controls from there" (§21A). ⚠ CONFLICT C-007.
+  - **Also a red flag:** "train-row wise **3** referred users got banned" (§0A). **Also:** "the first **4** referred people #1–#4 blocked → the same condition as 10 applies; admin controls from there" (§21A). ✅ C-007 resolved by the owner (D-076 item 1): 10 distinct, or #1–#4 all restricted or frozen (the "3" wording is superseded); either opens a case and freezes the referrer and the link automatically, reversibly; the admin decides.
   - Every referral is recorded with its **sequence** (who was referred after whom from a single referrer).
   - **Store:** referrer_user_id, affected_referral_user_id, referral relationship, qualifying status event, threshold count at the time, case_id, admin decision, timestamp.
   - Restoring a referred account never deletes historical behaviour events.
@@ -444,12 +451,13 @@ All authoritative changes are **transactional and idempotent**.
   - A earns **0.5%** of B's eligible transactions.
   - A may *see* Level B (people referred by B) but earns **nothing from Level B or Level C**. There are no multi-level payouts and **no recursive payout logic**.
 - **Attribution.** Established once and then **immutable** (e.g. code `REF-A7H3`; the backend records referrer_user_id = A, referred_user_id = B, level = 1). There is exactly one referrer per user and **no self-referral**. All referrals and their order are recorded.
+- *Owner (D-069):* there is no manual referral-code field. Attribution comes only from a referrer's app/deep link and is recorded after the user explicitly confirms it, at account creation. Level B shows masked usernames and non-sensitive information only: never phone numbers, amounts or Level-B commission.
 - **Eligible transaction (V1)** = a successful purchase completed by the referred user.
   - **Excluded:** refunds, chargebacks, cancelled orders, reward-credit usage (where applicable), internal transfers, admin adjustments, seller payouts, referral commissions, fraudulent transactions.
   - Example: B buys ₹2,000, so A gets ₹10.
   - No commission for registration alone. No commission for fake or circular transactions.
 - **Commission record:** commission_id, referrer_user_id, referred_user_id, source_order_id, gross_transaction_value, commission_rate, commission_amount, status, created_at, reversal_id. It points to the originating transaction and is kept separate from purchase rewards.
-- **Statuses:** PENDING → CONFIRMED (once the transaction is sufficiently settled and not reversed) → REVERSED (on refund or chargeback); also CANCELLED. **Old commission records are never mutated. Reversal entries are created instead.**
+- **Statuses:** PENDING → CONFIRMED (once the transaction is sufficiently settled and not reversed) → REVERSED (on refund or chargeback); also CANCELLED. *Owner, D-080 item 5: exactly 0.5 %, credited immediately when the purchase completes (no waiting period); a refund may reverse it with its capacity credit.* **Old commission records are never mutated. Reversal entries are created instead.**
 - **Redemption (§22).**
   - V1 keeps commission separate from cash settlement unless counsel approves withdrawal. It is non-transferable, platform-controlled and never presented as an investment or guaranteed profit.
   - It is "separate from purchase reward but will be added with the selling value". ❓ Q-008.
@@ -468,7 +476,7 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - Sections:
     - **Bought:** product, price, date, licence, resale eligibility
     - **Sold:** product, sale price, date, settlement status
-    - **Listed for Sale:** product, asking price, status, remaining listing limit if applicable
+    - **Listed for Sale:** product, asking price, status. *(PDF §24 also lists the remaining listing limit "if applicable"; by owner decisions D-065 item 1 and D-084, remaining selling capacity is never shown on Home, only on the Sell price step and in the Balance Record.)*
   - Never shows pooled capacity as an "asset balance".
   - **Top-right message box**: receives every app update, buy/sell completion messages, and the seller's "+5 reward" after successful UTR verification.
 - **BUY:**
@@ -476,13 +484,13 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - Filters: category, price range, licence type, rating, newest, popular, resale permitted.
   - **The three price-range filters are separated at the top.** "Anyone can search only with these 3 price ranges."
   - Card: preview, title, creator, price, purchase reward `₹___ (6.2%+5)`, licence indicator, Buy button (e.g. "Premium Course ₹5,000, Purchase Reward ₹305 / configured reward, Licence: Transferable, [BUY]").
-  - §42 adds: **no seller username or display name on the listing page; products appear randomly after each refresh; people can't type product names or usernames.** ⚠ CONFLICT C-006 with search/creator display.
+  - §42 adds: **no seller username or display name on the listing page; products appear randomly after each refresh; people can't type product names or usernames.** ⚠ CONFLICT C-006 with search/creator display → **resolved by the owner (D-049 item 3): a listing discovery endpoint with the price bands and price sorting instead of the random order; no free-text search in P5; no seller name on cards; no creator information on the detail page in P5** (D-052).
 - **Search/discovery (§27):**
   - V1 uses PostgreSQL `tsvector` + `pg_trgm`, with indexes on category, price, status, licence and created_at.
   - Search fields: title, description, category, tags. **Never search unpublished, rejected or frozen content.**
   - Ranking order: (1) relevance, (2) product status, (3) quality/review signals, (4) freshness, (5) configurable marketplace ranking.
   - **Never manipulate ranking to promise users profit.**
-  - How this interacts with §42's random feed is C-006.
+  - How this interacts with §42's random feed was C-006; the owner kept the technology but left free-text search out of P5 (D-049 item 3, D-020).
 - **PRODUCT DETAIL:**
   - Shows preview, title, creator, type, description, file info, price, licence type, resale rights, purchase reward, creator info, reviews, licence details and version info.
   - Buttons: BUY NOW, REPORT.
@@ -503,6 +511,7 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - Filters: ALL, BUY, REWARD, SELL, COMMISSION.
   - Each event: transaction ID, date, description, amount, status.
   - Never one combined fake wallet balance.
+  - *Owner decision D-084 (2026-10-04), overriding the last point for this view:* the **Balance Record** has Income (All, Buy, Reward, Commission, System) and Expense (All, Sell, System) tabs and shows the **remaining selling capacity** after each recorded event (never a wallet or cash; private overrides excluded; hidden while pooled capacity is not legally enabled).
 - **UI states (§62):**
   - Every async screen has INITIAL, LOADING, SUCCESS, EMPTY, ERROR and RETRY.
   - Manual-payment states: ORDER_LOCKED, PAYMENT_INSTRUCTION_SHOWN, AWAITING_BUYER_EVIDENCE, AWAITING_SELLER_EVIDENCE, VERIFYING, UNDER_REVIEW, VERIFIED, REJECTED, FROZEN, EXPIRED, CANCELLED, COMPLETED.
@@ -603,12 +612,12 @@ The detailed screen spec is in [UI_SPEC.md](UI_SPEC.md). Requirements:
   - On **first opening the panel**, the Super Admin sets their own ID and password with **Gmail + phone-number two-step verification**. The Super Admin must be able to recover a forgotten username or password.
   - The Super Admin controls all Admins.
 
-  (Secure bootstrap design: DECISIONS D-011.)
+  (Secure bootstrap design: DECISIONS D-011. Owner decision D-082: two trusted Gmail accounts through Google OIDC, Firebase phone OTP, an authenticator app; recovery with phone and both Gmail accounts after 24 hours. D-083: invitations with zero ADMIN permissions; a separate Android Super Admin app.)
 - **Adjustments (§37).**
   - "Only the **super admin** can directly execute `UPDATE users SET balance = …`" and "can manually overwrite financial/reward values". ⚠ CONFLICT C-003 with §52/§67.
   - Ordinary admins create **immutable adjustment transactions**. Example: `RESALE_CAPACITY_ADJUSTMENT +₹500, reason "Verified pricing dispute CASE-8832", ADMIN7, timestamp`.
   - Every adjustment has: case/ticket ID, reason, old derived state, adjustment value, new derived state, admin actor, timestamp, approval where required.
-  - **High-value adjustments require second-admin approval.**
+  - **High-value adjustments require second-admin approval.** *Owner, D-080 item 2: removed; SUPER_ADMIN acts directly.*
 - **Pricing dispute (§38).** Example: listed at ₹500, charged ₹2,500, case opened. The backend can:
   1. freeze a pending settlement
   2. investigate
@@ -696,8 +705,8 @@ The full model is in [SECURITY_MODEL.md](SECURITY_MODEL.md).
 ## 23. Data, money and consistency rules (§51–§58)
 
 - **Never keep a single mutable `users.balance`,** and never write `balance = balance + 125`. **Immutable ledgers are the source of truth.** Balances are derived, or kept as ledger-backed materialized views/caches.
-- **Reward ledger (§53):** id, user_id, source_type, source_id, entry_type, amount_minor, currency, description, status, created_at, reversal_of. **Reward unit semantics must be explicit** (e.g. 1 credit = ₹0.01 or ₹1 equivalent), with the conversion kept in configuration (DECISIONS D-007).
-- **Money (§55).** Integer minor units (paise; BIGINT, or NUMERIC where business rules need decimals). **No floating point.** Paise are never shown in the UI. Reward rounding must be explicit, e.g. round-half-up to the nearest paise/credit unit, and documented (D-007).
+- **Reward ledger (§53):** id, user_id, source_type, source_id, entry_type, amount_minor, currency, description, status, created_at, reversal_of. **Reward unit semantics must be explicit.** Owner decision: **1 reward point = ₹1**, stored exactly in paise and shown with two decimals (DECISIONS D-040), with the conversion kept in configuration.
+- **Money (§55).** Integer minor units (paise; BIGINT, or NUMERIC where business rules need decimals). **No floating point.** Paise are never shown in the UI. Reward rounding must be explicit, e.g. round-half-up to the nearest paise/credit unit, and documented (D-007). → **The owner chose round down to the paisa for every rate calculation (D-053): ₹2,129 × 6.2% + ₹5 = ₹136.99.**
 - **Transactions (§56).** Payment finalization happens in one DB transaction (see §13.4 of this file).
 - **Idempotency (§57).** Required on at least:
   - `POST /orders`, `/orders/{id}/buyer-payment-evidence`, `/orders/{id}/seller-payment-evidence`
@@ -733,7 +742,7 @@ Suggested Flutter structure:
 - `lib/core/{config,networking,security,errors,storage,routing,theme}`
 - `lib/features/{auth,home,marketplace,product,checkout,sell,licences,rewards,team,support,profile,notifications}`
 
-The app flow is UI → Controller/ViewModel → Repository → API client → HTTPS → Backend. The admin is a separate web frontend. The PDF allows "the preferred language architecture you think good, seeing the sample examples in screenshot". The screenshots are **not included in the PDF** (❓ Q-015).
+The app flow is UI → Controller/ViewModel → Repository → API client → HTTPS → Backend. The admin is a separate web frontend. The PDF allows "the preferred language architecture you think good, seeing the sample examples in screenshot". The screenshots are **not included in the PDF**; Q-015 is resolved by D-088: the approved "Cyprus Clay" design is in `docs/design/`, and the owner's reference screenshots remain inspiration only.
 
 ---
 

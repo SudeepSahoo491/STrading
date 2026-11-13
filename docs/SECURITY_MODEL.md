@@ -32,88 +32,140 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 2. **Evidence is not proof.** UTRs and screenshots from either party never finalize an order. Only `TransactionVerificationService` plus an authorized source, or an authorized human reviewer, can (§1, §15).
 3. **Nothing is finalized while verification is pending.** No licence, owned item, reward, capacity, commission or completed seller proceeds (§56, §91).
 4. **One account per phone number** under `UNIQUE(phone_lookup_hash)` (§3).
-5. **Rights gate.** Nothing is published without ORIGINAL or LICENSED_RESALE provenance. `UNKNOWN` can never be published. Resale requires the 7-condition check (§6, §28).
+5. **Rights gate.** Nothing is published without ORIGINAL or LICENSED_RESALE provenance. `UNKNOWN` can never be published: the service refuses it, and a database trigger and CHECK back that up (D-047). Seller claims about an external licence are evidence, never the platform's accepted rights. Resale requires the 7-condition check (§6, §28).
 6. **Ledgers are append-only and audit logs are append-only.** Corrections are reversals or adjustments (§52, §67).
 7. **Every mutating money or entitlement operation is idempotent and transactional** (§56, §57).
 8. **Frozen payment instruction.** A running order's beneficiary never changes (§13).
 9. **One level of referral payout only** (§19).
 10. **No secrets in the client, repository, docs or logs** (§46, §68, §71, §85).
+11. **Listings (P5, D-049):**
+    - **Price limits:** the server alone computes the effective maximum (the lower of the ₹10,000 policy maximum and the available capacity) and enforces the ₹101 minimum. Client-sent limits are ignored.
+    - **One copy, one buyer:** exactly one concurrent buyer can hold a listing (the listing row is locked and availability re-checked), and a race test proves it. A hold carries a server-generated token, so a stale caller can never undo a newer hold.
+    - **Controls:** a control whose engine does not exist yet is recorded as `PENDING_CONTROL`, never as passed; such a listing is neither published nor discoverable (D-051 item 3), a trigger enforces this for every role, and the consumer API role cannot record a P8 result.
+    - **Metadata edits** can never swap the product version, file, licence or source licence.
+    - **Staff approval** in P5 is a service-layer use case with internal staff authorization and no endpoint. No temporary or fake admin route is ever exposed.
+    - **Licences and lots:** P5 code never creates a licence or a capacity lot.
+    - **Deficits (D-054):** capacity deductions are append-only and never clamped; an over-committed sale is deducted automatically, recorded once per source, and flagged for staff (audit and outbox). An over- or underpayment is never adjusted automatically (D-066). Only staff and system paths write adjustments; the consumer API role cannot.
 
 ---
 
 ## 3. Authentication
 
-### 3.1 Consumers (§3, §48, D-005)
+### 3.1 Consumers (§3, §48, D-005, D-042, D-044)
 - **Phone OTP** comes from Firebase Auth / Identity Platform. The backend verifies the Firebase ID token and takes the phone number *only* from the verified token.
-- The backend issues its **own** short-lived access token (about 10 minutes, KMS-signed JWT, minimal claims) and a **rotating, device-bound refresh token**:
+- **OTP only in V1** (D-044): consumers have no password.
+- The backend is the authority for logged-in state, sessions, logout, revocation and suspicious-session invalidation. It issues its **own** short-lived access token (about 10 minutes, KMS-signed JWT, minimal claims) and a **rotating refresh token** (D-042):
   - the refresh token is stored hashed server-side
-  - refresh requires a Keystore key proof-of-possession signature
+  - it has no fixed lifetime (D-099, superseding D-042's 30 days); a configured lifetime is still enforced from each rotation
   - reuse detection revokes the entire session family
+  - binding it to a device key, with a Keystore proof-of-possession signature on refresh, is not required in V1 (D-004 resolved by D-065; optional future hardening). V1 relies on backend sessions, rotation with reuse detection, Play Integrity, suspicious-session controls, step-up and server-side authorization.
+- **New accounts** are created only through `/v1/auth/register` with a username that follows D-043, after the OTP is verified.
 - **Play Integrity** is required on sign-in, refresh, and money, evidence and listing endpoints. A failed verdict means refusal or step-up, per policy.
-- **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, changing password, large-value listings, large payouts and account recovery (§48).
-- **Passwords**, if enabled (Q-010): Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change (§3).
+  - **Open (Q-064):** the consumer app is distributed as an APK only (D-089). Play Integrity behaviour for an APK not installed from Google Play is unresolved, so non-dev integrity cannot be assumed. Nothing here is redesigned or relaxed.
+  - **Recommendation (D-119 item 7, owner decision pending, Phase 12):** for an APK not on Google Play, Google returns `UNRECOGNIZED_VERSION` for the app and `UNLICENSED`/`UNEVALUATED` for licensing, so those verdicts must never be required; `MEETS_DEVICE_INTEGRITY` still works on certified devices with Google Play services. Use the device verdict as a risk signal only, never as a hard block; the default quota is 10,000 requests a day and cannot be raised off Play. Nothing is integrated yet.
+  - **Open (Q-066):** the code requires a verdict on the sign-in and session endpoints and on order, payment-destination and refund mutations, but not on listing or product endpoints or on opening Owned Things content. Which endpoint classes must require a verdict is an unresolved owner/security decision; nothing is relaxed until it is made.
+- **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, large-value listings (owner, D-064 item 6: **₹5,000 or more**, the versioned `listing.step_up` policy; enforced at create, price change and publish, D-065), large payouts and account recovery (§48). §48 also lists changing a password, which does not apply to consumers in V1 (D-044).
+- **Passwords:** none for consumers in V1 (D-044). If they are added later through a new owner decision, §3's rules apply: Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change.
 - **Enumeration resistance.** `/auth/start` responds identically whether or not the phone exists.
 - **OTP abuse.** Rate limits per phone hash, device and IP, plus Firebase's own abuse protection and App Check / Play Integrity.
 
 ### 3.2 Staff (§36, D-011, D-012, D-013)
 - Staff accounts are separate identities in `admin_users`, never consumer accounts, and **never shared** (§36).
-- **Layers:** IAP (admin Google identity allow-list) → username + Argon2id password → **MFA** (TOTP/passkey; the super admin also has Gmail + phone verification) → RBAC → step-up for sensitive actions → short idle and absolute session timeouts.
-- **Super admin bootstrap** uses a one-time token and **recovery** needs dual-channel verification with a cooling-off period (D-011).
-- **Admin onboarding** is by invitation and super-admin approval. The super admin never learns admin passwords (D-012).
+- **Layers:** IAP (admin Google identity allow-list, web) → username + Argon2id password → **MFA** → RBAC → step-up for sensitive actions → idle and absolute session timeouts.
+- **Super Admin login (owner, D-082):** password → phone OTP (Firebase Phone Auth) → Google OAuth/OIDC with the **primary** trusted Gmail → authenticator-app (TOTP) code. A second trusted Gmail is the recovery and security channel. No STrading email codes; no Google credentials stored.
+- **Super Admin recovery (D-082):** forgot password or username, changing the primary Gmail or the phone, and account recovery need phone OTP **and both** trusted Gmail accounts (plus the current session where available), then a **24-hour wait** with alerts to every channel; fully audited, older sessions revoked. Never weakened to one Gmail.
+- **Super admin bootstrap** uses a one-time, single-use token from Secret Manager; afterwards the endpoint is disabled and only one SUPER_ADMIN can exist (D-011, D-082 item 7).
+- **Sessions (owner, D-064 item 6, D-083 item 3):** web 15 minutes idle and **8 hours** absolute; the separate Android Super Admin app keeps a rotating-refresh session across restarts for at most **12 hours**; then full re-login. Logout revokes; password or factor changes and security events can revoke every session; sensitive actions need fresh step-up.
+- **Built in P11A (D-105, D-106):** the Android app's session needs a Keystore device key registered at sign-in; refresh needs a fresh signature from that key; access and refresh tokens are stored hashed, the refresh token rotates and its reuse revokes the session; the 12-hour limit is enforced by the server and a database CHECK and cannot be extended; a password change from the app ends that session; recovery revokes every session and device key; a closed recovery window can no longer block recovery; only `SUPER_ADMIN` can open this session. Client-side checks (screen lock, app lock, `FLAG_SECURE`) are barriers, not proof, and the reported key level is recorded, not trusted.
+- **Admin onboarding** is by invitation and super-admin approval. The super admin never learns admin passwords (D-012, approved by D-083 item 1). Every ADMIN has zero permissions until the owner delegates.
 - Every admin login, successful or failed, is audited (§67).
+- **Built in P10 (D-087):** a separate `admin-api` on its own database role (`strading_staff`, the only role that reads staff identity tables); Argon2id passwords; the D-082 factors proven in order through single-use verification flows (each Firebase phone or Google token must be earned after the flow began; five failures end a flow); RFC 6238 authenticator codes never accepted twice; the session in the `__Host-strading-admin` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`), stored hashed, 15 minutes idle and 8 hours absolute (database-capped); step-up = password + fresh authenticator code for 5 minutes; recovery effective no earlier than 24 hours later (database CHECK) with alerts recorded per channel (delivery provider Q-062); any `Authorization` header refused, so consumer tokens never reach the admin API.
 
 ---
+
+### 3.3 The customer website (D-133)
+
+**Phone proof:** Google/Firebase Phone Authentication in the browser.
+- The official web SDK, pinned to 12.19.0 from Google's CDN.
+- reCAPTCHA app verification; the SMS region allowlist `IN`; Google's per-IP limits.
+- In-memory persistence and an immediate sign-out, so no Firebase session stays in the browser.
+
+**Backend checks:**
+- The backend verifies the Firebase ID token with the app's verifier: signature, project, provider `phone`.
+- The sign-in must be no more than 5 minutes old.
+- The phone comes only from the token.
+
+**No browser session or cookie** is ever issued.
+
+**One switch (D-133 item 10):** the pages and the five `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
+
+**Registration:**
+- Only a phone without an account gets a single-use sign-up ticket.
+- `UNIQUE(phone_lookup_hash)` makes a second account impossible.
+- The referral is confirmed through the server-issued token (D-069).
+
+**Passwords:**
+- Argon2id with the customer's own hasher.
+- Policy: 10–128 characters, letters and digits, a blocklist, no phone digits, username or app name.
+- Confirmation is checked on the server.
+- `core.user_passwords` is readable only by the consumer API.
+- An SMS code alone never sets or resets a password for an existing account; there is no reset endpoint (Q-072).
+
+**Page security:**
+- A strict CSP: no inline script or style, no eval, no framing. Only these other origins are allowed: Firebase's SDK, reCAPTCHA, the project's auth domain and Google's identity endpoints.
+- `Referrer-Policy: strict-origin` (D-133 item 11): only the origin, never the path, so a referral code never leaks, while the browser API key's website restriction can check the origin.
+
+**The Super Admin** (§3.2) is untouched: no import between the packages, and an identical admin API.
 
 ## 4. Authorization
 
 - **Every endpoint authorizes** (§4). Roles and permissions come only from the server DB, never from token claims set by the client or from request bodies.
 - **Object-level checks (IDOR, §50)** apply to licences, orders, owned items/downloads, tickets, seller payout/destination data, commission records, reward records, evidence files and behaviour history. The requester must be the owner or an authorized staff role. Queries are always scoped (`WHERE owner_id = :current_user`). Never fetch by ID alone and filter afterwards.
 - **Mass assignment.** Pydantic input models list the allowed fields explicitly. Fields such as `status`, `price_max`, `reward`, `owner_id` and `verified` are never bindable from the client.
-- **Consumer capabilities** (D-031): `can_buy`, `can_sell` and `can_create` are derived from terms acceptance, account status (ACTIVE/FROZEN/BLOCKED/SUSPENDED), behaviour restrictions and open blocking cases.
-- **Staff permission matrix (proposed).** ✅ allowed · 🔐 allowed with step-up · 👥 needs a second-admin approval above the threshold · — denied
+- **Consumer capabilities** (D-031, approved): `can_buy`, `can_sell` and `can_create` are derived from terms acceptance, account status (ACTIVE/FROZEN/BLOCKED/SUSPENDED), behaviour restrictions and open blocking cases. Consumers never choose a role. Consumer tokens never carry staff permissions, because staff are separate identities.
+- **Staff roles (owner, D-080 item 1; supersedes the five-role proposal of D-031 and the earlier matrix).** There are two staff roles. **SUPER_ADMIN** is the only active role and controls every staff action from the Super Admin panel. **ADMIN** exists for future delegation only: no ADMIN permission is active now, and the owner assigns ADMIN permissions later, after production readiness (each delegation will be its own decision, recorded here). FINANCE, MODERATOR and SUPPORT_AGENT are not operational roles. Users reach staff only through Customer Care. **There is no second-approval threshold** for any action (owner, D-080 item 2). ✅ allowed · 🔐 allowed with step-up (P10) · — denied
 
-| Capability | SUPPORT_AGENT | MODERATOR | FINANCE | ADMIN | SUPER_ADMIN |
-|---|---|---|---|---|---|
-| Read/respond to support tickets | ✅ | — | ✅ (payment tickets) | ✅ | ✅ |
-| Edit own support replies (revisioned, D-010) | ✅ | — | ✅ | ✅ | ✅ |
-| Product/listing moderation, content & copyright reports | — | ✅ | — | ✅ | ✅ |
-| Hide/freeze listing | — | ✅ | — | ✅ | ✅ |
-| Remove product permanently | — | 🔐 | — | 🔐 | 🔐 |
-| View payment evidence / verification queue | — | — | ✅ | ✅ | ✅ |
-| Approve/reject payment verification | — (Q-038: §15 says "admin/support verification"; §36 says Support = "support only") | — | 🔐 | 🔐 | 🔐 |
-| Request additional evidence | ✅ | — | ✅ | ✅ | ✅ |
-| Freeze/unfreeze settlement | — | — | 🔐 | 🔐 | 🔐 |
-| Refunds, reversals | — | — | 🔐👥 | 🔐👥 | 🔐 |
-| Resale-capacity / reward adjustments | — | — | 🔐👥 | 🔐👥 | 🔐 |
-| Set-to-target overwrite (D-009) | — | — | — | — | 🔐 |
-| Lower reward rate override | — | — | 🔐 | 🔐 | 🔐 |
-| Exceed global reward maximum (D-030) | — | — | — | — | 🔐 |
-| Behaviour adjustments / restore to 4 | — | — | — | 🔐 | 🔐 |
-| Freeze/block/unblock users, referrer freeze | — | — | — | 🔐 | 🔐 |
-| Buyer false-UTR penalty | — | — | 🔐 | 🔐 | 🔐 |
-| Approve seller payment destinations (Q-012) | — | — | 🔐 | 🔐 | 🔐 |
-| Remote UI config | — | — | — | ✅ | ✅ |
-| Economic policy change (D-032) | — | — | propose | propose | 🔐 approve |
-| Feature flags / security config | — | — | — | — | 🔐 |
-| Invite/approve/suspend admins | — | — | — | — | 🔐 |
-| View audit logs | — | — | own scope | ✅ | ✅ |
-| Decrypt full phone / bank numbers | — | — | 🔐 (bank, on case) | 🔐 | 🔐 |
+| Capability | ADMIN (deferred) | SUPER_ADMIN |
+|---|---|---|
+| Read/respond to support tickets; status and priority; edit own replies (revisioned, original kept; D-010 via D-078) | — | ✅ |
+| Send a targeted Message Box alert; revise one's own alert; send a broadcast (D-078) | — | ✅ |
+| Hide / unhide a product review (reason code; never for negativity, §74) | — | ✅ |
+| Product/listing moderation, content & copyright reports, listing risk reviews; hide/freeze a listing | — | ✅ |
+| Remove product permanently | — | 🔐 |
+| View payment evidence; decide `UNDER_REVIEW` payments (approve, reject, request evidence, open on request, cancel, freeze/unfreeze) | — | 🔐 |
+| Freeze/unfreeze settlement | — | 🔐 |
+| Refunds, holds, seller refund obligations (record, settle, reverse), reversals (D-078, D-079) | — | 🔐 |
+| Method 1: recorded resale-capacity adjustments (`DELTA`, `SET_TO_TARGET`, D-039), each shown in the admin history and in the user's Balance Record (D-084); hide/unhide an adjustment and see hidden ones | — | 🔐 |
+| Method 2: private balance override for a selected user (D-080 item 3, D-084): a signed delta only; hidden from users, ADMIN, histories and reports; one tamper-evident security record each | — | 🔐 |
+| Revoke / reinstate a private override's effect (D-084; recorded in its own append-only chain, nothing deleted) | — | 🔐 |
+| Read and verify the override security records (Super Admin security area; append-only, no delete); hide/unhide one, kept in the chain (D-083 item 2) | — | 🔐 |
+| Reward-rate override (one product or listing, D-065 item 2), never above the global maximum (D-085) | — | 🔐 |
+| Change the global reward rate and fixed reward (a new versioned policy with an effective time; D-085) | — | 🔐 |
+| Behaviour restoration (first +0.5, later the admin's amount; D-076) and keep-restricted decisions | — | 🔐 |
+| Freeze/block/unblock users, referrer-accountability decisions, blocked phones | — | 🔐 |
+| Rename a consumer username (D-043; audited, reason required) | — | ✅ |
+| Mark a false-UTR incident; set the exact false-UTR penalty; settle or reverse a penalty (Q-054, D-076) | — | 🔐 |
+| Remote UI config; feature flags / security config (D-083 item 6); the referral commission and platform fee are not editable (D-080 item 5, D-057) | — | 🔐 |
+| Invite, approve and suspend admins (P10, D-012, D-083 item 1); delegate ADMIN permissions (later, by owner decision) | — | 🔐 |
+| View audit logs; decrypt full phone / bank numbers (audited reveal) | — | 🔐 |
 
-The second-admin approver must be a different person with an equal or higher role. Thresholds come from policy config (Q-018).
+Enforced twice (P10, D-087): the admin API checks one named capability per route centrally (`staff.permissions`; SUPER_ADMIN holds all, an ADMIN only delegated ones and `DELEGABLE` is empty, so every ADMIN is refused everywhere) with the 🔐 step-up, and every service-layer use case still checks `auth.staff.SUPER_ADMIN_ONLY` (D-081). The private override, staff management, configuration, feature flags and the global reward policy are never delegable.
 
 ---
 
 ## 5. Session security (§48)
-- Short-lived access tokens. Refresh tokens rotate, are stored hashed and are device-bound. On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
+- Short-lived access tokens. Refresh tokens rotate and are stored hashed; they have no fixed lifetime (D-099), and logout, per-session revoke, reuse detection and suspicious-session controls end them. Device binding is not required in V1 (D-004 resolved by D-065; optional future hardening). On Android, tokens and keys are held via **Keystore**; there is no plaintext token storage.
 - `user_sessions` keeps device info, created/last-seen timestamps, IP/ASN (coarse) and integrity verdict. Users can list sessions and revoke any of them.
-- **Suspicious-session invalidation:** refresh reuse, impossible travel or ASN changes on sensitive actions, integrity failure, or a phone change.
-- Log-out is server-side: the session is revoked and the access-token deny-list is honoured until expiry.
+- **Suspicious-session invalidation:** built in P3 for refresh-token reuse (the whole session is revoked, audited and logged). **Built in P8 (D-076 item 6, D-077):** one active session per account (a new OTP sign-in replaces the previous session, `REPLACED`, with an audit entry and an in-app notice; no device binding); a failed integrity verdict on a refresh or step-up revokes the session (`SUSPICIOUS`) while a missing token is only refused; a refresh from another coarse network is a LOW signal only; impossible-travel and ASN signals use a provider interface that is unavailable until P12 (never fabricated); a phone change revokes every session in the database (`PHONE_CHANGED`). Every event is in `session_security_events`.
+- **Blocked phones (B4, P8):** an audited block list keyed by the phone lookup hash; verification refuses a blocked phone with the generic failure and `start` answers identically for every phone. A behaviour-restricted account is never phone-blocked (D-076 item 7).
+- **Restrictions (P8):** automatic restrictions (the 4.0 behaviour floor, referral accountability) freeze the account's financial actions but keep sign-in, history, rewards, commission and help; every restriction is reversible and decided by an admin; there is no permanent restriction (D-076 item 2).
+- Log-out is server-side: the session is revoked. There is no access-token deny-list: every request re-reads the session and user from the database, so a revoked session's access token stops working on its next request (D-045).
 - A security alert for a new device sign-in goes to the in-app message box (§80).
 
 ---
 
 ## 6. API security (§49, §57, §60)
-- HTTPS only (HSTS on the admin web). Request-size limits per route (uploads go straight to GCS by signed URL, never through the API).
+- HTTPS only (HSTS on the admin web). A request-size limit on every API request (64 KiB by default, D-046; `413 PAYLOAD_TOO_LARGE`). Uploads go straight to GCS by signed URL, never through the API.
 - Pydantic validation on input **and output**. Response models whitelist fields, so internal fields such as fraud scores, admin notes and full phone numbers are never serialized to consumers.
 - Parameterized SQL/ORM only. No string-built queries.
 - **SSRF:** the API never fetches user-supplied URLs. Evidence and product files are uploaded, never fetched.
@@ -129,7 +181,7 @@ The second-admin approver must be a different person with an equal or higher rol
   - serializable or explicit locking in the finalization transaction
   - race tests are mandatory
 - **Errors:** the uniform envelope and stable error codes (e.g. `PAYMENT_PENDING`, `PRICE_LIMIT_EXCEEDED`, `FORBIDDEN`, `NOT_FOUND`). Clients never see SQL errors, stack traces, secrets, provider credentials, fraud details or admin notes (§60). Authorization failures on other users' objects return `NOT_FOUND`, so existence is not leaked.
-- **Rate limiting** at the edge and per user/device/endpoint class (D-028).
+- **Rate limiting** at the edge and per user/device/endpoint class (D-028). Every authenticated consumer GET also counts against one per-user read bucket, `api.read.user`, 120 per 60 seconds, keyed by the user and never by the requested resource ID, checked after authentication and before any object lookup (owner, Q-061, D-086). Rate limiting is the control for read flooding; there is no negative cache, Bloom filter or object cache.
 - **CORS:** consumer API has none (mobile only); the admin API allows only the admin origin.
 
 ---
@@ -142,8 +194,11 @@ The second-admin approver must be a different person with an equal or higher rol
 | **Restricted-PII / financial** | full phone number, bank account number, UPI VPA, IFSC | Application-level **envelope encryption** (KMS) for phone and account number. VPA and IFSC are encrypted as well (proposed). Decrypted only in audited functions. Masked in UIs, e.g. `XXXXXX1234`, except where the buyer must see the order's instruction (§14). |
 | **Confidential** | payment evidence, rights evidence, fraud signals, admin notes, behaviour history | Private buckets and tables, role-restricted, signed URLs of a few minutes for staff viewing. |
 | **Internal** | orders, ledgers, listings | DB access controls, IDOR checks. |
-| **Public** | published listing metadata, previews (watermarked) | Served through the API with short-lived signed preview URLs. |
+| **Public** | published listing metadata, previews (watermarking deferred by the owner; P4 previews carry none, Q-034) | Served through the API with short-lived signed preview URLs. |
 
+- **Payment destinations (P6, D-063).** The bank account number and the UPI ID are encrypted field by field with AES-GCM (`PaymentDataVault`), each with a stored masked form; IFSC and the beneficiary name are stored in plain text because the buyer must see them and they identify no account (this departs from the "VPA and IFSC encrypted (proposed)" line above for IFSC only). Each field type uses its own associated data, so a ciphertext copied into an order's frozen instruction snapshot cannot be replayed as another field. A keyed HMAC of the normalized destination stops a seller saving the same destination twice, without decrypting. Responses carry masked values only, except the buyer's own instruction while the order awaits payment. The two 32-byte keys (`STRADING_PAYMENT_DATA_ENCRYPTION_KEY`, `STRADING_PAYMENT_DATA_HMAC_KEY`, which must differ) come from Secret Manager in production and the generated `local-keys` volume locally (D-046); the API reports not ready without them. Envelope encryption through KMS replaces the static key in P12.
+- **Evidence upload limits (owner, D-064 item 7; published in `uploads.rules` v1, D-065):** payment screenshots JPEG/PNG/WebP ≤ 8 MiB; seller QR images JPEG/PNG/WebP ≤ 4 MiB; additional evidence JPEG/PNG/WebP ≤ 8 MiB, PDF ≤ 15 MiB, MP4 (H.264/AAC) ≤ 50 MiB.
+- **Payment evidence (P6, D-060).** Screenshots stay in the private evidence path, are virus-scanned, then read by OCR and analysed for editing signals. OCR readings, integrity scores and fraud signals are staff-only; consumers see statuses and messages only. None of them proves that money moved (D-060).
 - In transit: TLS everywhere, including private connections to Cloud SQL through the connector.
 - At rest: Google-managed encryption plus app-level encryption for Restricted fields (§2).
 - Privacy (§66): the app requests no contacts, location, microphone, camera, SMS or call-log permissions. Screenshot upload uses the system photo picker, which needs no storage permission. OTP needs no SMS-read permission.
@@ -153,23 +208,42 @@ The second-admin approver must be a different person with an equal or higher rol
 
 ## 8. File protection (§44, §45, §72, §73)
 - **Uploads.** Short-lived signed PUT URLs bound to object key, content type and maximum size. They land in `uploads-quarantine` only.
-- **Processing** by an isolated `media-processor`:
-  - magic-byte type detection with a per-category allow-list
+  - Each upload is bound to one user, product and purpose, and can be claimed only once (D-047).
+  - The API never reads the bytes and never returns bucket names, object keys or unsigned object URLs.
+  - No client file name is collected.
+- **Allowed types and limits** come from the versioned `uploads.rules` policy (D-048). **With no active policy, uploads fail closed.**
+  - The detector's format registry contains no executable or installer formats (D-047). Executables are rejected, including inside archives, and SOFTWARE allows no format in V1 (Q-024 resolved, D-065: never executed, never a bypass of scanning or type checks).
+  - Video uploads (MP4 and MKV) have their stream codecs probed with `ffprobe` (H.264 video, AAC audio; no subtitle or attachment tracks); the container or extension is never trusted (D-065, D-067).
+  - **The V1 allowlist (owner, D-067):** JPG/JPEG, PNG, WebP, SVG, PDF, MP4, MKV and MP3 only, enforced in code by the policy validator. The file-name extension (grant and pipeline), declared type, magic bytes, codec, size, ClamAV and SHA-256 must all agree, and any mismatch fails closed. No archives, 3D formats or software; SOFTWARE, 3D_ASSET and OTHER are disabled by policy.
+  - **SVG:** parsed with `defusedxml` (no DTD, entities or external references). Only inert drawing elements are accepted, and the file is never rewritten. Scripts, event handlers, external links, `javascript:`/`data:` values, `@import` and external `url()`, `foreignObject`, `image`, animations, processing instructions and unknown namespaces are refused. Never evidence, never rasterized.
+- **Processing** by an isolated `media-processor` (D-034, approved):
+  - it has its own database role and cloud identity, with no phone or token keys and no access to identity tables;
+  - locally it claims `upload.received` outbox events idempotently (D-048);
+  - magic-byte type detection with a per-type allow-list, plus mismatch and polyglot checks
   - size limits and SHA-256
   - ClamAV scan
   - archive limits (zip-bomb ratio, entry count, depth, no absolute or `..` paths, no symlinks)
   - **nothing is ever executed**
-  - fingerprints, then previews
+  - media parsers (`ffmpeg`, `fpcalc`) run as subprocesses with timeouts and resource limits, and never through a shell
+  - nothing becomes `CLEAN` without a completed malware scan (fail closed)
+  - fingerprints, then previews (metadata stripped, no watermark in P4)
+  - a fingerprint match is a risk signal for moderation and fraud, never a verdict, and is never shown to consumers
 - Moderation must approve before files move to production buckets.
 - **All buckets are private** with public-access prevention enforced. Only short-lived signed URLs are used. Raw object URLs are never given to consumers.
+  - **Verification split (owner, D-048 item 7):** P4 tests that the API never returns raw URLs.
+  - The local emulator enforces no access control and is not treated as proof.
+  - Bucket privacy and signed access are verified on real Cloud Storage in P12/staging.
+- **Signing keys:** locally, a generated local-only key (D-046 volume). In the cloud, IAM `signBlob` through workload identity, with no key file (P12).
 - **Evidence files** (payment and rights) are hashed and version-chained: a replacement creates a new version and the old one is kept (§16). They are bound to order/product and user, and readable only by the submitter and authorized staff.
 - **Owned Things delivery:**
   - the server authorizes each content session (user, licence, order, account, content and freeze status)
-  - short TTL, device-bound
-  - watermark per user/licence/order
-  - app-private encrypted cache with Keystore-wrapped keys
-  - `FLAG_SECURE`, no share/export intents, no exported providers
-  - revocation on sync (D-019)
+  - short TTL, bound to the user and the backend session; no device binding (D-065, D-071)
+  - watermarking deferred (D-048, Q-034): no watermark until the owner decides
+  - the app checks each file's length and the server-recorded SHA-256, stores it in authenticated AES-256-GCM chunks under `noBackupFilesDir` (a per-item key sealed by an AndroidKeyStore key) and confirms receipt only after commit (D-099)
+  - items on the device open offline, decrypted in memory only (video and audio through a custom ExoPlayer data source); no plaintext file is written
+  - `FLAG_SECURE`, no share/export intents, no exported providers; the PDF viewer allows text selection and copy but follows only internal links (D-099)
+  - revocation on sync (D-019); a change made while the phone is offline applies when it reconnects (D-099)
+  - the server original is kept until every sale and owed delivery is done and is deleted only by the audited retention pass (D-099, Q-069)
 
 ---
 
@@ -177,9 +251,10 @@ The second-admin approver must be a different person with an equal or higher rol
 - No secrets embedded. A release-pipeline check scans the APK/AAB for keys and credential patterns and fails the build if any are found.
 - R8 obfuscation, resource shrinking, stripped debug info, `debuggable=false`, `allowBackup=false` (or strict backup rules excluding tokens and cache).
 - Network security config: cleartext disabled, certificate pinning with backup pins.
-- Play Integrity verdicts checked **server-side**. The app never decides its own integrity.
+- Play Integrity verdicts checked **server-side**. The app never decides its own integrity. Under APK-only distribution (D-089) how integrity is attested is open (Q-064).
 - Root/emulator/tamper heuristics are *signals* sent to the server, never trusted gates on their own.
-- Deep links (referral links) are validated verified App Links and never carry auth state.
+- Deep links (referral links) are validated verified App Links and never carry auth state. The code they carry is only displayed for the user to confirm; it is recorded only on explicit confirmation at account creation, and its preview needs a sign-up ticket (D-069).
+- Owned Things content opens offline only from the encrypted app-private store after a verified, confirmed delivery (D-099); content sessions are bound to the user and backend session, and certificates are online only, served through short-lived grants and never cached, bucket or permanent URLs (D-071, D-072, D-099). The prebuilt PDFium that pdfrx downloads is checked against pinned SHA-256 values in the Gradle build (D-099).
 - WebViews are avoided. If one is ever needed, JavaScript bridges are disabled and navigation is limited to an allow-list.
 
 ---
@@ -187,9 +262,9 @@ The second-admin approver must be a different person with an equal or higher rol
 ## 10. Admin security (§35–§39)
 - The admin web app and admin API are separate from the consumer app (§35, §61).
 - IAP + MFA + RBAC + step-up + session timeout. No shared accounts.
-- Second-admin approval for high-value adjustments (§37). Separation of duties: the requester can never be the approver.
+- **No second-admin approval** for any action (owner D-080 item 2, superseding §37's high-value rule): SUPER_ADMIN acts directly, every action is audited with its reason.
 - Remote config cannot change security-critical behaviour without SUPER_ADMIN step-up (D-032). Arbitrary code or UI injection is impossible: config is typed and validated, never executable (§39).
-- The admin web sets a strict CSP, `X-Frame-Options: DENY`, SameSite cookies, CSRF tokens, output encoding and sanitized rendering of user-generated content (XSS, §49).
+- The admin web sets a strict CSP, `X-Frame-Options: DENY`, SameSite cookies, CSRF tokens, output encoding and sanitized rendering of user-generated content (XSS, §49). **Built in P10 (D-087):** served by admin-api from its own origin; CSP `default-src 'none'` with scripts and styles from self only (no inline code, no `eval`, no framing); every state-changing request needs the session's CSRF token, and cross-site requests (`Origin`, `Sec-Fetch-Site`) are refused before any handler; React renders user content as text and lint plus tests forbid raw HTML, inline styles and browser token storage; `no-store` on API responses; HSTS.
 - Every admin action produces an audit log with before/after snapshots and a reason (§67).
 
 ---
@@ -232,7 +307,8 @@ The second-admin approver must be a different person with an equal or higher rol
   - suspicious reward or commission accumulation
   - chargeback/payment-reversal patterns
   - account-takeover signals
-- **Structural mitigations:** no seller identity on listing cards and a randomized discovery feed (§42 / D-016) to make targeted collusive trading harder; the commission exclusions (§20); behaviour points; referral accountability.
+- **Structural mitigations:** no seller identity on listing cards and no typing of product names or usernames (§42) to make targeted collusive trading harder; the commission exclusions (§20); behaviour points; referral accountability.
+  - **Changed by the owner (D-049 item 3):** the randomized discovery feed that §42 asked for (D-016) is replaced by price bands with deterministic price sorting. **Effect:** two colluding users can find each other's listing more easily, for example by agreeing on an unusual exact price, so the circular-trading and self-trade detection (§41, §42; P8) carries more of this protection. Recorded for the owner; not a blocker.
 - Fraud logic and thresholds are never exposed to users (§41, §60).
 
 ---
@@ -246,17 +322,17 @@ The second-admin approver must be a different person with an equal or higher rol
 | 3 | Fake UTR | UTR never proof; format validation; UTR bound to one completed order (D-018) | Duplicate-UTR index, cross-order checks | Reject; incident count → 3-incident penalty case | incidents table, audit |
 | 4 | Replay webhook | No webhooks in current version; future: signature + timestamp + event-id dedupe | Dedupe table hits | Drop, alert | provider event log |
 | 5 | Duplicate payment callback | Idempotency keys; unique constraints; finalization guard "not already finalized" | Idempotency conflicts logged | Return original response | idempotency_keys, audit |
-| 6 | Account takeover | OTP + device-bound refresh + Play Integrity; step-up for sensitive changes; session revocation | New-device alerts, refresh reuse, ASN change | Revoke sessions, freeze sensitive actions, notify | security log, sessions |
+| 6 | Account takeover | OTP + rotating refresh with reuse detection (no device binding in V1, D-065) + Play Integrity; step-up for sensitive changes; session revocation | New-device alerts, refresh reuse, ASN change | Revoke sessions, freeze sensitive actions, notify | security log, sessions |
 | 7 | Phone-number abuse | E.164 + HMAC uniqueness; OTP rate limits; blocked-hash list | OTP velocity, VOIP/virtual ranges (if available) | Block/rate-limit, review | security log |
 | 8 | Multi-account fraud | One phone per account; device/destination linkage | Related-account graph | Case → admin action | fraud_cases |
 | 9 | Referral farming | Immutable single referrer; no commission on registration; one level | Farming signals (§43) | Delay/review/reverse commission; freeze | commission events, fraud_cases |
 | 10 | Self-trading | Block `buyer == seller`; related-account signals (§41) | Graph/device/destination links | Reject order or flag for review | fraud_signals |
-| 11 | Circular trading | Anonymous random feed; commission exclusions | Cycle detection A↔B, A→B→C→A | Hold rewards/commission; case | fraud_cases |
+| 11 | Circular trading | No seller identity on cards, no name search (§42); commission exclusions. (The random feed was dropped by the owner, D-049 item 3.) | Cycle detection A↔B, A→B→C→A | Hold rewards/commission; case | fraud_cases |
 | 12 | Stolen content | Rights declaration, provenance, evidence review | Fingerprint matches, reports | Hide/freeze/remove, revoke licences, refund, suspend | reports, audit |
 | 13 | Malware uploads | Quarantine, type allow-list, ClamAV, no execution, archive limits | Scanner verdicts | Reject, flag uploader | media processing log |
 | 14 | API abuse | Auth, rate limits, Cloud Armor, size limits, Play Integrity | Rate-limit metrics, anomaly alerts | Throttle/block | security log |
 | 15 | Database compromise | Private IP, IAM auth, least-privilege roles, app-level encryption of Restricted fields, no creds in client | DB audit logs, unusual query alerts | Rotate keys, incident response | Cloud audit logs |
-| 16 | Admin compromise | IAP + MFA + RBAC + step-up + second approval + no shared accounts | Admin action anomaly alerts, login alerts | Suspend admin, revert via adjustments | audit_logs (hash-chained) |
+| 16 | Admin compromise | IAP + MFA + RBAC + step-up + a single SUPER_ADMIN identity (no second approval, D-080) + no shared accounts | Admin action anomaly alerts, login alerts | Suspend admin, revert via adjustments | audit_logs (hash-chained) |
 | 17 | Price manipulation | Server-side price rules & capacity; configured min/max | Price anomaly bands (§75) | Review, request correction, freeze | fraud/price cases |
 | 18 | Refund abuse | Admin-controlled refunds; evidence required | Refund velocity, repeated refunds after rewards | Deny, case, reverse rewards | refunds, adjustments |
 | 19 | Chargeback abuse | (Manual model: n/a for card) track payment reversals as disputes | Reversal patterns | Case, reverse entitlements | disputes |
@@ -267,7 +343,7 @@ The second-admin approver must be a different person with an equal or higher rol
 | 24 | Seller payment-instruction substitution | Instruction snapshot frozen per order; destination changes need step-up; approved destinations only | Change events on active orders (blocked) | Reject change; alert | instruction history, audit |
 | 25 | Behaviour-score manipulation | Points server-only; recovery triggers only on verified events; rate-limited | Recovery via self-trade signals | Reverse events via compensating entries | behaviour_events |
 | 26 | Referral-freeze farming (getting referrals blocked to harm referrer, or cycling accounts) | Cases only, admin decides; history immutable | Pattern analysis on blocked referrals | Admin judgement, protect innocent referrers | referral_accountability_cases |
-| 27 | Unauthorized local-content extraction | Encrypted cache, Keystore, FLAG_SECURE, no export, short sessions, watermark | Watermark tracing of leaks, abnormal open-session rates | Revoke licence/access, account action | owned_item_access_events |
+| 27 | Unauthorized local-content extraction | Encrypted cache, Keystore, FLAG_SECURE, no export, short sessions; watermark when enabled (deferred, D-048) | Watermark tracing of leaks (once enabled), abnormal open-session rates | Revoke licence/access, account action | owned_item_access_events |
 | 28 | Licence provenance forgery | Platform rights records only after backend acceptance; external PDFs are evidence only; hashes | Evidence review, fingerprint conflicts | Reject, revoke chain, suspend | rights_evidence, licence_transfer_events |
 
 ---
@@ -275,7 +351,7 @@ The second-admin approver must be a different person with an equal or higher rol
 ## 14. Secrets and key management (§71, D-022)
 - All secrets live in **Secret Manager**. Keys live in **Cloud KMS**. There are no service-account JSON keys anywhere (Workload Identity for CI; attached identities on Cloud Run).
 - Local development uses emulators, locally generated throwaway keys and a git-ignored `.env.local` with non-production values only.
-- Key rotation: HMAC key (versioned, with a re-hash migration plan), KMS automatic rotation for KEKs, and JWT signing-key rotation with a `kid`.
+- Key rotation: HMAC key (versioned, with a re-hash migration plan), KMS automatic rotation for KEKs, and JWT signing-key rotation with a `kid`. The P6 payment-data rows store the data-key and HMAC-key versions, so rotation re-encrypts rows without a schema change (P12).
 - The repository gets pre-commit and CI secret scanning. `.gitignore` covers `.env*`, `*.jks`, `*.keystore`, `*service-account*.json`, `google-services.json` (per-env managed) and DB dumps (§85).
 - **Claude/automation rule:** never request or accept secrets in conversation. The owner places them directly into Secret Manager.
 

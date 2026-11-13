@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STrading Cyprus Clay Preview</title>
+<!-- Local design board (P11 design, Cyprus Clay R2.1, APPROVED AND FROZEN (D-088)). Not part of the app. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Brand references (owner) */
+  --cyprus:#004741;--sand:#F0EDE4;--dark:#171717;--tiffany:#21F1A8;--violet:#3C1A47;--pink:#FD1843;--turmeric:#FFBE0B;
+  /* Accessibility adaptations */
+  --pink-deep:#B80D33;--turmeric-deep:#7A5200;
+  /* Surfaces and text */
+  --surface:#F8F6F0;--inset:#E5E1D5;--hair:rgba(23,23,23,.06);--border-strong:#858072;
+  --text:#171717;--text-2:#57534B;--text-3:#67625A;--text-dis:#A39E92;
+  --cyprus-pressed:#00332F;--cyprus-c:#D3E6E1;--verified-c:#C8F7E5;
+  --info:#2B5C8A;--info-c:#DFE8F1;--info-on:#12324F;--frozen:#3E5873;--frozen-c:#E1E6EC;--frozen-on:#1F3247;
+  --warn-c:#FFF0C2;--warn-on:#4D3300;--err-c:#FFE1E7;--err-on:#6E0A20;--neutral-c:#E4E0D6;
+  --credit-c:#ECE3EF;--limit:#4A463F;
+  --v-bg:#171717;--v-surface:#232323;--v-text:#EDEAE2;--v-text-2:#A8A397;
+  --font:Inter,Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
+  /* Clay recipes (light from the top, warm shadows) */
+  --clay1:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -1px 0 rgba(23,23,23,.04),0 2px 4px rgba(60,50,30,.05),0 6px 14px rgba(60,50,30,.06);
+  --clay2:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -2px 0 rgba(23,23,23,.06),0 3px 6px rgba(60,50,30,.07),0 12px 24px rgba(60,50,30,.10);
+  --clay2c:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -2px 0 rgba(0,0,0,.25),0 3px 6px rgba(0,71,65,.18),0 10px 20px rgba(0,71,65,.22);
+  --inset-sh:inset 0 2px 3px rgba(60,50,30,.08);
+}
+*{box-sizing:border-box}
+body{margin:0;background:#E2DED3;color:var(--text);font-family:var(--font);font-size:14px;line-height:20px;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:30px;line-height:38px;font-weight:700;letter-spacing:-.015em;margin:0 0 4px}
+h2{font-size:20px;line-height:28px;font-weight:600;margin:52px 0 6px;letter-spacing:-.005em}
+h3{font-size:15px;line-height:20px;font-weight:600;margin:0 0 10px}
+.lead{color:var(--text-2);margin:0 0 18px;max-width:860px}
+.status{display:inline-block;background:var(--dark);color:var(--tiffany);border-radius:999px;padding:3px 12px;font-size:12px;font-weight:600;margin-bottom:12px;letter-spacing:.02em}
+.panel{background:var(--surface);border-radius:22px;padding:18px;box-shadow:var(--clay1)}
+.grid{display:grid;gap:18px}.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}.g4{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.muted{color:var(--text-2)}.small{font-size:12px;line-height:16px}.note{font-size:12px;line-height:16px;color:var(--text-3)}
+.tnum{font-variant-numeric:tabular-nums}.mono{font-variant-numeric:tabular-nums slashed-zero;letter-spacing:.03em;font-weight:500}
+.row-flex{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.c1{background:var(--surface);box-shadow:var(--clay1)}
+.c2{background:var(--surface);box-shadow:var(--clay2)}
+.inset{background:var(--inset);box-shadow:var(--inset-sh);border:1px solid var(--border-strong)}
+.insetsoft{background:var(--inset);box-shadow:var(--inset-sh)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 22px;border-radius:16px;font:600 15px/20px var(--font);border:0;white-space:nowrap}
+.btn.primary{background:linear-gradient(180deg,#085650,#004741);color:var(--sand);box-shadow:var(--clay2c)}
+.btn.primary.pressed{background:var(--cyprus-pressed);box-shadow:inset 0 2px 4px rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.12);transform:translateY(1px)}
+.btn.focus{outline:2px solid var(--cyprus);outline-offset:3px}
+.btn.secondary{background:var(--surface);color:var(--text);box-shadow:var(--clay1);border:1px solid var(--border-strong)}
+.btn.tonal{background:var(--cyprus-c);color:var(--cyprus);box-shadow:var(--clay1)}
+.btn.text{background:none;color:var(--cyprus);padding:0 10px}
+.btn.destructive{background:var(--pink-deep);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -2px 0 rgba(0,0,0,.2),0 6px 14px rgba(184,13,51,.2)}
+.btn.disabled{background:var(--inset);color:var(--text-dis);box-shadow:none}
+.btn.full{width:100%;height:52px}.btn.sm{height:40px;padding:0 16px;font-size:14px;border-radius:14px}
+.spin{width:18px;height:18px;border:2px solid rgba(240,237,228,.35);border-top-color:var(--sand);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.fib{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface);box-shadow:var(--clay1);color:var(--text);position:relative;flex:none}
+.fib svg{width:21px;height:21px}
+.badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--dark);color:var(--tiffany);font:700 10px/18px var(--font);text-align:center;padding:0 5px;font-variant-numeric:tabular-nums}
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 15px;border-radius:999px;font:500 13px/16px var(--font);white-space:nowrap;background:var(--surface);color:var(--text-2);box-shadow:var(--clay1)}
+.chip.on{background:linear-gradient(180deg,#085650,#004741);color:var(--sand);box-shadow:var(--clay2c);font-weight:600}
+.chip svg{width:16px;height:16px}
+.seg{display:flex;padding:4px;border-radius:999px;background:var(--inset);box-shadow:var(--inset-sh)}
+.seg span{flex:1;text-align:center;height:34px;border-radius:999px;font:500 14px/34px var(--font);color:var(--text-2)}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--clay2)}
+.ttabs{display:flex;gap:18px;border-bottom:1px solid var(--hair);overflow:hidden}
+.ttabs span{padding:10px 0 9px;font:600 14px/20px var(--font);color:var(--text-2);border-bottom:3px solid transparent;white-space:nowrap}
+.ttabs span.on{color:var(--text);border-color:var(--cyprus)}
+.pill{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border-radius:999px;font:500 12.5px/16px var(--font);white-space:nowrap}
+.pill svg{width:15px;height:15px}
+.p-ver{background:var(--verified-c);color:var(--cyprus)}.p-info{background:var(--info-c);color:var(--info-on)}
+.p-warn{background:var(--warn-c);color:var(--warn-on)}.p-err{background:var(--err-c);color:var(--err-on)}
+.p-frozen{background:var(--frozen-c);color:var(--frozen-on)}.p-neutral{background:var(--neutral-c);color:var(--text-2)}
+.p-warn svg{color:var(--turmeric-deep)}.p-err svg{color:var(--pink-deep)}
+.field label{display:block;font:500 13px/16px var(--font);color:var(--text-2);margin-bottom:6px}
+.input{height:56px;border-radius:16px;display:flex;align-items:center;padding:0 16px;gap:8px;font-size:16px;background:var(--inset);box-shadow:var(--inset-sh);border:1px solid var(--border-strong)}
+.input.focus{outline:2px solid var(--cyprus);outline-offset:2px}
+.input.err{border:2px solid var(--pink);padding:0 15px}
+.input .pre{color:var(--text-2);font-weight:500}
+.help{font-size:12px;line-height:16px;color:var(--text-3);margin-top:6px}.help.err{color:var(--pink-deep);display:flex;gap:4px;align-items:center}
+.otp{display:flex;gap:8px}.otp span{width:44px;height:56px;border-radius:10px;display:flex;align-items:center;justify-content:center;font:600 20px var(--font);font-variant-numeric:tabular-nums;background:var(--inset);box-shadow:var(--inset-sh);border:1px solid var(--border-strong)}
+.otp span.f{outline:2px solid var(--cyprus);outline-offset:2px}
+.copy{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--hair)}
+.copy:last-child{border-bottom:0}
+.copy .l{font:500 12px/16px var(--font);color:var(--text-2)}.copy .v{font-size:15px;line-height:22px}
+.ib{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--cyprus);flex:none}
+.ib svg{width:21px;height:21px}
+.banner{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:16px;font-size:13px;line-height:18px}
+.banner svg{width:18px;height:18px;flex:none;margin-top:1px}
+.b-warn{background:var(--warn-c);color:var(--warn-on)}.b-warn svg{color:var(--turmeric-deep)}
+.b-info{background:var(--info-c);color:var(--info-on)}.b-err{background:var(--err-c);color:var(--err-on)}.b-err svg{color:var(--pink-deep)}
+.b-neutral{background:var(--neutral-c);color:var(--text-2)}
+.countdown{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:16px;background:var(--surface);box-shadow:var(--clay1)}
+.countdown .t{margin-left:auto;font:600 17px/22px var(--font);font-variant-numeric:tabular-nums}
+.track{height:6px;border-radius:6px;background:var(--inset);box-shadow:inset 0 1px 2px rgba(60,50,30,.1);overflow:hidden;margin-top:6px}
+.track i{display:block;height:100%;background:var(--cyprus);border-radius:6px;position:relative}
+.track i::after{content:"";position:absolute;right:0;top:0;width:3px;height:100%;background:var(--tiffany)}
+.countdown.warn{background:var(--warn-c);box-shadow:none}
+.tmark{background:var(--turmeric);color:var(--dark);font:700 11px/16px var(--font);border-radius:6px;padding:1px 6px}
+.tli{display:grid;grid-template-columns:24px 1fr;gap:12px;position:relative;padding-bottom:14px}
+.tli:not(:last-child)::before{content:"";position:absolute;left:11px;top:24px;bottom:0;width:2px;background:var(--inset)}
+.tli.done:not(:last-child)::before{background:var(--cyprus)}
+.node{width:24px;height:24px;border-radius:50%;border:2px solid var(--border-strong);background:var(--surface);display:flex;align-items:center;justify-content:center}
+.done .node{background:var(--cyprus);border-color:var(--cyprus);color:var(--tiffany)}
+.cur .node{border-color:var(--cyprus)}.cur .node::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--cyprus)}
+.node svg{width:14px;height:14px}
+.tli .tt{font:600 14px/20px var(--font)}.tli .td{font-size:12px;color:var(--text-3)}
+.gt{width:30px;height:30px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.gt svg{width:18px;height:18px}
+.gt.credit{background:var(--credit-c);color:var(--violet)}.gt.money{background:var(--inset);color:var(--text-2)}.gt.limit{background:transparent;border:1.5px dashed var(--border-strong);color:var(--limit)}
+.credit-t{color:var(--violet)}
+.limitbox{border:1.5px dashed var(--border-strong);border-radius:16px;padding:12px 14px;color:var(--limit)}
+.cchip{display:inline-flex;align-items:center;gap:4px;font:500 12px/16px var(--font);color:var(--violet);background:var(--credit-c);border-radius:999px;padding:3px 9px 3px 7px;white-space:nowrap}
+.cchip svg{width:14px;height:14px}
+.amtxl{font:700 32px/38px var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.amtl{font:600 24px/30px var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.005em}
+.amtm{font:600 17px/22px var(--font);font-variant-numeric:tabular-nums}
+.phones{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:28px 22px}
+.pcap{font:600 13px/18px var(--font);color:var(--text-2);margin:0 0 8px 6px}
+.phone{width:340px;height:720px;border-radius:30px;background:#1B1B1B;padding:9px;box-shadow:0 10px 26px rgba(60,50,30,.22)}
+.screen{width:100%;height:100%;border-radius:22px;background:var(--sand);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.sb{height:26px;display:flex;justify-content:space-between;align-items:center;padding:0 18px;font-size:11px;font-weight:600;flex:none}
+.topbar{height:58px;display:flex;align-items:center;gap:10px;padding:0 14px 0 16px;flex:none}
+.topbar.root{height:64px}
+.topbar .ttl{font:600 17px/24px var(--font);flex:1;letter-spacing:-.002em}
+.topbar.root .ttl{font-size:21px;line-height:28px;letter-spacing:-.005em}
+.content{flex:1;overflow:hidden;padding:6px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.nav{height:72px;flex:none;display:flex;background:var(--surface);box-shadow:0 -1px 0 var(--hair),0 -6px 16px rgba(60,50,30,.06);border-radius:22px 22px 0 0}
+.nav div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:500 11px/14px var(--font);color:var(--text-2)}
+.nav div i{width:56px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.nav div svg{width:22px;height:22px}
+.nav div.on{color:var(--cyprus);font-weight:600}
+.nav div.on i{background:linear-gradient(180deg,#085650,#004741);color:var(--sand);box-shadow:var(--clay2c)}
+.card{background:var(--surface);border-radius:22px;padding:16px;box-shadow:var(--clay1)}
+.card.tight{padding:12px 14px}
+.group{background:var(--surface);border-radius:22px;box-shadow:var(--clay1);overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:11px 14px}
+.row + .row{border-top:1px solid var(--hair)}
+.tile{width:40px;height:40px;border-radius:14px;background:var(--inset);display:flex;align-items:center;justify-content:center;color:var(--text-2);flex:none}
+.tile svg{width:20px;height:20px}
+.tile.credit{background:var(--credit-c);color:var(--violet)}
+.row .main{flex:1;min-width:0}
+.row .t{font:600 14.5px/20px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{font-size:12px;line-height:16px;color:var(--text-3)}
+.row .a{font:600 15px/20px var(--font);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.cap{color:var(--text-2)}.cap svg{vertical-align:-2px;width:13px;height:13px}.cap .tnum{white-space:nowrap;font-weight:500}
+.media{display:flex;gap:12px;background:var(--surface);border-radius:22px;padding:12px;box-shadow:var(--clay1)}
+.media .pv{width:84px;height:84px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--text-2)}
+.media .pv svg{width:28px;height:28px}
+.media .t{font:600 14.5px/19px var(--font)}
+.media .meta{font-size:12px;line-height:16px;color:var(--text-3);margin-top:2px}
+.sticky{padding:12px 16px 16px;flex:none;display:flex;gap:12px;align-items:center;background:var(--surface);box-shadow:0 -1px 0 var(--hair),0 -6px 16px rgba(60,50,30,.05)}
+.step{font:500 12px/16px var(--font);color:var(--text-2)}
+.fab{position:absolute;right:16px;bottom:88px;height:52px;padding:0 18px 0 14px;border-radius:18px;display:flex;align-items:center;gap:8px;background:linear-gradient(180deg,#085650,#004741);color:var(--sand);font:600 14px/20px var(--font);box-shadow:var(--clay2c)}
+.fab svg{width:22px;height:22px;color:var(--tiffany)}
+.avatar{width:52px;height:52px;border-radius:18px;background:var(--cyprus-c);color:var(--cyprus);display:flex;align-items:center;justify-content:center;font:700 22px var(--font);box-shadow:var(--clay1);flex:none}
+.meter{display:flex;gap:3px;margin-top:8px}.meter i{flex:1;height:8px;border-radius:3px;background:var(--inset)}.meter i.f{background:var(--cyprus)}.meter i.floor{outline:1.5px solid var(--text-2);outline-offset:1px}
+.stat{background:var(--surface);border-radius:18px;padding:12px;box-shadow:var(--clay1)}
+.stat .l{font:500 12px/16px var(--font);color:var(--text-2)}.stat .v{font:600 17px/22px var(--font);font-variant-numeric:tabular-nums;margin-top:4px}
+.bubble{max-width:82%;padding:10px 12px;border-radius:18px;font-size:13.5px;line-height:19px}
+.bubble.me{align-self:flex-end;background:var(--cyprus-c);color:var(--text);border-bottom-right-radius:6px}
+.bubble.cc{align-self:flex-start;background:var(--surface);border:1px solid var(--hair);border-bottom-left-radius:6px}
+.viewer{background:var(--v-bg);color:var(--v-text)}
+.illu{display:flex;justify-content:center}
+.brandtile{flex:none;width:76px;height:76px;border-radius:24px;background:var(--sand);display:flex;align-items:center;justify-content:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -3px 0 rgba(0,0,0,.08),0 10px 24px rgba(0,0,0,.25),0 0 0 2px rgba(33,241,168,.55)}
+.ctable{width:100%;border-collapse:collapse;font-size:13px}
+.ctable th,.ctable td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--hair)}
+.ctable th{font-weight:600;color:var(--text-2);font-size:12px}
+.sample{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:600}
+.pass{color:var(--cyprus);font-weight:600}.fail{color:var(--pink-deep);font-weight:600}
+.swatch{border-radius:18px;overflow:hidden;background:var(--surface);box-shadow:var(--clay1)}
+.swatch .chipc{height:64px}
+.swatch .meta{padding:10px 12px;font-size:12px;line-height:16px}
+.swatch b{display:block;font-size:13px}
+.neu{background:#E8E5DD;border-radius:16px;box-shadow:6px 6px 12px #c9c6bf,-6px -6px 12px #ffffff}
+.neu-in{background:#E8E5DD;border-radius:16px;box-shadow:inset 4px 4px 8px #c9c6bf,inset -4px -4px 8px #ffffff}
+.forbid{background:var(--err-c);color:var(--err-on);border-radius:14px;padding:9px 12px;font-size:12px;line-height:16px}
+.ok{background:var(--verified-c);color:var(--cyprus);border-radius:14px;padding:9px 12px;font-size:12px;line-height:16px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4z"/></symbol>
+    <symbol id="i-home-f" viewBox="0 0 24 24"><path fill="currentColor" d="M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4z"/></symbol>
+    <symbol id="i-store" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 9 5.5 4h13L20 9M4 9h16M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3m0 0c0 1.7 1.3 3 2 3s2-1.3 2-3m0 0c0 1.7 1.3 3 3 3s3-1.3 3-3M5.5 12v8h13v-8"/></symbol>
+    <symbol id="i-store-f" viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 4h13L20 9c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-2 3s-2-1.3-2-3c0 1.7-1.3 3-3 3S4 10.7 4 9zM5.5 13.2c.5.2 1 .3 1.5.3a4.3 4.3 0 0 0 3-1.2 3.4 3.4 0 0 0 2 1.2 3.4 3.4 0 0 0 2-1.2 4.3 4.3 0 0 0 4.5.9V20h-13z"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z"/><circle cx="8" cy="8.5" r="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-tag-f" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5zM8 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></symbol>
+    <symbol id="i-group" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.4c1.8.7 3 2.3 3.5 4.6"/></g></symbol>
+    <symbol id="i-group-f" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 19.5c.6-3.6 3.2-5.6 6.5-5.6s5.9 2 6.5 5.6z"/><path d="M15.3 4.6a3.6 3.6 0 0 1 0 6.8zM17.2 13.6c2 .7 3.5 2.6 4.1 5.9h-3.8c-.2-2.4-.4-4.3-.3-5.9z"/></g></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18.5c1.3-2 3.2-3 5.5-3s4.2 1 5.5 3"/></g></symbol>
+    <symbol id="i-person-f" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 3.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM6.6 18.2A8 8 0 0 0 12 20.4a8 8 0 0 0 5.4-2.2c-1.3-1.7-3.2-2.6-5.4-2.6s-4.1.9-5.4 2.6z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 13 6.5 5h11L20 13v6H4zM4 13h4.5l1.2 2.5h4.6l1.2-2.5H20"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></g></symbol>
+    <symbol id="i-lockclock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="11" height="10" rx="2.5"/><path d="M6.5 10V7.5a3 3 0 0 1 6 0V10"/><circle cx="18" cy="9" r="3.5"/><path d="M18 7.5V9l1 1"/></g></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-credit" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.5c.6 4.3 2.2 5.9 6.5 6.5-4.3.6-5.9 2.2-6.5 6.5-.6-4.3-2.2-5.9-6.5-6.5 4.3-.6 5.9-2.2 6.5-6.5zM18 15c.3 1.8 1 2.6 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.2 2.5-1 2.8-2.8z"/></symbol>
+    <symbol id="i-ceiling" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h16"/><path d="M12 20V9M7.5 13.5 12 9l4.5 4.5"/></g></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 12 2.2 2.2L15.5 10"/></symbol>
+    <symbol id="i-progress" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 4a8 8 0 1 1-7.4 5"/></symbol>
+    <symbol id="i-fact" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h4M8 13h3M13 14l2 2 3-4" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-photo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m3.5 16 5-5 4 4 2.5-2.5 5.5 5.5"/></g></symbol>
+    <symbol id="i-addphoto" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="m4 16 4-4 4 4 2-2 6 6"/><path d="M18 3v6M15 6h6"/></g></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h8l4 4V20.5H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></g></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></g></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></g></symbol>
+    <symbol id="i-cart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 7h14l-1.5 8h-11zM6 7 5 3.5H2.5"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></g></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></g></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.2v.3"/></g></symbol>
+    <symbol id="i-support" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 13v-1a7 7 0 0 1 14 0v1"/><rect x="3.5" y="12.5" width="4" height="6" rx="1.5"/><rect x="16.5" y="12.5" width="4" height="6" rx="1.5"/><path d="M18.5 18.5c0 1.5-1.5 2.5-4 2.5"/></g></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></symbol>
+    <symbol id="i-snow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></symbol>
+    <symbol id="i-block" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M6 18 18 6"/></g></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></symbol>
+    <symbol id="i-review" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5 18.5 6v5c0 4-2.7 7-6.5 8.5C8.2 18 5.5 15 5.5 11V6z"/><circle cx="12" cy="10.5" r="2"/><path d="M8.7 15.3c.8-1.3 2-2 3.3-2s2.5.7 3.3 2"/></g></symbol>
+    <symbol id="i-verified" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2.8 2.3 1.7 2.9-.1.9 2.7 2.3 1.8-.9 2.8.9 2.8-2.3 1.8-.9 2.7-2.9-.1L12 21.2l-2.3-1.7-2.9.1-.9-2.7-2.3-1.8.9-2.8-.9-2.8 2.3-1.8.9-2.7 2.9.1z"/><path fill="none" stroke="#C8F7E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.4 2.4 4.6-4.8"/></symbol>
+    <symbol id="i-cloudoff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19 17.6M15 18H7a4 4 0 0 1-1.2-7.8"/><path d="M3 3l18 18"/></g></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 12 20 4l-5 16-3-6.5z"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 7.5 9 14.5a2 2 0 0 0 2.8 2.8l7.4-7.4a4 4 0 0 0-5.7-5.7L6 11.7a6 6 0 0 0 8.5 8.5L19 15.6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="17" cy="6" r="2.5"/><circle cx="7" cy="12" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m9.2 10.8 5.6-3.4M9.2 13.2l5.6 3.4"/></g></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3.5 9 12 4l8.5 5zM5 9v8M9.7 9v8M14.3 9v8M19 9v8M3.5 20h17"/></g></symbol>
+    <symbol id="i-mark" viewBox="0 0 24 24"><g transform="translate(24 0) scale(-1 1)"><path d="M6 5.5h9a1.5 1.5 0 0 1 0 3H6zM9 15.5h9v3H9a1.5 1.5 0 0 1 0-3z"/><path d="M13.6 8.5h2.6L10.4 15.5H7.8z"/></g></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <span class="status">APPROVED AND FROZEN (D-088) · R2.1 "Cyprus Clay"</span>
+  <h1>STrading P11 design preview</h1>
+  <p class="lead">Restrained claymorphism on a calm product foundation: about 80 % clean product design, 20 % tactile depth on primary actions, selected controls and key cards. Brand: Cyprus, Sand, Dark Gray. Accents: Charcoal Violet (platform credit) and Tiffany (small highlights). Semantic only: Turmeric (warning) and True Pink (error, destructive, restricted; never a brand colour). All values and names are sample data. No reference-screenshot layout, colour, wording or asset is reused. The previous candidate, "Verified Clarity" (R1), is kept in <code>P11_UI_PREVIEW_R1_SUPERSEDED.html</code>.</p>
+
+  <h2>1. Claymorphism or neumorphism</h2>
+  <p class="lead">The same controls in both styles. Neumorphism builds shapes from the background colour, so edges, inputs and states disappear; restrained clay keeps real fills and visible edges.</p>
+  <div class="grid g2">
+    <div class="panel" style="background:#E8E5DD;box-shadow:none">
+      <h3>Neumorphism (rejected)</h3>
+      <div class="row-flex" style="gap:18px">
+        <div class="neu" style="padding:13px 22px;font-weight:600;color:#3a3a3a">Buy now</div>
+        <div class="neu-in" style="padding:13px 22px;color:#7a776f">Pressed?</div>
+        <div class="neu-in" style="width:190px;height:52px;display:flex;align-items:center;padding:0 14px;color:#9a968d">+91 Phone number</div>
+      </div>
+      <p class="note" style="margin-top:14px">Boundaries ≈ 1.1–1.3:1 (fails the 3:1 rule); pressed vs selected shown only by shadow; payment fields lose definition; two heavy shadows on every element.</p>
+    </div>
+    <div class="panel">
+      <h3>Restrained claymorphism (selected)</h3>
+      <div class="row-flex" style="gap:14px">
+        <span class="btn primary">Buy now</span>
+        <span class="btn primary pressed">Pressed</span>
+        <div class="input" style="width:200px"><span class="pre">+91</span><span class="muted">Phone number</span></div>
+      </div>
+      <p class="note" style="margin-top:14px">Real fill (Cyprus) and a 3.37:1 input outline; pressed also darkens the fill and sinks 1 dp; an inner top highlight gives tactility without blur.</p>
+    </div>
+  </div>
+
+  <h2>2. Palette tiers and usage</h2>
+  <p class="lead">Owner hex values are used exactly as given. Only the brand tier carries STrading's identity; each accent has one job; semantic colours appear only when a state needs them. True Pink is a semantic colour, not a brand colour.</p>
+  <h3>BRAND · the identity</h3>
+  <div class="grid g4" style="margin-bottom:18px">
+    <div class="swatch"><div class="chipc" style="background:var(--cyprus)"></div><div class="meta"><b>1 · Cyprus #004741</b>Primary brand and interaction · 9.07 on Sand</div></div>
+    <div class="swatch"><div class="chipc" style="background:var(--sand);box-shadow:inset 0 0 0 1px var(--hair)"></div><div class="meta"><b>2 · Sand #F0EDE4</b>Surface family · Sand Light #F8F6F0 · Sand Deep #E5E1D5</div></div>
+    <div class="swatch"><div class="chipc" style="background:var(--dark)"></div><div class="meta"><b>3 · Dark Gray #171717</b>Text, real money, deep surfaces · 15.31 on Sand</div></div>
+  </div>
+  <h3>ACCENT · one job each</h3>
+  <div class="grid g4" style="margin-bottom:18px">
+    <div class="swatch"><div class="chipc" style="background:var(--violet)"></div><div class="meta"><b>4 · Charcoal Violet #3C1A47</b>Platform credit only · 12.54 on Sand · always with the credit glyph or chip</div></div>
+    <div class="swatch"><div class="chipc" style="background:linear-gradient(90deg,var(--cyprus) 70%,var(--tiffany) 70%)"></div><div class="meta"><b>5 · Tiffany #21F1A8</b>Small highlight on Cyprus (7.19) or Dark Gray (12.13) only · never on Sand (1.26)</div></div>
+    <div class="swatch"><div class="chipc" style="background:var(--verified-c)"></div><div class="meta"><b>Verified tint #C8F7E5</b>Tiffany tint · Cyprus text on it 9.05</div></div>
+    <div class="swatch"><div class="chipc" style="background:var(--credit-c)"></div><div class="meta"><b>Credit container #ECE3EF</b>Violet text on it 11.74</div></div>
+  </div>
+  <h3>SEMANTIC · only when a state calls for it</h3>
+  <div class="grid g4">
+    <div class="swatch"><div class="chipc" style="background:linear-gradient(90deg,var(--warn-c) 75%,var(--turmeric) 75%)"></div><div class="meta"><b>6 · Turmeric #FFBE0B</b>Warning and pending · mostly the tint #FFF0C2; solid only as a small marker with Dark Gray text (10.78)</div></div>
+    <div class="swatch"><div class="chipc" style="background:linear-gradient(90deg,var(--err-c) 75%,var(--pink) 75%)"></div><div class="meta"><b>7 · True Pink #FD1843</b>Error, destructive, restricted · outlines and small indicators only (3.33 on Sand) · not a brand colour</div></div>
+    <div class="swatch"><div class="chipc" style="background:linear-gradient(90deg,var(--pink-deep) 50%,var(--turmeric-deep) 50%)"></div><div class="meta"><b>Accessible variants</b>True Pink Deep #B80D33 (5.71) · Turmeric Deep #7A5200 (5.91), text and icons</div></div>
+    <div class="swatch"><div class="chipc" style="background:linear-gradient(90deg,var(--info) 50%,var(--frozen) 50%)"></div><div class="meta"><b>Supporting</b>Info #2B5C8A (5.98) · Frozen #3E5873 (6.30) · not in the references</div></div>
+  </div>
+
+  <h3 style="margin-top:26px">Colour-usage hierarchy (guidance, not pixel counting)</h3>
+  <div class="panel">
+    <div style="display:flex;height:34px;border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--hair)">
+      <div style="width:70%;background:linear-gradient(90deg,var(--sand),var(--surface),var(--inset))"></div>
+      <div style="width:17%;background:var(--dark)"></div>
+      <div style="width:8%;background:var(--cyprus)"></div>
+      <div style="width:2%;background:var(--violet)"></div>
+      <div style="width:1%;background:var(--tiffany)"></div>
+      <div style="width:2%;background:repeating-linear-gradient(45deg,var(--info) 0 4px,var(--turmeric) 4px 8px,var(--pink) 8px 12px)"></div>
+    </div>
+    <div class="row-flex small" style="margin-top:10px;gap:16px">
+      <span><b>Sand family ≈ 70 %</b></span><span><b>Dark Gray ≈ 17 %</b></span><span><b>Cyprus ≈ 8 %</b></span><span><b class="credit-t">Charcoal Violet ≈ 2 %</b> (0 % without credit)</span><span><b>Tiffany ≤ 0.5 %</b></span><span><b>Semantic</b>: 0 % on a healthy screen; Info/Frozen ≤ 2 %, Turmeric ≤ 1 %, True Pink ≤ 1 % when a state needs them</span>
+    </div>
+  </div>
+
+  <h3 style="margin-top:26px">Contrast of important pairs (WCAG 2.x; text needs 4.5:1, outlines and icons 3:1)</h3>
+  <div class="panel">
+    <table class="ctable">
+      <tr><th>Pair</th><th>Sample</th><th>Ratio</th><th>Use</th></tr>
+      <tr><td>Dark Gray on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--dark)">₹2,129</span></td><td class="pass">15.31</td><td>Text, money</td></tr>
+      <tr><td>Sand on Cyprus</td><td><span class="sample" style="background:var(--cyprus);color:var(--sand)">Buy now</span></td><td class="pass">9.07</td><td>Primary buttons</td></tr>
+      <tr><td>Cyprus on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--cyprus)">Explain the rule</span></td><td class="pass">9.07</td><td>Links, focus ring</td></tr>
+      <tr><td>Charcoal Violet on Sand Light</td><td><span class="sample" style="background:var(--surface);color:var(--violet)">₹136.99</span></td><td class="pass">13.58</td><td>Platform credit</td></tr>
+      <tr><td>Tiffany on Dark Gray</td><td><span class="sample" style="background:var(--dark);color:var(--tiffany)">3</span></td><td class="pass">12.13</td><td>Badge numerals, viewer accent</td></tr>
+      <tr><td>Tiffany on Cyprus</td><td><span class="sample" style="background:var(--cyprus);color:var(--tiffany)">✓</span></td><td class="pass">7.19</td><td>Timeline checks, FAB icon</td></tr>
+      <tr><td>Tiffany on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--tiffany)">Text</span></td><td class="fail">1.26</td><td><b>Never used</b></td></tr>
+      <tr><td>True Pink on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--pink)">Error</span></td><td class="fail">3.33</td><td>Outlines and icons only (3:1 rule)</td></tr>
+      <tr><td>True Pink Deep on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--pink-deep)">Price exceeds your maximum</span></td><td class="pass">5.71</td><td>Error text (adaptation)</td></tr>
+      <tr><td>White on True Pink</td><td><span class="sample" style="background:var(--pink);color:#fff">Cancel</span></td><td class="fail">3.90</td><td><b>Never used</b> for buttons</td></tr>
+      <tr><td>White on True Pink Deep</td><td><span class="sample" style="background:var(--pink-deep);color:#fff">Cancel order</span></td><td class="pass">6.68</td><td>Destructive button</td></tr>
+      <tr><td>Turmeric on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--turmeric)">Pending</span></td><td class="fail">1.42</td><td><b>Never used</b></td></tr>
+      <tr><td>Dark Gray on Turmeric</td><td><span class="sample" style="background:var(--turmeric);color:var(--dark)">5 min</span></td><td class="pass">10.78</td><td>Warning marker</td></tr>
+      <tr><td>Turmeric Deep on Sand</td><td><span class="sample" style="background:var(--sand);color:var(--turmeric-deep)">Awaiting checks</span></td><td class="pass">5.91</td><td>Warning text (adaptation)</td></tr>
+      <tr><td>Info on its container</td><td><span class="sample" style="background:var(--info-c);color:var(--info-on)">Verifying</span></td><td class="pass">10.63</td><td>Verifying, evidence submitted</td></tr>
+      <tr><td>Tertiary text on Sand Deep</td><td><span class="sample" style="background:var(--inset);color:var(--text-3)">4 Oct 2026</span></td><td class="pass">4.63</td><td>Lowest text pair in the system</td></tr>
+    </table>
+  </div>
+
+  <h3 style="margin-top:26px">Where each accent and semantic colour may appear</h3>
+  <div class="panel" style="overflow-x:auto">
+    <table class="ctable">
+      <tr><th>Screen</th><th>Charcoal Violet</th><th>Tiffany</th><th>Turmeric</th><th>True Pink</th></tr>
+      <tr><td>Home</td><td>Total Purchase Rewards card</td><td>Badge numerals</td><td>Active-order strip under 5 min</td><td class="fail">Must not</td></tr>
+      <tr><td>Buy discovery</td><td>Reward chips</td><td>Badge numerals</td><td class="fail">Must not</td><td class="fail">Must not</td></tr>
+      <tr><td>Product detail</td><td>Purchase Reward block</td><td class="fail">Must not</td><td class="fail">Must not</td><td class="fail">Must not (Report is Cyprus text)</td></tr>
+      <tr><td>Payment instruction</td><td class="fail">Must not</td><td>Countdown tip</td><td>"Pay exactly" note; countdown under 5 min</td><td>Only if expired or failed</td></tr>
+      <tr><td>Payment evidence</td><td class="fail">Must not</td><td class="fail">Must not</td><td class="fail">Must not</td><td>Field errors only</td></tr>
+      <tr><td>Order timeline</td><td>Pending reward line</td><td>Checks in done nodes</td><td>"Awaiting …" pills</td><td>Not verified, underpayment</td></tr>
+      <tr><td>Sell hub / wizard</td><td class="fail">Must not (capacity is never violet)</td><td>Stepper tip</td><td>Needs-action tile; rights warning</td><td>Validation errors only</td></tr>
+      <tr><td>Team</td><td>Commission values</td><td>Badge numerals</td><td class="fail">Must not</td><td>Blocked code pill only</td></tr>
+      <tr><td>My</td><td>Rewards panel</td><td>Customer Care icon</td><td class="fail">Must not</td><td>Log out text; restricted state</td></tr>
+      <tr><td>Balance Record</td><td>Credit row tiles</td><td class="fail">Must not</td><td class="fail">Must not</td><td class="fail">Must not (expenses are never pink)</td></tr>
+      <tr><td>Owned Things</td><td class="fail">Must not</td><td>Verified tint</td><td class="fail">Must not</td><td>Revoked pill only</td></tr>
+      <tr><td>Secure viewer</td><td class="fail">Must not</td><td>Protected icon</td><td class="fail">Must not</td><td class="fail">Must not</td></tr>
+      <tr><td>Message Box</td><td>Reward messages</td><td>Badge numerals</td><td>Pending-action messages</td><td>Payment-failed messages only</td></tr>
+      <tr><td>Customer Care</td><td class="fail">Must not</td><td class="fail">Must not</td><td>"Waiting for you"</td><td>Rejected attachments only</td></tr>
+      <tr><td>Restricted</td><td class="fail">Must not</td><td class="fail">Must not</td><td class="fail">Must not</td><td>Pill and small lock stroke only</td></tr>
+      <tr><td>Offline / Maintenance</td><td class="fail">Must not</td><td class="fail">Must not</td><td>Maintenance tile tint only</td><td class="fail">Must not</td></tr>
+    </table>
+    <p class="note" style="margin-top:8px">Cyprus (navigation, primary action, selection) appears on every screen except inside the secure viewer, and keeps STrading recognizable while the accents rotate with the content.</p>
+  </div>
+
+  <h2>3. Clay depth levels and states</h2>
+  <div class="grid g3">
+    <div class="panel" style="background:var(--sand);box-shadow:none">
+      <h3>Levels (light from the top)</h3>
+      <div style="display:grid;gap:14px">
+        <div style="padding:12px 14px;border-radius:16px;border:1px solid var(--hair)"><b>L0 Flat</b><div class="note">Rows, records, pills, banners, timelines, capacity</div></div>
+        <div class="c1" style="padding:12px 14px;border-radius:22px"><b>L1 Subtle clay</b><div class="note">Cards, stat cards, reward card, secondary buttons, nav bar</div></div>
+        <div class="inset" style="padding:12px 14px;border-radius:16px"><b>L1 Inset well</b><div class="note">Inputs, OTP, evidence well, segment track</div></div>
+        <div class="c2" style="padding:12px 14px;border-radius:22px"><b>L2 Elevated clay</b><div class="note">Primary action, active nav pill, selected chip, hero card, FAB</div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Primary button states</h3>
+      <div style="display:grid;gap:12px;justify-items:start">
+        <div class="row-flex"><span class="btn primary">Default</span><span class="btn primary pressed">Pressed</span></div>
+        <div class="row-flex"><span class="btn primary focus">Focused</span><span class="btn primary"><span class="spin"></span></span></div>
+        <div class="row-flex"><span class="btn disabled">Disabled</span><span class="btn destructive">Cancel order</span></div>
+      </div>
+      <p class="note">Pressed darkens and sinks; focus adds a ring; disabled drops all depth and changes fill.</p>
+    </div>
+    <div class="panel">
+      <h3>Selection and fields</h3>
+      <div style="display:grid;gap:12px">
+        <div class="row-flex"><span class="chip">₹100–₹500</span><span class="chip on"><svg><use href="#i-check"/></svg>₹500–₹1,999</span></div>
+        <div class="seg"><span class="on">Income</span><span>Expense</span></div>
+        <div class="input focus"><span class="pre">+91</span><span class="tnum">98123 4</span></div>
+        <div><div class="input err"><span class="pre">₹</span><span class="tnum">2,500</span></div><div class="help err"><svg width="14" height="14"><use href="#i-alert"/></svg>Price exceeds your maximum of ₹2,154</div></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>4. Money, platform credit and selling capacity</h2>
+  <div class="grid g4">
+    <div class="card"><div class="row-flex" style="gap:8px"><span class="gt money"><svg><use href="#i-cart"/></svg></span><span class="small muted" style="font-weight:500">Pay exactly</span></div><div class="amtxl" style="margin-top:8px">₹2,129</div><div class="note">Real money: Dark Gray, the only amount-xl, no tint, no card motif.</div></div>
+    <div class="card"><div class="row-flex" style="gap:8px"><span class="gt credit"><svg><use href="#i-credit"/></svg></span><span class="small muted" style="font-weight:500">Purchase Reward</span></div><div class="amtl credit-t" style="margin-top:8px">₹136.99</div><div class="note">Platform credit, not cash. Charcoal Violet, L1 at most, never largest.</div></div>
+    <div class="card"><div class="row-flex" style="gap:8px"><span class="gt credit"><svg><use href="#i-link"/></svg></span><span class="small muted" style="font-weight:500">Referral commission (platform credit)</span></div><div class="amtm credit-t" style="margin-top:8px">₹10.64</div><div class="note">Credit family with a link badge.</div></div>
+    <div class="limitbox"><div class="row-flex" style="gap:8px"><span class="gt limit"><svg><use href="#i-ceiling"/></svg></span><span class="small" style="font-weight:600;color:var(--text)">Maximum price you can set: <span class="tnum">₹2,154</span></span></div><div class="note" style="margin-top:8px">Remaining selling capacity: a flat dashed boundary, never tactile, never filled, never on HOME.</div></div>
+  </div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="ok">Balance Record signed amounts stay neutral: <b class="tnum">+₹500.00</b> / <b class="tnum">−₹299.00</b></div>
+    <div class="forbid">Never: coins, wallets, bank-card styled cards, green or red signed amounts, counting-up numbers, confetti, Tiffany on rewards.</div>
+    <div class="forbid">Never the words wallet, quota, remaining balance, "Today's Earn" or cash. Exactly "Remaining selling capacity".</div>
+  </div>
+
+  <h2>5. Components</h2>
+  <div class="grid g3">
+    <div class="panel" style="display:grid;gap:12px">
+      <h3>Buttons</h3>
+      <div class="row-flex"><span class="btn primary">Primary</span><span class="btn secondary">Secondary</span></div>
+      <div class="row-flex"><span class="btn tonal">Tonal</span><span class="btn text">Text button</span></div>
+      <div class="row-flex"><span class="fib"><svg><use href="#i-back"/></svg></span><span class="fib"><svg><use href="#i-inbox"/></svg><span class="badge">3</span></span><span class="fib"><svg><use href="#i-x"/></svg></span></div>
+    </div>
+    <div class="panel" style="display:grid;gap:10px">
+      <h3>Status pills (flat: container + icon + text)</h3>
+      <div class="row-flex" style="gap:7px">
+        <span class="pill p-info"><svg><use href="#i-lockclock"/></svg>Order locked</span>
+        <span class="pill p-info"><svg><use href="#i-fact"/></svg>Evidence submitted</span>
+        <span class="pill p-info"><svg><use href="#i-progress"/></svg>Verifying</span>
+        <span class="pill p-info"><svg><use href="#i-review"/></svg>Under review</span>
+        <span class="pill p-warn"><svg><use href="#i-clock"/></svg>Awaiting seller evidence</span>
+        <span class="pill p-ver"><svg><use href="#i-check"/></svg>Completed</span>
+        <span class="pill p-err"><svg><use href="#i-x"/></svg>Not verified</span>
+        <span class="pill p-neutral"><svg><use href="#i-clock"/></svg>Expired</span>
+        <span class="pill p-neutral"><svg><use href="#i-block"/></svg>Cancelled</span>
+        <span class="pill p-frozen"><svg><use href="#i-snow"/></svg>On hold</span>
+        <span class="pill p-err"><svg><use href="#i-lock"/></svg>Restricted</span>
+        <span class="pill p-ver"><svg><use href="#i-verified"/></svg>Licence active</span>
+        <span class="pill p-neutral"><svg><use href="#i-swap"/></svg>Transferred</span>
+      </div>
+    </div>
+    <div class="panel" style="display:grid;gap:10px">
+      <h3>Inputs</h3>
+      <div class="field"><label>UTR / transaction reference</label><div class="input"><span class="mono">412345678901</span></div><div class="help">The 12-digit reference from your payment app</div></div>
+      <div class="otp"><span>4</span><span>8</span><span>2</span><span class="f"></span><span></span><span></span></div>
+    </div>
+    <div class="panel" style="display:grid;gap:10px">
+      <h3>Countdown, stepper, banners</h3>
+      <div class="countdown"><svg width="20" height="20" style="color:var(--info)"><use href="#i-lockclock"/></svg><div style="flex:1"><div style="font-weight:600;font-size:13px">Order locked for you</div><div class="track"><i style="width:62%"></i></div></div><span class="t">18:04</span></div>
+      <div class="countdown warn"><svg width="20" height="20" style="color:var(--turmeric-deep)"><use href="#i-lockclock"/></svg><div style="flex:1"><div style="font-weight:600;font-size:13px;color:var(--warn-on)">5 minutes left <span class="tmark">5 min</span></div><div class="track"><i style="width:15%"></i></div></div><span class="t" style="color:var(--warn-on)">04:41</span></div>
+      <div><div class="step">Step 7 of 11 · Price</div><div class="track"><i style="width:63%"></i></div></div>
+      <div class="banner b-err"><svg><use href="#i-alert"/></svg><span>Payment could not be verified.</span></div>
+    </div>
+    <div class="panel" style="display:grid;gap:10px">
+      <h3>Evidence card states</h3>
+      <div class="inset" style="border-radius:16px;padding:14px;display:flex;gap:12px;align-items:center"><span class="tile" style="background:var(--surface);color:var(--cyprus);box-shadow:var(--clay1)"><svg><use href="#i-addphoto"/></svg></span><div><div style="font-weight:600">Add payment screenshot</div><div class="note">JPEG, PNG or WebP · up to 8 MiB</div></div></div>
+      <div class="card tight" style="display:flex;gap:12px;align-items:center"><div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#d9d4c6,#bfb8a6)"></div><div style="flex:1"><div style="font-weight:600;font-size:13.5px">payment_0412.jpg</div><div class="note">1.2 MiB</div></div><span class="pill p-info"><svg><use href="#i-progress"/></svg>Checking file</span></div>
+      <div class="card tight" style="display:flex;gap:12px;align-items:center"><div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#d9d4c6,#bfb8a6)"></div><div style="flex:1"><div style="font-weight:600;font-size:13.5px">payment_0412.jpg</div><div class="note">1.2 MiB</div></div><span class="pill p-ver"><svg><use href="#i-check"/></svg>Ready</span></div>
+    </div>
+    <div class="panel">
+      <h3>Timeline</h3>
+      <div class="tli done"><span class="node"><svg><use href="#i-check"/></svg></span><div><div class="tt">Order locked</div><div class="td">12:20 pm</div></div></div>
+      <div class="tli done"><span class="node"><svg><use href="#i-check"/></svg></span><div><div class="tt">Your payment evidence</div><div class="td">Submitted 12:31 pm</div></div></div>
+      <div class="tli cur"><span class="node"></span><div><div class="tt">Seller's evidence</div><div class="td">Waiting for the seller</div></div></div>
+      <div class="tli"><span class="node"></span><div><div class="tt" style="color:var(--text-2)">Verification</div></div></div>
+      <div class="tli"><span class="node"></span><div><div class="tt" style="color:var(--text-2)">Completed</div></div></div>
+    </div>
+    <div class="panel" style="display:grid;gap:10px">
+      <h3>Empty, error and loading</h3>
+      <div style="display:flex;gap:16px;align-items:center">
+        <svg width="74" height="64" viewBox="0 0 74 64" aria-label="No records"><rect x="12" y="8" width="50" height="50" rx="14" fill="#F8F6F0" stroke="rgba(23,23,23,.08)"/><path d="M24 26h26M24 34h26M24 42h16" stroke="#67625A" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <div><div style="font-weight:600">No records yet</div><div class="note">Records appear after your first purchase.</div></div>
+      </div>
+      <div class="banner b-neutral" style="justify-content:space-between;align-items:center"><span>Couldn't load more</span><span style="color:var(--cyprus);font-weight:600">Retry</span></div>
+      <div style="display:grid;gap:8px"><div class="insetsoft" style="height:14px;border-radius:7px;width:70%"></div><div class="insetsoft" style="height:10px;border-radius:5px"></div><div class="insetsoft" style="height:10px;border-radius:5px;width:85%"></div></div>
+    </div>
+    <div class="panel" style="display:grid;gap:10px">
+      <h3>Referral, stat and capacity</h3>
+      <div class="card tight" style="display:flex;align-items:center;gap:10px"><div class="insetsoft" style="flex:1;border-radius:14px;padding:9px 12px"><div class="note">Referral code</div><div class="mono">REF-7K2Q0M4XH9PA</div></div><span class="ib"><svg><use href="#i-copy"/></svg></span></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><div class="stat"><div class="l">Total direct referrals</div><div class="v">12</div></div><div class="stat"><div class="l">Commission today</div><div class="v credit-t">₹21.28</div></div></div>
+      <div class="limitbox small"><svg width="14" height="14" style="vertical-align:-2px"><use href="#i-ceiling"/></svg> Remaining selling capacity: <b class="tnum">₹2,154.00</b></div>
+    </div>
+    <div class="panel" style="display:grid;gap:12px">
+      <h3>Dialog (L3 overlay)</h3>
+      <div style="background:var(--surface);border-radius:28px;padding:18px;box-shadow:0 8px 28px rgba(23,23,23,.16)"><div style="font:600 19px/26px var(--font)">Cancel this order?</div><p class="small muted" style="margin:6px 0 14px">The listing becomes available to other buyers again.</p><div class="row-flex" style="justify-content:flex-end"><span class="btn secondary sm">Keep</span><span class="btn destructive sm">Cancel order</span></div></div>
+    </div>
+  </div>
+
+  <h2>6. Screens (20)</h2>
+  <p class="lead">Compact phone (360 dp class). Sample data only. Mandatory texts follow UI_SPEC; other short texts are proposals (C-15).</p>
+  <div class="phones">
+
+    <div><div class="pcap">1 · Splash</div><div class="phone"><div class="screen" style="background:var(--cyprus);color:var(--sand)">
+      <div class="sb" style="color:var(--sand)"><span>9:41</span><span>●●●</span></div>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px">
+        <div class="brandtile"><svg width="44" height="44" style="color:var(--cyprus)" fill="currentColor"><use href="#i-mark"/></svg></div>
+        <div style="font:700 28px/32px var(--font);letter-spacing:-.01em">ST<span style="font-weight:500">rading</span></div>
+      </div>
+      <div style="padding:0 0 28px;text-align:center;font-size:11px;opacity:.7">Concept mark · brand stage pending (C-5)</div>
+    </div></div></div>
+
+    <div><div class="pcap">2 · Phone sign-in</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="content" style="padding-top:40px;gap:16px">
+        <div style="font:700 22px/26px var(--font);color:var(--cyprus);letter-spacing:-.01em">ST<span style="font-weight:500">rading</span></div>
+        <div style="font:700 30px/38px var(--font);letter-spacing:-.015em;margin-top:18px">Sign in with your phone</div>
+        <div class="muted">We'll send a 6-digit code by SMS.</div>
+        <div class="field" style="margin-top:8px"><label>Phone number</label><div class="input focus"><span class="pre">+91</span><span class="tnum">98123 45</span></div></div>
+        <div class="note">Your number is shown later as •••1234 only.</div>
+      </div>
+      <div style="padding:16px"><span class="btn primary full">Send OTP</span></div>
+    </div></div></div>
+
+    <div><div class="pcap">3 · HOME</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar root"><div style="flex:1"><div style="font:600 18px/22px var(--font)">sudeep_s</div><div class="small muted"><span class="mono">UID USR-8K3P2Q</span> · •••1234</div></div><span class="fib"><svg><use href="#i-inbox"/></svg><span class="badge">3</span></span></div>
+      <div class="content">
+        <div class="countdown" style="padding:9px 12px"><svg width="18" height="18" style="color:var(--info)"><use href="#i-lockclock"/></svg><div style="flex:1;font-size:12.5px;line-height:16px"><b>Pay for your order</b><div class="muted">Himalayan dawn panoramas</div></div><span class="t" style="font-size:15px">18:04</span><svg width="18" height="18" style="color:var(--text-2)"><use href="#i-chev"/></svg></div>
+        <div class="card">
+          <div class="row-flex" style="gap:8px"><span class="gt credit"><svg><use href="#i-credit"/></svg></span><span class="small" style="font-weight:500;color:var(--text-2)">Total Purchase Rewards</span></div>
+          <div class="amtl credit-t" style="margin-top:8px">₹412.37</div>
+          <div class="note">Platform credit, not cash</div>
+        </div>
+        <div class="seg"><span class="on">Bought</span><span>Sold</span><span>Listed</span></div>
+        <div class="group">
+          <div class="row"><div class="tile"><svg><use href="#i-photo"/></svg></div><div class="main"><div class="t">Monsoon street photo set</div><div class="s">3 Oct 2026</div></div><div style="text-align:right"><div class="a">₹2,129</div><span class="pill p-ver" style="height:20px;font-size:11px">Active</span></div></div>
+          <div class="row"><div class="tile"><svg><use href="#i-doc"/></svg></div><div class="main"><div class="t">Watercolour basics eBook</div><div class="s">28 Sep 2026</div></div><div style="text-align:right"><div class="a">₹499</div><span class="pill p-ver" style="height:20px;font-size:11px">Active</span></div></div>
+        </div>
+      </div>
+      <div class="nav"><div class="on"><i><svg><use href="#i-home-f"/></svg></i>Home</div><div><i><svg><use href="#i-store"/></svg></i>Buy</div><div><i><svg><use href="#i-tag"/></svg></i>Sell</div><div><i><svg><use href="#i-group"/></svg></i>Team</div><div><i><svg><use href="#i-person"/></svg></i>My</div></div>
+    </div></div></div>
+
+    <div><div class="pcap">4 · BUY discovery</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar root"><div class="ttl">Buy</div><span class="fib"><svg><use href="#i-inbox"/></svg><span class="badge">3</span></span></div>
+      <div style="padding:2px 16px 10px;display:flex;gap:8px;overflow:hidden;flex:none"><span class="chip">₹100–₹500</span><span class="chip on"><svg><use href="#i-check"/></svg>₹500–₹1,999</span><span class="chip">₹2,000–₹10,000</span></div>
+      <div class="content" style="gap:12px">
+        <div class="small muted" style="display:flex;justify-content:space-between"><span>Newest first</span><span style="color:var(--cyprus);font-weight:600">Sort</span></div>
+        <div class="media"><div class="pv" style="background:linear-gradient(135deg,#c9d8d3,#7fa59b)"><svg style="color:#F8F6F0"><use href="#i-photo"/></svg></div><div style="flex:1;min-width:0"><div class="t">Himalayan dawn panoramas</div><div class="meta">Photo · Transferable</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="amtm">₹1,450</span><span class="btn tonal sm">Buy</span></div><span class="cchip" style="margin-top:6px"><svg><use href="#i-credit"/></svg>₹94.90 (6.2% + ₹5)</span></div></div>
+        <div class="media"><div class="pv insetsoft"><svg><use href="#i-doc"/></svg></div><div style="flex:1;min-width:0"><div class="t">Freelance invoicing templates</div><div class="meta">Template · Transferable</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="amtm">₹799</span><span class="btn tonal sm">Buy</span></div><span class="cchip" style="margin-top:6px"><svg><use href="#i-credit"/></svg>₹54.53 (6.2% + ₹5)</span></div></div>
+      </div>
+      <div class="nav"><div><i><svg><use href="#i-home"/></svg></i>Home</div><div class="on"><i><svg><use href="#i-store-f"/></svg></i>Buy</div><div><i><svg><use href="#i-tag"/></svg></i>Sell</div><div><i><svg><use href="#i-group"/></svg></i>Team</div><div><i><svg><use href="#i-person"/></svg></i>My</div></div>
+    </div></div></div>
+
+    <div><div class="pcap">5 · Product detail</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div style="height:190px;background:linear-gradient(135deg,#c9d8d3,#5f8a80);position:relative;flex:none;margin:0 12px;border-radius:22px">
+        <span class="fib" style="position:absolute;left:10px;top:10px"><svg><use href="#i-back"/></svg></span>
+        <span class="pill p-neutral" style="position:absolute;left:12px;bottom:12px;background:rgba(248,246,240,.92)">Preview</span>
+      </div>
+      <div class="content" style="padding-top:14px;gap:12px">
+        <div><div style="font:600 23px/30px var(--font);letter-spacing:-.008em">Himalayan dawn panoramas</div><div class="small muted">Photo · Version 2</div></div>
+        <div class="amtl">₹1,450</div>
+        <div class="card tight" style="display:grid;gap:6px">
+          <div class="row-flex" style="gap:8px"><span class="gt credit"><svg><use href="#i-credit"/></svg></span><span style="font:600 14px/20px var(--font)">Purchase Reward</span><span class="credit-t tnum" style="margin-left:auto;font-weight:600">₹94.90</span></div>
+          <div class="note">Purchase reward is a promotional platform credit. It is not an investment and does not guarantee financial return.</div>
+        </div>
+        <div class="card tight small"><span class="muted">Licence</span> · Personal resale · Transferable</div>
+      </div>
+      <div class="sticky"><div><div class="note">Price</div><div class="amtm">₹1,450</div></div><span class="btn primary" style="margin-left:auto;flex:1">Buy now</span></div>
+    </div></div></div>
+
+    <div><div class="pcap">6 · Checkout: payment instruction</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-x"/></svg></span><div class="ttl">Pay the seller</div><span class="pill p-neutral" style="font-size:11px"><svg><use href="#i-shield"/></svg>Screenshots off</span></div>
+      <div class="content" style="gap:12px">
+        <div class="countdown"><svg width="20" height="20" style="color:var(--info)"><use href="#i-lockclock"/></svg><div style="flex:1"><div style="font-weight:600;font-size:13px">Order locked for you</div><div class="track"><i style="width:62%"></i></div></div><span class="t">18:04</span></div>
+        <div class="c2" style="border-radius:28px;padding:16px 18px">
+          <div class="small muted" style="font-weight:500">Pay exactly</div>
+          <div style="display:flex;align-items:center"><span class="amtxl">₹1,450</span><span class="ib" style="margin-left:auto"><svg><use href="#i-copy"/></svg></span></div>
+          <div class="banner b-warn" style="margin-top:8px"><svg><use href="#i-alert"/></svg><span>Pay exactly this amount. Include the order ID in the remark if your app allows.</span></div>
+        </div>
+        <div class="card" style="padding:2px 16px">
+          <div class="copy"><div><div class="l">Beneficiary name</div><div class="v">R. Menon</div></div><span class="ib"><svg><use href="#i-copy"/></svg></span></div>
+          <div class="copy"><div><div class="l">Account number</div><div class="v mono">5021 0000 4417 2391</div></div><span class="ib"><svg><use href="#i-copy"/></svg></span></div>
+          <div class="copy"><div><div class="l">IFSC</div><div class="v mono">ABCD0001234</div></div><span class="ib"><svg><use href="#i-check"/></svg></span></div>
+        </div>
+      </div>
+      <div style="padding:12px 16px 16px"><span class="btn primary full">I have paid</span></div>
+    </div></div></div>
+
+    <div><div class="pcap">7 · Payment evidence</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-x"/></svg></span><div class="ttl">Payment evidence</div></div>
+      <div class="content" style="gap:16px">
+        <div style="font:600 23px/30px var(--font);letter-spacing:-.008em">Add your payment evidence</div>
+        <div class="field"><label>UTR / transaction reference</label><div class="input focus"><span class="mono">412345678901</span></div><div class="help">The 12-digit reference from your payment app</div></div>
+        <div class="field"><label>Payment screenshot</label>
+          <div class="card tight" style="display:flex;gap:12px;align-items:center"><div style="width:52px;height:52px;border-radius:10px;background:linear-gradient(135deg,#d9d4c6,#bfb8a6)"></div><div style="flex:1"><div style="font-weight:600;font-size:13.5px">payment_0412.jpg</div><div class="note">1.2 MiB · JPEG</div></div><span class="btn text sm">Replace</span></div>
+        </div>
+        <div class="note">The order completes only after the backend verifies the payment. Evidence is not proof by itself.</div>
+      </div>
+      <div style="padding:12px 16px 16px"><span class="btn primary full">Submit evidence</span></div>
+    </div></div></div>
+
+    <div><div class="pcap">8 · Order status</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-back"/></svg></span><div class="ttl">Order</div><span class="small mono muted">ORD-7K2Q…</span></div>
+      <div class="content" style="gap:12px">
+        <div class="card" style="display:grid;gap:8px">
+          <div style="font:600 14px/20px var(--font)">Himalayan dawn panoramas</div>
+          <div class="amtl">₹1,450</div>
+          <div><span class="pill p-warn"><svg><use href="#i-clock"/></svg>Awaiting seller evidence</span></div>
+          <div class="banner b-info"><svg><use href="#i-fact"/></svg><span>Payment evidence submitted. Verification pending.</span></div>
+        </div>
+        <div class="card" style="padding:14px 16px 2px">
+          <div class="tli done"><span class="node"><svg><use href="#i-check"/></svg></span><div><div class="tt">Order locked</div></div></div>
+          <div class="tli done"><span class="node"><svg><use href="#i-check"/></svg></span><div><div class="tt">Your payment evidence</div><div class="td">Submitted 12:31 pm</div></div></div>
+          <div class="tli cur"><span class="node"></span><div><div class="tt">Seller's evidence</div></div></div>
+          <div class="tli"><span class="node"></span><div><div class="tt" style="color:var(--text-2)">Verification</div></div></div>
+        </div>
+        <div class="card tight">
+          <div style="font:600 14px/20px var(--font);margin-bottom:4px">Pending until verification</div>
+          <div class="small" style="display:grid;gap:3px;color:var(--text-2)"><span>◷ Product access · Pending</span><span>◷ Licence · Pending</span><span>◷ <span class="credit-t">Purchase Reward</span> · Pending</span><span>◷ Resale capacity · Pending</span></div>
+        </div>
+      </div>
+    </div></div></div>
+
+    <div><div class="pcap">9 · Sell hub</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar root"><div class="ttl">Sell</div><span class="fib"><svg><use href="#i-inbox"/></svg><span class="badge">3</span></span></div>
+      <div class="content">
+        <div class="card" style="display:grid;gap:10px"><div style="font:600 17px/24px var(--font)">List a product</div><div class="small muted">Original work you created, or a licensed product you may resell.</div><span class="btn primary"><svg width="18" height="18"><use href="#i-plus"/></svg>Start a new listing</span></div>
+        <div class="small" style="font-weight:600;color:var(--text-2);margin-top:4px">Needs your action</div>
+        <div class="group">
+          <div class="row"><div class="tile" style="background:var(--warn-c);color:var(--turmeric-deep)"><svg><use href="#i-fact"/></svg></div><div class="main"><div class="t">Submit your evidence</div><div class="s">Order ORD-4M9T… · Drone b-roll</div></div><svg width="18" height="18" style="color:var(--text-2)"><use href="#i-chev"/></svg></div>
+        </div>
+        <div class="group">
+          <div class="row"><div class="tile"><svg><use href="#i-tag"/></svg></div><div class="main"><div class="t">My listings</div><div class="s">3 published · 1 awaiting checks</div></div><svg width="18" height="18" style="color:var(--text-2)"><use href="#i-chev"/></svg></div>
+          <div class="row"><div class="tile"><svg><use href="#i-bank"/></svg></div><div class="main"><div class="t">Payment destinations</div><div class="s">2 saved · all active</div></div><svg width="18" height="18" style="color:var(--text-2)"><use href="#i-chev"/></svg></div>
+        </div>
+      </div>
+      <div class="nav"><div><i><svg><use href="#i-home"/></svg></i>Home</div><div><i><svg><use href="#i-store"/></svg></i>Buy</div><div class="on"><i><svg><use href="#i-tag-f"/></svg></i>Sell</div><div><i><svg><use href="#i-group"/></svg></i>Team</div><div><i><svg><use href="#i-person"/></svg></i>My</div></div>
+    </div></div></div>
+
+    <div><div class="pcap">10 · Sell wizard: price</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-x"/></svg></span><div class="ttl">New listing</div></div>
+      <div style="padding:0 16px 8px;flex:none"><div class="step">Step 7 of 11 · Price</div><div class="track"><i style="width:63%"></i></div></div>
+      <div class="content" style="gap:14px">
+        <div style="font:600 23px/30px var(--font)">Set your price</div>
+        <div class="field"><label>Price</label><div class="input focus"><span class="pre">₹</span><span class="tnum">2,100</span></div></div>
+        <div class="limitbox"><div class="row-flex" style="gap:8px"><span class="gt limit"><svg><use href="#i-ceiling"/></svg></span><span style="font:600 14.5px/20px var(--font);color:var(--text)">Maximum price you can set: <span class="tnum">₹2,154</span></span></div><div class="note" style="margin-top:6px">Your remaining selling capacity. Not cash, cannot be withdrawn.</div><span class="btn text sm" style="padding:0">Explain the rule</span></div>
+        <div class="note">The minimum price is ₹101.</div>
+      </div>
+      <div class="sticky"><span class="btn secondary" style="flex:1">Back</span><span class="btn primary" style="flex:1">Continue</span></div>
+    </div></div></div>
+
+    <div><div class="pcap">11 · TEAM</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar root"><div class="ttl">Team</div><span class="fib"><svg><use href="#i-inbox"/></svg><span class="badge">3</span></span></div>
+      <div class="content" style="gap:12px">
+        <div class="card tight" style="display:grid;gap:10px">
+          <div style="display:flex;align-items:center;gap:8px"><div class="insetsoft" style="flex:1;border-radius:14px;padding:8px 12px"><div class="note">Referral code</div><div class="mono">REF-7K2Q0M4XH9PA</div></div><span class="ib"><svg><use href="#i-copy"/></svg></span></div>
+          <span class="btn secondary sm"><svg width="16" height="16"><use href="#i-share"/></svg>Share link</span>
+        </div>
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+          <div class="stat"><div class="l">Total direct referrals</div><div class="v">12</div></div>
+          <div class="stat"><div class="l">Level A transactions</div><div class="v">31</div></div>
+          <div class="stat"><div class="l">Commission today</div><div class="v credit-t">₹21.28</div></div>
+          <div class="stat"><div class="l">Commission total</div><div class="v credit-t">₹318.40</div></div>
+        </div>
+        <div class="seg"><span class="on">Level A</span><span>Level B</span></div>
+        <div class="group">
+          <div class="row"><div class="tile"><svg><use href="#i-person"/></svg></div><div class="main"><div class="t">priya_k</div><div class="s">6 eligible transactions</div></div><div class="a credit-t">₹42.10</div></div>
+          <div class="row"><div class="tile"><svg><use href="#i-person"/></svg></div><div class="main"><div class="t">arjun_m</div><div class="s">4 eligible transactions</div></div><div class="a credit-t">₹28.65</div></div>
+        </div>
+      </div>
+      <div class="nav"><div><i><svg><use href="#i-home"/></svg></i>Home</div><div><i><svg><use href="#i-store"/></svg></i>Buy</div><div><i><svg><use href="#i-tag"/></svg></i>Sell</div><div class="on"><i><svg><use href="#i-group-f"/></svg></i>Team</div><div><i><svg><use href="#i-person"/></svg></i>My</div></div>
+    </div></div></div>
+
+    <div><div class="pcap">12 · MY</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar root"><div class="ttl">My</div><span class="fib"><svg><use href="#i-inbox"/></svg><span class="badge">3</span></span></div>
+      <div class="content" style="gap:12px">
+        <div style="display:flex;gap:12px;align-items:center"><div class="avatar">S</div><div><div style="font:600 18px/24px var(--font)">sudeep_s</div><div class="small muted"><span class="mono">USR-8K3P2Q</span> · •••1234</div></div></div>
+        <div class="card tight">
+          <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+            <div><div class="note">Total Reward Earned Today</div><div class="amtm credit-t">₹21.28</div></div>
+            <div><div class="note">Total Reward</div><div class="amtm credit-t">₹730.77</div></div>
+          </div>
+          <div class="small muted" style="margin-top:8px;display:grid;gap:2px"><span>Purchase Rewards <b class="tnum credit-t">₹412.37</b></span><span>Confirmed Referral Commission <b class="tnum credit-t">₹318.40</b></span></div>
+        </div>
+        <div class="card tight"><div style="display:flex;justify-content:space-between"><span style="font:600 14px/20px var(--font)">Behaviour points</span><span class="amtm" style="font-size:15px">8.0 / 10</span></div><div class="meter"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f floor"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></div></div>
+        <div class="group">
+          <div class="row"><div class="tile"><svg><use href="#i-shield"/></svg></div><div class="main"><div class="t">Owned Things</div></div><svg width="18" height="18" style="color:var(--text-2)"><use href="#i-chev"/></svg></div>
+          <div class="row"><div class="tile"><svg><use href="#i-doc"/></svg></div><div class="main"><div class="t">Balance Record</div></div><svg width="18" height="18" style="color:var(--text-2)"><use href="#i-chev"/></svg></div>
+        </div>
+      </div>
+      <div class="fab"><svg><use href="#i-support"/></svg>Customer Care</div>
+      <div class="nav"><div><i><svg><use href="#i-home"/></svg></i>Home</div><div><i><svg><use href="#i-store"/></svg></i>Buy</div><div><i><svg><use href="#i-tag"/></svg></i>Sell</div><div><i><svg><use href="#i-group"/></svg></i>Team</div><div class="on"><i><svg><use href="#i-person-f"/></svg></i>My</div></div>
+    </div></div></div>
+
+    <div><div class="pcap">13 · Balance Record</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-back"/></svg></span><div class="ttl">Balance Record</div></div>
+      <div style="padding:0 16px;flex:none"><div class="seg"><span class="on">Income</span><span>Expense</span></div><div style="display:flex;gap:8px;padding:12px 0;overflow:hidden"><span class="chip on"><svg><use href="#i-check"/></svg>All</span><span class="chip">Buy</span><span class="chip">Reward</span><span class="chip">Commission</span></div></div>
+      <div style="flex:1;overflow:hidden">
+        <div class="row" style="align-items:flex-start"><div class="tile credit"><svg><use href="#i-link"/></svg></div><div class="main"><div class="t">Level-1 referral commission</div><div class="s">4 Oct 2026, 12:59:50 am</div><div class="s cap"><svg><use href="#i-ceiling"/></svg> Remaining selling capacity: <span class="tnum">₹2,154.00</span></div></div><div class="a">+₹10.64</div></div>
+        <div class="row" style="align-items:flex-start;border-top:1px solid var(--hair)"><div class="tile credit"><svg><use href="#i-credit"/></svg></div><div class="main"><div class="t">Purchase reward</div><div class="s">3 Oct 2026, 9:52:44 pm</div><div class="s cap"><svg><use href="#i-ceiling"/></svg> Remaining selling capacity: <span class="tnum">₹2,143.36</span></div></div><div class="a">+₹94.90</div></div>
+        <div class="row" style="align-items:flex-start;border-top:1px solid var(--hair)"><div class="tile"><svg><use href="#i-cart"/></svg></div><div class="main"><div class="t">Purchased Himalayan dawn…</div><div class="s">3 Oct 2026, 9:52:44 pm</div><div class="s cap"><svg><use href="#i-ceiling"/></svg> Remaining selling capacity: <span class="tnum">₹2,048.46</span></div></div><div class="a">+₹1,450.00</div></div>
+        <div style="padding:12px 16px" class="note">Selling capacity is the most you can set when listing. It is not cash, cannot be withdrawn or transferred, and is not an investment.</div>
+      </div>
+    </div></div></div>
+
+    <div><div class="pcap">14 · Owned Things</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-back"/></svg></span><div class="ttl">Owned Things</div></div>
+      <div class="content">
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+          <div class="card tight" style="display:grid;gap:8px"><div class="insetsoft" style="height:80px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--text-2)"><svg width="28" height="28"><use href="#i-photo"/></svg></div><div style="font:600 13.5px/18px var(--font)">Monsoon street photo set</div><span class="pill p-ver" style="justify-self:start"><svg><use href="#i-verified"/></svg>Active</span></div>
+          <div class="card tight" style="display:grid;gap:8px"><div class="insetsoft" style="height:80px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--text-2)"><svg width="28" height="28"><use href="#i-doc"/></svg></div><div style="font:600 13.5px/18px var(--font)">Watercolour basics eBook</div><span class="pill p-ver" style="justify-self:start"><svg><use href="#i-verified"/></svg>Active</span></div>
+          <div class="card tight" style="display:grid;gap:8px"><div class="insetsoft" style="height:80px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--text-2)"><svg width="28" height="28"><use href="#i-audio"/></svg></div><div style="font:600 13.5px/18px var(--font)">Ambient rain loops</div><span class="pill p-neutral" style="justify-self:start"><svg><use href="#i-swap"/></svg>Transferred</span></div>
+          <div class="card tight" style="display:grid;gap:8px"><div class="insetsoft" style="height:80px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--text-2)"><svg width="28" height="28"><use href="#i-play"/></svg></div><div style="font:600 13.5px/18px var(--font)">Drone b-roll: coastal Kerala</div><span class="pill p-ver" style="justify-self:start"><svg><use href="#i-verified"/></svg>Active</span></div>
+        </div>
+        <div class="note">Content opens only in the app, online, with a fresh authorization. No download, share or export.</div>
+      </div>
+    </div></div></div>
+
+    <div><div class="pcap">15 · Secure viewer</div><div class="phone"><div class="screen viewer">
+      <div class="sb" style="color:var(--v-text)"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib" style="background:var(--v-surface);box-shadow:none;color:var(--v-text)"><svg><use href="#i-x"/></svg></span><div class="ttl" style="color:var(--v-text)">Watercolour basics</div><span class="pill" style="background:var(--v-surface);color:var(--v-text)"><svg style="color:var(--tiffany)"><use href="#i-shield"/></svg>Protected</span></div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:16px">
+        <div style="width:246px;height:350px;background:#F4F1EA;border-radius:6px;display:flex;flex-direction:column;gap:10px;padding:24px">
+          <div style="height:14px;width:70%;background:#d9d3c7;border-radius:2px"></div><div style="height:8px;background:#e6e1d6;border-radius:2px"></div><div style="height:8px;background:#e6e1d6;border-radius:2px"></div><div style="height:8px;width:80%;background:#e6e1d6;border-radius:2px"></div><div style="height:120px;background:linear-gradient(135deg,#bcd6cf,#d6c7dc);border-radius:2px;margin-top:8px"></div>
+        </div>
+      </div>
+      <div style="padding:14px 16px 20px;display:flex;justify-content:center;color:var(--v-text-2)" class="small tnum">Page 3 / 120</div>
+    </div></div></div>
+
+    <div><div class="pcap">16 · Message Box</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-back"/></svg></span><div class="ttl">Message Box</div></div>
+      <div style="padding:0 16px;flex:none"><div class="ttabs"><span class="on">All</span><span>Orders</span><span>Reports</span><span>Support</span><span>Security</span></div></div>
+      <div style="flex:1;overflow:hidden;padding-top:6px">
+        <div class="row" style="align-items:flex-start"><div class="tile" style="background:var(--verified-c);color:var(--cyprus)"><svg><use href="#i-check"/></svg></div><div class="main"><div class="t">Payment verified</div><div class="s" style="color:var(--text-2)">Your item is in Owned Things.</div><div class="s">10 min ago</div></div><span style="width:8px;height:8px;border-radius:50%;background:var(--cyprus);margin-top:6px;flex:none"></span></div>
+        <div class="row" style="align-items:flex-start;border-top:1px solid var(--hair)"><div class="tile credit"><svg><use href="#i-credit"/></svg></div><div class="main"><div class="t">Purchase reward credited</div><div class="s" style="color:var(--text-2)">+₹94.90 platform credit</div><div class="s">10 min ago</div></div><span style="width:8px;height:8px;border-radius:50%;background:var(--cyprus);margin-top:6px;flex:none"></span></div>
+        <div class="row" style="align-items:flex-start;border-top:1px solid var(--hair)"><div class="tile"><svg><use href="#i-support"/></svg></div><div class="main"><div class="t" style="font-weight:500">Customer Care replied</div><div class="s" style="color:var(--text-2)">Open the conversation to read the reply.</div><div class="s">Yesterday · Edited</div></div></div>
+        <div style="margin:10px 14px" class="banner b-info"><svg><use href="#i-alert"/></svg><span><b>Announcement</b><br>Scheduled maintenance on 8 Oct, 2:00–3:00 am.</span></div>
+      </div>
+    </div></div></div>
+
+    <div><div class="pcap">17 · Customer Care</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar"><span class="fib"><svg><use href="#i-back"/></svg></span><div style="flex:1"><div style="font:600 16px/22px var(--font)">Payment</div><div class="note">Ticket TKT-3P8M… · <span style="color:var(--info)">In progress</span></div></div></div>
+      <div class="content" style="gap:10px">
+        <div class="bubble me">I paid but the order still shows Verifying. Screenshot attached.<div style="margin-top:6px"><span class="pill p-ver" style="height:20px;font-size:11px"><svg><use href="#i-clip"/></svg>screenshot.jpg · Accepted</span></div></div>
+        <div style="display:flex;gap:8px;align-items:flex-end"><span class="tile" style="width:30px;height:30px;border-radius:10px"><svg width="16" height="16"><use href="#i-support"/></svg></span><div class="bubble cc">Thanks. We're reviewing the payment details and will update you here.<div class="note" style="margin-top:4px">Customer Care · 11:02 am · Edited</div></div></div>
+      </div>
+      <div style="padding:10px 12px 14px;display:flex;gap:8px;align-items:center;background:var(--surface);box-shadow:0 -1px 0 var(--hair)">
+        <span class="ib" style="color:var(--text-2)"><svg><use href="#i-clip"/></svg></span>
+        <div class="input" style="flex:1;height:44px;border-radius:14px;font-size:14px"><span class="muted">Write a message</span></div>
+        <span class="btn primary sm" style="width:44px;padding:0;height:44px"><svg width="18" height="18"><use href="#i-send"/></svg></span>
+      </div>
+    </div></div></div>
+
+    <div><div class="pcap">18 · Restricted account</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="content" style="padding-top:36px;gap:14px">
+        <div class="illu"><svg width="110" height="100" viewBox="0 0 110 100" aria-label="Restricted"><rect x="22" y="14" width="66" height="66" rx="20" fill="#E5E1D5"/><rect x="42" y="44" width="26" height="20" rx="5" fill="none" stroke="#B80D33" stroke-width="1.6"/><path d="M47 44v-6a8 8 0 0 1 16 0v6" fill="none" stroke="#B80D33" stroke-width="1.6"/></svg></div>
+        <div style="text-align:center"><span class="pill p-err"><svg><use href="#i-lock"/></svg>Restricted</span></div>
+        <div style="font:600 22px/28px var(--font);text-align:center">Your account is restricted</div>
+        <div class="small muted" style="text-align:center">Your behaviour points reached 4.0. An admin will review your account.</div>
+        <div class="card tight small" style="display:grid;gap:6px">
+          <div><b>Still available:</b> sign-in, your history, rewards and commission, Customer Care.</div>
+          <div><b>Not available:</b> buying, selling and other financial actions.</div>
+        </div>
+      </div>
+      <div style="padding:12px 16px 18px;display:grid;gap:10px"><span class="btn primary full">Ask for help</span><span class="btn secondary full">Continue</span></div>
+    </div></div></div>
+
+    <div><div class="pcap">19 · Offline (BUY)</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="topbar root"><div class="ttl">Buy</div><span class="fib"><svg><use href="#i-inbox"/></svg></span></div>
+      <div style="padding:0 16px;flex:none"><div class="banner b-info"><svg><use href="#i-cloudoff"/></svg><span>You're offline</span></div></div>
+      <div class="content" style="justify-content:center;align-items:center;text-align:center;gap:12px">
+        <svg width="110" height="100" viewBox="0 0 110 100" aria-label="Offline"><rect x="22" y="14" width="66" height="66" rx="20" fill="#E5E1D5"/><path d="M38 52a24 24 0 0 1 34 0" fill="none" stroke="#57534B" stroke-width="1.6"/><path d="M46 60a12 12 0 0 1 12-4" fill="none" stroke="#57534B" stroke-width="1.6"/><path d="M36 30l38 38" stroke="#57534B" stroke-width="1.6"/></svg>
+        <div style="font:600 19px/26px var(--font)">Marketplace needs a connection</div>
+        <div class="small muted" style="max-width:250px">Discovery and new content load when you're back online. Your Owned Things list stays visible in MY, but items open only online.</div>
+        <span class="btn secondary sm">Try again</span>
+      </div>
+      <div class="nav"><div><i><svg><use href="#i-home"/></svg></i>Home</div><div class="on"><i><svg><use href="#i-store-f"/></svg></i>Buy</div><div><i><svg><use href="#i-tag"/></svg></i>Sell</div><div><i><svg><use href="#i-group"/></svg></i>Team</div><div><i><svg><use href="#i-person"/></svg></i>My</div></div>
+    </div></div></div>
+
+    <div><div class="pcap">20 · Maintenance</div><div class="phone"><div class="screen">
+      <div class="sb"><span>9:41</span><span>●●●</span></div>
+      <div class="content" style="justify-content:center;align-items:center;text-align:center;gap:14px">
+        <svg width="110" height="100" viewBox="0 0 110 100" aria-label="Maintenance"><rect x="22" y="14" width="66" height="66" rx="20" fill="#FFF0C2"/><g fill="none" stroke="#57534B" stroke-width="1.6" stroke-linecap="round"><circle cx="60" cy="42" r="9"/><circle cx="60" cy="42" r="3"/><path d="M60 29v4M60 51v4M47 42h4M69 42h4M51 33l2.8 2.8M66.2 48.2l2.8 2.8M51 51l2.8-2.8M66.2 35.8l2.8-2.8"/><path d="M38 66l10-10"/><circle cx="50.5" cy="53.5" r="3.5"/></g></svg>
+        <div style="font:700 26px/32px var(--font);letter-spacing:-.012em">We'll be back shortly</div>
+        <div class="small muted" style="max-width:260px">STrading is being updated. Your purchases, licences and records are safe.</div>
+        <div class="note">Text comes from the server's maintenance notice (Q&#8209;063).</div>
+      </div>
+      <div style="padding:12px 16px 20px"><span class="btn primary full">Try again</span></div>
+    </div></div></div>
+
+  </div>
+
+  <h2>7. Brand concept sketch (not a logo)</h2>
+  <div class="grid g3">
+    <div class="panel" style="display:flex;gap:16px;align-items:center;background:var(--cyprus);color:var(--sand)">
+      <div class="brandtile"><svg width="44" height="44" style="color:var(--cyprus)" fill="currentColor"><use href="#i-mark"/></svg></div>
+      <div><div style="font:700 26px/30px var(--font);letter-spacing:-.01em">ST<span style="font-weight:500">rading</span></div><div class="small" style="opacity:.85">Provenance tile: an angular S, an item moving from one owner to the next. Final drawing needs the brand stage (C-5).</div></div>
+    </div>
+    <div class="panel"><h3>Illustration: soft tile</h3>
+      <div style="display:flex;gap:14px;align-items:flex-end">
+        <svg width="96" height="70" viewBox="0 0 96 70" aria-label="No products"><rect x="6" y="22" width="24" height="24" rx="8" fill="#F8F6F0" stroke="rgba(23,23,23,.1)"/><rect x="36" y="22" width="24" height="24" rx="8" fill="#D3E6E1"/><rect x="66" y="22" width="24" height="24" rx="8" fill="none" stroke="#67625A" stroke-width="1.5" stroke-dasharray="3 3"/><path d="M2 52h92" stroke="#67625A" stroke-width="1.5"/></svg>
+        <svg width="70" height="70" viewBox="0 0 70 70" aria-label="Maintenance"><rect x="8" y="8" width="54" height="54" rx="17" fill="#FFF0C2"/><g fill="none" stroke="#57534B" stroke-width="1.5" stroke-linecap="round"><circle cx="39" cy="31" r="7"/><circle cx="39" cy="31" r="2.4"/><path d="M39 21v3M39 38v3M29 31h3M46 31h3"/><path d="M20 52l8-8"/><circle cx="30" cy="42" r="3"/></g></svg>
+        <svg width="70" height="70" viewBox="0 0 70 70" aria-label="Secure content unavailable"><rect x="8" y="8" width="54" height="54" rx="17" fill="#E5E1D5"/><path d="M35 20l12 4v9c0 7-5 12-12 15-7-3-12-8-12-15v-9z" fill="none" stroke="#57534B" stroke-width="1.5"/><path d="M24 46l22-22" stroke="#57534B" stroke-width="1.5"/></svg>
+      </div>
+      <p class="note">Soft clay tiles, 1.5 dp lines, no people, no money imagery.</p></div>
+    <div class="panel"><h3>Launcher icon direction</h3><div style="display:flex;gap:14px;align-items:center"><div style="width:76px;height:76px;border-radius:50%;background:var(--cyprus);display:flex;align-items:center;justify-content:center;box-shadow:var(--clay2c)"><svg width="40" height="40" style="color:var(--sand)" fill="currentColor"><use href="#i-mark"/></svg></div><div style="width:76px;height:76px;border-radius:24px;background:var(--cyprus);display:flex;align-items:center;justify-content:center;box-shadow:var(--clay2c)"><svg width="40" height="40" style="color:var(--sand)" fill="currentColor"><use href="#i-mark"/></svg></div></div><p class="note">Adaptive icon: Cyprus background, Sand mark, thin Tiffany edge in the final drawing.</p></div>
+  </div>
+</div>
+</body>
+</html>

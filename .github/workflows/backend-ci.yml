@@ -1,0 +1,253 @@
+# Backend CI: lint, type-check, tests (real PostgreSQL/Redis via testcontainers), OpenAPI
+# drift (consumer and admin contracts), dependency audit, SAST, container build, the admin web
+# (P10) and secret scan.
+# Committed in Phase 1; it only runs once the owner connects a GitHub remote.
+# Actions are pinned to exact release tags; pinning to commit SHAs is the next hardening step.
+name: backend-ci
+
+on:
+  push:
+    branches: [main, develop, "feature/**", "hotfix/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.8.4"
+  PYTHON_VERSION: "3.12"
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  lint-type:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy
+
+  test:
+    runs-on: ubuntu-latest
+    env:
+      STRADING_REQUIRE_INTEGRATION: "1"
+      # P4: video keyframe and Chromaprint tests must run here, never skip (D-047 item 21);
+      # P6: the OCR tests too (D-060).
+      STRADING_REQUIRE_MEDIA_TOOLS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Media tools for fingerprint and OCR tests (ffmpeg, fpcalc, tesseract)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools tesseract-ocr
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - run: uv run pytest --cov --cov-report=term-missing
+      - run: uv run python -m strading.tools.export_openapi --check
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - name: Bandit (SAST)
+        run: uv run bandit -c pyproject.toml -r src migrations
+      - name: Dependency audit (pip-audit on the locked set)
+        run: |
+          uv export --frozen --format requirements-txt --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          uv run pip-audit --strict --disable-pip --requirement "$RUNNER_TEMP/requirements.txt"
+
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.178.0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Semgrep (SAST)
+        working-directory: .
+        run: semgrep scan --error --metrics=off --config p/python --config p/security-audit backend/src
+      - name: Semgrep on the admin web (P10)
+        working-directory: .
+        run: semgrep scan --error --metrics=off --config p/typescript --config p/react admin-web/src
+
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the API image (not pushed)
+        run: docker build --tag strading-api:ci .
+      - name: Build the media-processor image (not pushed)
+        run: docker build --target media --tag strading-media:ci .
+
+  # P4 verification with the media profile enabled (owner clarification, D-047 item 21):
+  # the deployed-like stack (API, worker, ClamAV, emulators) end to end.
+  media-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+      - name: a. Start the media profile
+        working-directory: .
+        run: scripts/verify-p4-media.sh start
+      - name: b. Wait for ClamAV health
+        working-directory: .
+        run: scripts/verify-p4-media.sh wait-clamav
+      - name: c. Wait for the API and the media worker
+        working-directory: .
+        run: scripts/verify-p4-media.sh wait-worker
+      - name: d. Media E2E tests
+        working-directory: .
+        run: scripts/verify-p4-media.sh test
+      - name: e. Worker logs and event-consumption state on failure
+        if: failure()
+        working-directory: .
+        run: scripts/verify-p4-media.sh diagnose
+      - name: f. Clean up
+        if: always()
+        working-directory: .
+        run: docker compose --profile media down -v
+
+  # P10 admin web (D-013): lint (no raw HTML, no inline styles), strict TypeScript, tests
+  # (CSRF, step-up, route guards, XSS), the production build and a production dependency audit.
+  admin-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (full history)
+        run: >
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1
+          git /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1
+
+  # ---- Phase 12 (D-127): automatic DEV deployment ------------------------------------------
+  # Only for pushes to develop, only after every check above passed. Short-lived credentials
+  # through Workload Identity Federation (no keys). Images are scanned (Trivy: fixable critical
+  # or high blocks; dated owner-approved exceptions in .trivyignore), pushed and deployed by
+  # digest; the migration job runs first; new revisions start with no traffic, are checked, and
+  # only then receive traffic. Third-party actions are pinned to commit SHAs.
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: [lint-type, test, security, semgrep, container-build, media-e2e, admin-web, secret-scan]
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    env:
+      REGION: asia-south1
+      REGISTRY: asia-south1-docker.pkg.dev/strading-dev-uniqueid/strading
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/14537563512/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: strading-deployer@strading-dev-uniqueid.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Build the images
+        run: |
+          docker build --tag "$REGISTRY/backend:$GITHUB_SHA" .
+          docker build --target media --tag "$REGISTRY/media:$GITHUB_SHA" .
+      - name: Trivy scan, API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/backend:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: Trivy scan, media image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/media:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: SBOM (CycloneDX)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.REGISTRY }}/backend:${{ github.sha }}
+          format: cyclonedx
+          output: backend/sbom-backend.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: backend/sbom-*.cdx.json
+          retention-days: 90
+      - name: Push and resolve digests
+        run: |
+          gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
+          for image in backend media; do docker push --quiet "$REGISTRY/$image:$GITHUB_SHA"; done
+          echo "BACKEND=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/backend:$GITHUB_SHA")" >> "$GITHUB_ENV"
+          echo "MEDIA=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/media:$GITHUB_SHA")" >> "$GITHUB_ENV"
+          echo "TAG=c-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+      - name: Migrate (forward-only, before any traffic moves)
+        run: |
+          gcloud run jobs update migrate --region "$REGION" --image "$BACKEND" --quiet
+          gcloud run jobs execute migrate --region "$REGION" --wait --quiet
+          gcloud run jobs update clamav-mirror --region "$REGION" --image "$MEDIA" --quiet
+      - name: Refresh the virus signatures before the media processor starts
+        # The media processor refuses to start without fresh signatures (fail closed, F7); the
+        # first deployment would otherwise find the private mirror empty. Incremental update.
+        run: gcloud run jobs execute clamav-mirror --region "$REGION" --wait --quiet
+      - name: Deploy new revisions with no traffic
+        run: |
+          for svc in api admin-api jobs-worker; do
+            gcloud run deploy "$svc" --region "$REGION" --image "$BACKEND" --no-traffic --tag "$TAG" --quiet
+          done
+          gcloud run deploy media-processor --region "$REGION" --image "$MEDIA" --no-traffic --tag "$TAG" --quiet
+      - name: Check the candidates before they serve anyone
+        run: python3 ../infra/scripts/check_candidates.py "$REGION" "$TAG"
+      - name: Move traffic to the checked revisions
+        run: |
+          for svc in api admin-api jobs-worker media-processor; do
+            gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
+          done

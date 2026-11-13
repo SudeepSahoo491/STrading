@@ -1,0 +1,52 @@
+name: strading
+description: "STrading consumer app for Android (P11). An untrusted client: it displays backend values only."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.8.1
+
+# Kept deliberately small (D-090). Every addition needs a reason in DECISIONS.
+dependencies:
+  # Exact pins: newer Firebase Android SDKs need Kotlin 2.3; this toolchain uses 2.1 (D-092).
+  firebase_auth: 5.5.4
+  firebase_core: 3.13.1
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.3.2
+  flutter_secure_storage: ^10.3.4
+  # D-099 viewers, exact pins (newer releases need a newer toolchain, D-090): SVG artwork
+  # from memory only; PDF/eBook in memory with text selection, links intercepted.
+  flutter_svg: 2.2.3
+  go_router: ^17.0.0
+  http: ^1.6.0
+  material_symbols_icons: ^4.2960.0
+  pdfrx: 2.1.5
+
+dev_dependencies:
+  # Tests check delivered bytes against their SHA-256 like the native store does.
+  crypto: ^3.0.6
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/licenses/Inter-OFL.txt
+    - assets/brand/logo.png
+
+  # Inter (SIL OFL 1.1), subset to Latin, punctuation, the rupee sign (U+20B9) and
+  # the minus sign, with every OpenType feature kept (tabular figures, slashed zero).
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/inter/Inter-Bold.ttf
+          weight: 700
