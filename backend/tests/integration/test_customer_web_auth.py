@@ -376,3 +376,38 @@ async def test_enabled_routes_keep_strict_validation_and_token_checks(api: AuthA
     invalid = await api.client.post("/v1/web/auth/register", json=bodies["/v1/web/auth/register"])
     assert invalid.status_code == 401
     assert invalid.json()["error"]["code"] == "SIGNUP_TICKET_INVALID"
+
+
+async def test_a_full_hashing_pool_is_a_calm_503_and_nothing_is_lost(
+    api: AuthApi, db_urls: DbUrls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F6 end to end: when the bounded Argon2 pool is full, registration and sign-in answer 503
+    with Retry-After and no internal detail; the sign-up ticket survives, no account or password
+    row is written, and the same request succeeds once capacity is back."""
+    from strading.customer_auth import passwords  # noqa: PLC0415 - patched below
+
+    real_hash, real_verify = passwords.hash_password, passwords.verify_password
+
+    async def full(*_: object) -> str:
+        raise passwords.PasswordWorkOverloaded
+
+    ticket = (await _ticket(api, NEW)).json()["data"]["signup_ticket"]
+    monkeypatch.setattr(passwords, "hash_password", full)
+    busy = await _register(api, ticket, "busycustomer")
+    assert busy.status_code == 503
+    assert busy.headers["retry-after"] == "2"
+    assert busy.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert "argon2" not in busy.text.lower()
+    assert "traceback" not in busy.text.lower()
+    assert await _scalar(db_urls, "SELECT count(*) FROM core.users") == 0
+    assert await _scalar(db_urls, "SELECT count(*) FROM core.user_passwords") == 0
+
+    monkeypatch.setattr(passwords, "hash_password", real_hash)
+    assert (await _register(api, ticket, "busycustomer")).status_code == 201  # ticket survived
+
+    monkeypatch.setattr(passwords, "verify_password", full)
+    busy_sign_in = await _sign_in(api, NEW)
+    assert busy_sign_in.status_code == 503
+    assert busy_sign_in.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    monkeypatch.setattr(passwords, "verify_password", real_verify)
+    assert (await _sign_in(api, NEW)).status_code == 200

@@ -179,6 +179,14 @@ resource "google_cloud_run_v2_service" "svc" {
     # ignored name would make every Terraform update re-send it, which Cloud Run refuses (409).
     # Left unset here, Terraform clears it and Cloud Run generates a fresh name.
     ignore_changes = [template[0].containers[0].image, client, client_version]
+
+    # F6: the API sizes its password-hashing pool from STRADING_CONTAINER_CPU_LIMIT and
+    # STRADING_CONTAINER_MEMORY_LIMIT_MIB, whose defaults are exactly this size. Resizing the
+    # api service without passing the new limits would mis-size the pool, so it fails the plan.
+    precondition {
+      condition     = each.key != "api" || (each.value.cpu == "1" && each.value.memory == "1Gi")
+      error_message = "The api service's CPU or memory changed: also pass STRADING_CONTAINER_CPU_LIMIT and STRADING_CONTAINER_MEMORY_LIMIT_MIB (F6)."
+    }
   }
 
   depends_on = [

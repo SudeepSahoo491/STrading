@@ -42,6 +42,11 @@ firebase-debug.log
 firebase-debug.*.log
 .firebaserc.local
 *.tfvars
+# Local Terraform overrides (for example a planning-only backend) are never committed.
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
 *.tfstate
 *.tfstate.*
 .terraform/

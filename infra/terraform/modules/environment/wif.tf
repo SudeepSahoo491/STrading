@@ -20,7 +20,16 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.ref"         = "assertion.ref"
     "attribute.environment" = "assertion.environment"
   }
-  attribute_condition = var.env == "dev" ? "assertion.repository == '${var.github_repository}' && assertion.ref == '${var.github_deploy_ref}'" : "assertion.repository == '${var.github_repository}' && assertion.environment == 'staging'"
+  # DEV: any workflow run on the deploy ref. STAGING: GitHub Free can't require reviewers on a
+  # private repository, so Google enforces the gate itself: only the one deploy workflow, from
+  # the release ref, started by hand (workflow_dispatch) by the owner's own account.
+  attribute_condition = var.env == "dev" ? "assertion.repository == '${var.github_repository}' && assertion.ref == '${var.github_deploy_ref}'" : join(" && ", [
+    "assertion.repository == '${var.github_repository}'",
+    "assertion.ref == '${var.staging_deployer.ref}'",
+    "assertion.workflow_ref == '${var.github_repository}/${var.staging_deployer.workflow}@${var.staging_deployer.ref}'",
+    "assertion.event_name == 'workflow_dispatch'",
+    "assertion.actor_id == '${var.staging_deployer.actor_id}'",
+  ])
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }

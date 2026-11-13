@@ -179,3 +179,70 @@ variable "public_site_hosts" {
     error_message = "public_site_hosts takes bare host names (no https://, no path)."
   }
 }
+
+# ---- The public edge (STAGING): load balancer, TLS, Cloud Armor, IAP on the admin backend ----
+variable "edge" {
+  type = object({
+    site_hosts                  = list(string) # the customer website's hosts (first = canonical)
+    api_host                    = string       # the Android app's API host
+    admin_host                  = string       # the Super Admin API host (IAP)
+    api_rate_limit_per_minute   = optional(number, 600)
+    admin_rate_limit_per_minute = optional(number, 120)
+    waf_preview                 = optional(bool, false) # true = log WAF matches without blocking
+  })
+  default     = null
+  description = "null (DEV): no load balancer; Cloud Run's own URLs. Set (STAGING): the global external ALB."
+
+  validation {
+    condition = var.edge == null || alltrue([
+      for h in try(concat(var.edge.site_hosts, [var.edge.api_host, var.edge.admin_host]), []) :
+      can(regex("^[a-z0-9]([a-z0-9.-]{1,251})[a-z0-9]$", h))
+    ])
+    error_message = "edge hosts are bare host names (no scheme, no path)."
+  }
+  validation {
+    condition     = var.edge == null || try(length(var.edge.site_hosts) > 0, false)
+    error_message = "edge.site_hosts needs at least one host."
+  }
+}
+
+# ---- The one-time Super Admin bootstrap token (owner decision pending) -----------------------
+variable "admin_bootstrap_secret_enabled" {
+  type        = bool
+  default     = false
+  description = "Create the bootstrap-token secret and the migrate identity's add-version grant. Off until the owner approves the bootstrap method."
+}
+
+# ---- Who may deploy STAGING (Workload Identity condition; owner decision pending) ------------
+variable "staging_deployer" {
+  type = object({
+    actor_id = string # the GitHub account's immutable numeric ID allowed to start a deploy
+    workflow = string # the workflow file allowed to deploy, e.g. .github/workflows/deploy-staging.yml
+    ref      = string # the branch it must run from, e.g. refs/heads/main
+  })
+  default     = null
+  description = "STAGING only. Google accepts a GitHub token only for this workflow, run manually from this ref by this account."
+
+  validation {
+    condition     = var.staging_deployer == null || can(regex("^[0-9]{1,20}$", var.staging_deployer.actor_id))
+    error_message = "staging_deployer.actor_id is the numeric GitHub account ID."
+  }
+  validation {
+    condition     = var.env == "dev" || var.staging_deployer != null
+    error_message = "STAGING needs staging_deployer: without it no deploy gate exists."
+  }
+  validation {
+    condition     = var.staging_deployer == null || can(regex("^refs/heads/[A-Za-z0-9._/-]+$", var.staging_deployer.ref))
+    error_message = "staging_deployer.ref is a branch ref such as refs/heads/main."
+  }
+  validation {
+    condition     = var.staging_deployer == null || can(regex("^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$", var.staging_deployer.workflow))
+    error_message = "staging_deployer.workflow is a path such as .github/workflows/deploy-staging.yml."
+  }
+}
+
+variable "db_connections_alert_threshold" {
+  type        = number
+  default     = null
+  description = "Alert when the database holds more connections than this for 5 minutes (null: no alert)."
+}

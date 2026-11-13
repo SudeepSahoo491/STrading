@@ -97,6 +97,30 @@ resource "google_monitoring_alert_policy" "errors_5xx" {
   notification_channels = local.channel
 }
 
+# Connection headroom on a small tier (db-f1-micro allows about 25). Set per environment;
+# null (DEV) creates nothing.
+resource "google_monitoring_alert_policy" "db_connections" {
+  count        = var.db_connections_alert_threshold == null ? 0 : 1
+  project      = var.project_id
+  display_name = "[${var.env}] Database connections near the tier's limit"
+  combiner     = "OR"
+  conditions {
+    display_name = "More than ${coalesce(var.db_connections_alert_threshold, 0)} connections for 5 minutes"
+    condition_threshold {
+      filter          = "resource.type=\"cloudsql_database\" AND metric.type=\"cloudsql.googleapis.com/database/postgresql/num_backends\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = coalesce(var.db_connections_alert_threshold, 0)
+      duration        = "300s"
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_MAX"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+  notification_channels = local.channel
+}
+
 resource "google_monitoring_alert_policy" "database" {
   project      = var.project_id
   display_name = "[${var.env}] Database CPU or disk high"

@@ -92,3 +92,109 @@ These all need the first Super Admin. Product approval (and so any order) needs 
 6. After DEV acceptance is complete: **approval to start STAGING.** Nothing is created before it.
 
 **Decided:** stay on Identity Platform, which bills India at $0.07 per SMS after the first 10 free SMS a day, with SMS to India only (D-130 item 5).
+
+## 8. Customer website rollout in DEV (D-133, 2026-11-12)
+
+**Status: deployed and accepted in DEV.** STAGING and production untouched. No real SMS: only the four fictional DEV test numbers.
+
+### 8.1 Code, CI and deployment
+
+| Item | Result |
+|---|---|
+| Commits | `5d805a3` (website, passwords, migration 0029; MSG91 removed; Android app identical to `84d53c8`), `7599554` (docs), `5d5b013` (one switch for the whole website, `strict-origin`, Terraform) |
+| Feature CI on `5d5b013` | backend-ci [43249719295](https://github.com/SudeepSahoo491/STrading/actions/runs/43249719295): 1,695 passed, 10 skipped, 91 % coverage, all 8 jobs passed, `deploy-dev` **skipped**; flutter-ci [43249719326](https://github.com/SudeepSahoo491/STrading/actions/runs/43249719326): 544 passed; super-admin-ci [43249719350](https://github.com/SudeepSahoo491/STrading/actions/runs/43249719350): 128 passed |
+| Pull request | [#7](https://github.com/SudeepSahoo491/STrading/pull/7): all checks passed; merged with a normal merge commit, no override. **`develop` has no enforced branch protection**: GitHub doesn't offer it for private repositories on the free plan. |
+| Merge commit on `develop` | `a5065ba5770a69bb1fdb96c5b7f27dbdf16748d5` |
+| DEV deployment | backend-ci [43259520475](https://github.com/SudeepSahoo491/STrading/actions/runs/43259520475): all checks passed, then each step: both Trivy scans, SBOM, push, **migrate**, signature refresh, no-traffic candidates, candidate checks and the traffic switch |
+
+**Serving revisions (100 % each, tag `c-a5065ba5770a`), all Ready:**
+
+| Service | Revision | Website variables |
+|---|---|---|
+| `api` | `api-00014-gin` | 4 (27 variables in all) |
+| `admin-api` | `admin-api-00013-soc` | none |
+| `jobs-worker` | `jobs-worker-00013-law` | none |
+| `media-processor` | `media-processor-00013-xez` | none |
+
+`/health/live` and `/health/ready`: 200.
+
+### 8.2 Migration 0029
+
+- Execution `migrate-v98m5` succeeded (exit 0, 2026-11-12 17:05 UTC). The job runs `alembic upgrade head && …cloud_db_users`, and the role-grant step that follows the upgrade ran.
+- **Functional proof:** website registration (201) and password sign-in (200) write and read `core.user_passwords`, which exists only after 0029.
+- Additive: one new table. The downgrade refuses while passwords exist.
+
+### 8.3 Terraform (targeted applies only)
+
+| Apply | Result |
+|---|---|
+| 1. `google_identity_platform_config.auth` and `svc["api"]` (saved plan, strictly verified) | Identity Platform **applied**: authorised domain `api-14537563512.asia-south1.run.app` added; phone sign-in, the 4 test numbers and the `IN` region unchanged. The `api` update **failed with 409**: the ignored, pipeline-stamped revision name was re-sent. Nothing changed on the service. |
+| Fix | `template.revision` is no longer ignored. The provider field is optional, so Terraform clears it and Cloud Run generates a name. |
+| 2. `svc["api"]` only (saved plan, strictly verified: 1 update, only the 4 variables plus the name reset) | **Applied.** A new revision with no traffic; image, the 23 existing variables, traffic, scaling, network and IAM unchanged. |
+
+**Full plan after deployment:** `2 to add, 4 to change, 0 to destroy`.
+- The 4 changes are a **revision-name reset only** on each service; traffic and every other field are identical. This appears after every pipeline deployment and is harmless.
+- The 2 additions are the **deferred bootstrap-token secret and its IAM member** (owner decision: not applied).
+
+The Firebase web values are not marked `sensitive` in Terraform (owner F9). They live only in the git-ignored `website-dev.tfvars`, and plan output is masked by a local wrapper.
+
+### 8.4 Firebase Browser key
+
+- The Web App "STrading website" uses the Browser key `21a82343-…`, verified by key ID and by comparing the key strings in memory. The Android key `45b3e288-…` and both Android apps are unchanged.
+- **Restriction applied:** referrers `https://api-14537563512.asia-south1.run.app/*` and `https://strading-dev-uniqueid.firebaseapp.com/*`; APIs **Identity Toolkit** and **Token Service** only. Those are the only Google hosts that Firebase JS SDK 12.19.0 calls; `sandbox.googleapis.com` is Google's internal test host.
+- **Verified live:** the DEV origin is accepted; a foreign origin, `firsttracker.in` and no referrer are refused (`API_KEY_HTTP_REFERRER_BLOCKED`).
+- The website now sends `Referrer-Policy: strict-origin` (header and meta): the origin only, never the path, so a referral code never leaks.
+
+### 8.5 Security audit and acceptance (deployed DEV, 33 of 33 passed)
+
+| Area | Checks passed |
+|---|---|
+| Page | Served; `strict-origin`; strict CSP (no inline code or eval, no framing, pinned SDK); no key, app ID, credential or internal detail in the page or its files (also a new CI test) |
+| Public configuration | Only `api_key`, `auth_domain`, `project_id`, `app_id` and `app_download_url` (null). The key **is the Browser key, not the Android key**; the app ID is the "STrading website" Web App. |
+| Browser key | Refused from a foreign origin (403) |
+| Registration | Forged token 401; unknown field 422; weak password and mismatch 422 with the ticket kept; registration 201 with no session or cookie; the ticket works once (401 after); same phone again 409, never a second account |
+| Sign-in | Phone + password 200; wrong password generic 401; **per-phone limit: 429 after 10 attempts** |
+| App | A website account signs in to the app by phone code (`SIGNED_IN`); an app-only customer is told it has no website password (409) and still signs in to the app |
+| Private data | Customer data needs a session (401); no admin routes on the customer API (404); the admin API refuses callers without IAP (302 to Google sign-in); no password-reset endpoint; error responses carry no stack trace, SQL or path |
+
+**Covered by CI on every change:** Firebase token signature, issuer, audience, provider and `auth_time`; cross-customer access refused; storage and upload validation; the switch-off behaviour (no website route exists).
+
+**Noted, by earlier design:** DEV serves `/docs` and `/openapi.json` (the public customer API contract). STAGING and production refuse to start with them on.
+
+### 8.6 Remaining DEV items
+
+1. All four test numbers now have accounts. Another fictional number is needed before a new website registration can be tested (Terraform `dev_test_phone_numbers`, owner approval).
+2. The Android app was checked through the API, not on the phone. A phone check needs the owner's go-ahead.
+3. The bootstrap-token resources (§5) remain deferred.
+4. Recorded, not blocking DEV:
+   - Q-072 (recovery), C-017 (earnings wording, legal);
+   - Q-075 (Telegram link, APK), Q-076 (referral re-check);
+   - F6 (password-hash concurrency cap, before STAGING);
+   - the customer Android key separation.
+
+## 9. STAGING execution checklist (nothing done yet)
+
+STAGING is its own project (`strading-staging-uniqueid`), with its own database, Valkey, buckets, secrets, keys, service accounts and Terraform state. **Nothing from DEV is reused: no Firebase value, key, secret or data.**
+
+1. **Owner approvals:**
+   - the STAGING go-ahead;
+   - the GitHub `staging` environment with you as required reviewer;
+   - the bootstrap-token method;
+   - the STAGING budget (₹15,000 planned).
+2. **Fix before STAGING:** F6, a concurrency cap for password hashing.
+3. **Terraform `envs/staging`** (new; its own state prefix), from the shared module: plan → your review → apply.
+   - It includes the load balancer with Google-managed TLS, Cloud Armor, ingress "internal + load balancer", IAP on the admin backend, Artifact Analysis, 14 backups and 7-day PITR.
+   - **Website off** (`public_site_enabled = false`).
+4. **Firebase/Identity Platform for STAGING** (its own project): phone sign-in, region `IN`, **no test numbers**, your real phone only for Super Admin (real SMS, cost confirmed first).
+5. **Its own Firebase Web App** "STrading website (STAGING)":
+   - confirm **its** Browser key by key ID;
+   - write its values straight from Firebase into a **new git-ignored `website-staging.tfvars`**, never the DEV file.
+6. **Authorised domains through Terraform:** `firsttracker.in` once it routes to the STAGING load balancer (a Hostinger DNS change, one at a time, your action).
+7. **Restrict the STAGING Browser key:** `https://firsttracker.in/*` and the STAGING auth domain only; Identity Toolkit and Token Service only. Test the live referrer before and after.
+8. **STAGING deploy workflow:** the same image digest promoted from DEV, your approval per deploy, then migrate → no-traffic candidates → checks → traffic.
+9. **Acceptance in STAGING:**
+   - the restore test and IAP refusal;
+   - the website and app checks from §8.5;
+   - the per-IP limit through the load balancer;
+   - the security audit again.
+10. **Before the website is public:** C-017 legal review, the Telegram link and APK (Q-075), the recovery design (Q-072) and the referral re-check (Q-076).
