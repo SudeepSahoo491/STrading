@@ -411,3 +411,29 @@ async def test_a_full_hashing_pool_is_a_calm_503_and_nothing_is_lost(
     assert busy_sign_in.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
     monkeypatch.setattr(passwords, "verify_password", real_verify)
     assert (await _sign_in(api, NEW)).status_code == 200
+
+
+async def test_each_request_hashes_or_verifies_exactly_once_through_the_pool(
+    api: AuthApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression guard (PR #8 review): a registration performs exactly one Argon2 hash and a
+    sign-in exactly one verification, and every one of them runs inside the bounded pool."""
+    from strading.customer_auth import passwords  # noqa: PLC0415 - patched below
+
+    pool = passwords.hash_capacity()
+    real_run = pool.run
+    calls: list[str] = []
+
+    async def counted(fn: Any, *args: object) -> Any:
+        calls.append(getattr(fn, "__name__", repr(fn)))
+        return await real_run(fn, *args)
+
+    monkeypatch.setattr(pool, "run", counted)
+    ticket = (await _ticket(api, NEW)).json()["data"]["signup_ticket"]
+    assert calls == []  # verifying the phone does no password work
+    assert (await _register(api, ticket, "oncehashed")).status_code == 201
+    assert calls == ["hash"]
+    assert (await _sign_in(api, NEW)).status_code == 200
+    assert calls == ["hash", "_verify"]
+    assert (await _sign_in(api, NEW, password=STRONG + "x")).status_code == 401
+    assert calls == ["hash", "_verify", "_verify"]

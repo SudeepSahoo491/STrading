@@ -240,3 +240,46 @@ def test_overload_is_a_calm_503_with_retry_after(monkeypatch: pytest.MonkeyPatch
     assert body["error"]["message"] == "Too many requests right now. Please try again in a moment."
     for leak in ("Traceback", "argon2", "PasswordWorkOverloaded", "thread", "/app/"):
         assert leak not in response.text
+
+
+# ---- regression guards: every hash and verification goes through the pool, exactly once ------
+def test_no_password_work_bypasses_the_pool_in_the_source() -> None:
+    """No Argon2 call may run outside the bounded pool (for example via asyncio.to_thread)."""
+    import inspect  # noqa: PLC0415 - only this guard needs it
+
+    source = inspect.getsource(passwords)
+    assert "to_thread" not in source
+    assert "run_in_executor" not in source
+    for function in (passwords.hash_password, passwords.verify_password):
+        body = inspect.getsource(function)
+        assert body.count("_capacity.run(") == 1, function.__name__
+        assert body.count("return ") == 1, function.__name__
+
+
+def test_the_service_hashes_and_verifies_exactly_once_per_request() -> None:
+    """One hash per registration and one verification per sign-in, both mapped to the 503."""
+    import inspect  # noqa: PLC0415 - only this guard needs it
+
+    source = inspect.getsource(service)
+    assert source.count("passwords.hash_password(") == 1
+    assert source.count("passwords.verify_password(") == 1
+    assert source.count("except passwords.PasswordWorkOverloaded:") == 2
+
+
+async def test_a_full_pool_refuses_both_hashing_and_verification(gauge: Gauge) -> None:
+    """Behavioural proof that both public functions use the pool: when it is full, neither
+    runs any Argon2 work; both raise PasswordWorkOverloaded at once."""
+    passwords.configure_hash_capacity(cpu_limit=1, memory_limit_mib=1024, waiting_per_worker=1)
+    pool = passwords.hash_capacity()
+    holders = [asyncio.create_task(pool.run(gauge.work, f"h{i}")) for i in range(pool.limit)]
+    await _wait_until(lambda: pool.in_flight == pool.limit)
+    started_before = gauge.peak
+    with pytest.raises(PasswordWorkOverloaded):
+        await passwords.hash_password(STRONG)
+    with pytest.raises(PasswordWorkOverloaded):
+        await passwords.verify_password(None, STRONG)
+    assert pool.in_flight == pool.limit  # nothing extra was admitted
+    gauge.release.set()
+    await asyncio.gather(*holders)
+    assert gauge.peak == started_before == 1
+    passwords.configure_hash_capacity(cpu_limit=1, memory_limit_mib=1024, waiting_per_worker=8)
