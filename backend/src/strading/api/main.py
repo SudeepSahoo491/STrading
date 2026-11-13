@@ -44,6 +44,7 @@ from strading.auth.services import build_auth_services
 from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
 from strading.core.health import ReadinessCheck
+from strading.customer_auth import passwords
 from strading.maintenance import MaintenanceCache, MaintenanceMiddleware
 from strading.owned.content_store import build_content_store
 from strading.payments.vault import build_vault
@@ -54,6 +55,12 @@ API_TITLE = "STrading API"
 
 def create_api_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    # F6: bound password hashing to what this container can hold.
+    passwords.configure_hash_capacity(
+        cpu_limit=settings.container_cpu_limit,
+        memory_limit_mib=settings.container_memory_limit_mib,
+        waiting_per_worker=settings.password_hash_waiting_per_worker,
+    )
     services, _ = build_auth_services(settings)
     storage, _ = build_storage_services(settings)
     vault = build_vault(

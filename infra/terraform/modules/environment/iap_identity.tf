@@ -38,8 +38,10 @@ resource "google_identity_platform_config" "auth" {
   }
   # Terraform owns this list: a domain added only in the Firebase console is removed by the
   # next apply. The customer website's hosts (D-133) are authorised only while it is enabled.
+  # localhost is for DEV work only; STAGING authorises only Firebase's own handler domain.
   authorized_domains = concat(
-    ["localhost", "${var.project_id}.firebaseapp.com"],
+    var.env == "dev" ? ["localhost"] : [],
+    ["${var.project_id}.firebaseapp.com"],
     var.public_site_enabled ? var.public_site_hosts : [],
   )
   depends_on = [google_project_service.api]

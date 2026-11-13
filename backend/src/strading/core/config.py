@@ -182,6 +182,13 @@ class Settings(BaseSettings):
     # A website Firebase ID token must come from a sign-in at most this old (replay window).
     web_phone_token_max_age_seconds: int = Field(default=300, ge=60, le=900)
     web_sign_in_limit_per_phone_per_hour: int = Field(default=10, ge=1, le=100)
+    # F6: the container's Cloud Run limits, set by Terraform from the same values that size the
+    # service (the runtime can't be asked: inside a 1-vCPU container Python still sees the host's
+    # CPUs). They size the bounded password-hashing pool. The defaults are the api service's.
+    container_cpu_limit: float = Field(default=1.0, gt=0, le=8)
+    container_memory_limit_mib: int = Field(default=1024, ge=256, le=32768)
+    # How many hashes may wait per running one; beyond that the API answers 503 with Retry-After.
+    password_hash_waiting_per_worker: int = Field(default=8, ge=1, le=64)
     # The customer APK download; unset until a signed customer APK exists (D-089).
     customer_apk_download_url: str | None = Field(default=None, pattern=_HTTPS_BASE_PATTERN)
     # ---- the admin API (P10: D-082, D-083, D-087) ----

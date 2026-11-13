@@ -1,0 +1,146 @@
+# STrading STAGING (owner-approved Model B, 2026-11-12): its own project, state, network,
+# database, Valkey, buckets, secrets, keys, identities and Identity Platform; nothing shared with
+# DEV at runtime. Shared only: the billing account, the organisation and the container images
+# (promoted by digest). No load balancer, Cloud Armor or NAT yet; the edge is a documented switch
+# (`edge`) for when public website routing or launch needs it. The customer website stays off.
+#
+#   terraform -chdir=infra/terraform/envs/staging init
+#   TF_VAR_alert_email=... TF_VAR_iap_members='["user:..."]' terraform plan -out staging.plan
+#
+# Personal values (the alert email, the IAP Gmail accounts) come from TF_VAR_* variables and are
+# never committed. Applying needs the owner's explicit confirmation of the shown plan.
+
+terraform {
+  required_version = ">= 1.11"
+  # The state bucket is created once by ../../bootstrap (owner approval; not created yet).
+  backend "gcs" {
+    bucket = "strading-staging-uniqueid-tfstate"
+    prefix = "env"
+  }
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = ">= 6.40, < 8.0"
+    }
+    google-beta = {
+      source  = "hashicorp/google-beta"
+      version = ">= 6.40, < 8.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = ">= 3.7"
+    }
+  }
+}
+
+provider "google" {
+  project               = "strading-staging-uniqueid"
+  region                = "asia-south1"
+  billing_project       = "strading-staging-uniqueid"
+  user_project_override = true
+}
+
+provider "google-beta" {
+  project               = "strading-staging-uniqueid"
+  region                = "asia-south1"
+  billing_project       = "strading-staging-uniqueid"
+  user_project_override = true
+}
+
+variable "alert_email" {
+  type      = string
+  sensitive = true
+}
+
+variable "iap_members" {
+  type      = list(string)
+  default   = []
+  sensitive = true
+}
+
+module "env" {
+  source = "../../modules/environment"
+
+  project_id          = "strading-staging-uniqueid"
+  project_number      = "1059947366395"
+  env                 = "staging"
+  billing_account     = "017F27-C90937-6B4991"
+  budget_amount       = 6000 # INR; alerts at 50/80/100 % and the forecast (never a cap; owner decision)
+  alert_email         = var.alert_email
+  github_deploy_ref   = "refs/heads/main" # DEV-style condition only; STAGING uses staging_deployer
+  firebase_project_id = "strading-staging-uniqueid"
+
+  # Model B: the smallest suitable tier, upgraded only when measurements show the need.
+  # DEV's identical tier over 3 days with acceptance testing: <= 6 connections, CPU <= 53 %,
+  # memory ~180 of 614 MiB, disk 11 %. 14 daily backups and 7 days of PITR (approved).
+  db_tier             = "db-f1-micro"
+  db_disk_gb          = 10
+  db_disk_limit_gb    = 20
+  db_backups_retained = 14
+  db_pitr_days        = 7
+
+  # Small caps keep worst-case database connections near db-f1-micro's ~25 and spend bounded.
+  max_instances                  = { api = 2, admin_api = 1, jobs = 2, media = 1 }
+  db_connections_alert_threshold = 18
+
+  # Its own address ranges (distinct from DEV's 10.20/10.21, never peered).
+  subnet_cidr = "10.30.0.0/24"
+  psa_prefix  = "10.31.0.0"
+
+  # The Super Admin API: IAP directly on Cloud Run (as in DEV), only these Google accounts.
+  iap_members = var.iap_members
+
+  # The deploy gate (GitHub Free has no required reviewers on private repositories): Google
+  # accepts a GitHub token only for this workflow, on main, started by hand by the owner.
+  staging_deployer = {
+    actor_id = "230702542" # SudeepSahoo491 (numeric ID never changes, unlike the login)
+    workflow = ".github/workflows/deploy-staging.yml"
+    ref      = "refs/heads/main"
+  }
+
+  # Off until approved: the customer website, the public edge, the bootstrap-token secret.
+  public_site_enabled            = false
+  edge                           = null
+  admin_bootstrap_secret_enabled = false
+}
+
+# ---- Image promotion from DEV (owner D-134 item 4) -------------------------------------------
+# STAGING's deployer may only READ images from DEV's one repository, to copy the exact digest
+# DEV accepted. Repository-level, read-only, never project-wide; no write, delete or admin role,
+# no access to anything else in DEV. A *_member binding: DEV's own grants are left untouched.
+provider "google" {
+  alias                 = "dev"
+  project               = "strading-dev-uniqueid"
+  region                = "asia-south1"
+  billing_project       = "strading-dev-uniqueid"
+  user_project_override = true
+}
+
+resource "google_artifact_registry_repository_iam_member" "promote_from_dev" {
+  provider   = google.dev
+  project    = "strading-dev-uniqueid"
+  location   = "asia-south1"
+  repository = "strading"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${module.env.deployer_service_account}"
+}
+
+output "service_urls" {
+  value = module.env.service_urls
+}
+
+output "artifact_registry" {
+  value = module.env.artifact_registry
+}
+
+output "workload_identity_provider" {
+  value = module.env.workload_identity_provider
+}
+
+output "deployer_service_account" {
+  value = module.env.deployer_service_account
+}
+
+output "app_secrets_to_seed" {
+  value = module.env.app_secrets_to_seed
+}

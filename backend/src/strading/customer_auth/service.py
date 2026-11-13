@@ -68,6 +68,19 @@ def _actor(public_id: str) -> Actor:
     return Actor("USER", public_id)
 
 
+_BUSY_RETRY_SECONDS = 2
+
+
+def _busy() -> AppError:
+    """F6: the hashing pool is full. A calm 503 with Retry-After; nothing internal is said."""
+    security_event("customer_web.password_work_overloaded")
+    return AppError(
+        ErrorCode.SERVICE_UNAVAILABLE,
+        "Too many requests right now. Please try again in a moment.",
+        retry_after_seconds=_BUSY_RETRY_SECONDS,
+    )
+
+
 def _policy_error(message: str, field: str) -> AppError:
     return AppError(
         ErrorCode.VALIDATION_ERROR,
@@ -146,7 +159,10 @@ class CustomerWebService:
                 raise _policy_error(str(exc), "password") from None
             # Q-039: a refused name leaves the ticket usable.
             await check_username_allowed(session, username)
-        password_hash = await passwords.hash_password(password)
+        try:
+            password_hash = await passwords.hash_password(password)
+        except passwords.PasswordWorkOverloaded:
+            raise _busy() from None  # the ticket is untouched: the customer can retry
         try:
             async with self._db.transaction() as session:
                 ticket = await self._ticket(session, signup_ticket, now, lock=True)
@@ -237,7 +253,10 @@ class CustomerWebService:
                     )
                 ).scalar_one_or_none()
             )
-        ok = await passwords.verify_password(stored, password)
+        try:
+            ok = await passwords.verify_password(stored, password)
+        except passwords.PasswordWorkOverloaded:
+            raise _busy() from None  # counted against the per-phone limit already
         if user is None or user.status == "DELETED":
             security_event("customer_web.sign_in_failed", phone_last4=e164[-4:])
             raise AppError(ErrorCode.UNAUTHENTICATED, _SIGN_IN_FAILED)

@@ -2702,3 +2702,48 @@ Items 1 to 5 are the owner's words in the task. The details marked *engineering 
     - **The DEV browser key** (`21a82343-…`, the "STrading website" Web App's key) is restricted to the referrers `https://api-14537563512.asia-south1.run.app/*` and `https://strading-dev-uniqueid.firebaseapp.com/*`, and to the Identity Toolkit and Token Service APIs, the only Google hosts the SDK's phone sign-in calls. Verified live: the DEV origin is accepted; a foreign origin, `firsttracker.in` and no referrer are refused. The Android key is unchanged.
     - **Firebase web values in Terraform are not marked `sensitive`** (owner F9): they are public Web SDK configuration. They still live only in a git-ignored variables file, and plan output is masked by a local wrapper.
     - **Deferred, owner decision:** the bootstrap-token secret and its IAM member stay unapplied; targeted applies keep them out.
+
+## D-134 — STAGING Model B and its operating rules · Owner decision (2026-11-13)
+
+Approved after `docs/reports/PHASE_12_STAGING_COST_OPTIMISATION_REVIEW.md` and `PHASE_12_STAGING_PREPARATION_REPORT.md`. Recorded only: nothing below is provisioned, configured or applied by this entry; each step still needs the owner's explicit go-ahead.
+
+1. **Model B:**
+   - STAGING is its own project (`strading-staging-uniqueid`) with its own state, network, database (`db-f1-micro`, 14 backups, PITR 7 days), Valkey, buckets, secrets, keys, identities and Identity Platform.
+   - Nothing is shared with DEV at runtime. Only the billing account, the organisation and the tested images (by digest) are shared.
+   - No load balancer, Cloud Armor or NAT until website routing or launch needs them (`edge` switch). The customer website stays off.
+2. **Budget:** ₹6,000 a month with alerts at 50/80/100 % and the forecast. **Not a spending cap.**
+3. **Deploy gate:** STAGING's Workload Identity condition admits only `.github/workflows/deploy-staging.yml` on `main`, run by `workflow_dispatch` by GitHub account `230702542`. GitHub's required reviewers aren't available for this private repository's plan.
+4. **Promotion:** STAGING's deployer may get **read-only access on DEV's image repository only** (repository-level `artifactregistry.reader`, never project-wide), to copy the exact accepted digest.
+5. **Bootstrap:** the one-hour, single-use token method.
+   - The secret exists only while `admin_bootstrap_secret_enabled`, and `migrate` may only add a version.
+   - The owner reads the version once and destroys it.
+6. **Firebase for STAGING:** a separate configuration, Android apps first. The public website stays disabled.
+7. **Billing export:** to BigQuery as prepared (expected ≈ ₹0).
+8. **Real SMS in STAGING:** at most **10 a day** (inside Identity Platform's free allowance). Paid SMS, or more than 10 a day, needs further approval.
+9. **The branch `feature/p12-staging-preparation` is committed and pushed for GitHub CI only:** no merge, no deploy.
+
+## D-135 — STAGING provisioned (Model B); deployment waits for owner actions · Engineering record (2026-11-13)
+
+Under the owner's master authorisation (D-134 decisions). Details: `docs/reports/PHASE_12_STAGING_DEPLOYMENT_AND_ACCEPTANCE_REPORT.md`.
+
+1. **State and infrastructure:**
+   - The state lives in `gs://strading-staging-uniqueid-tfstate` (prefixes `bootstrap`, `env`).
+   - The reviewed 188-resource plan is applied (188 of 188), plus the read-only `containeranalysis.occurrences.viewer` grant for STAGING's deployer, needed for the workflow's Artifact Analysis gate.
+   - No apply in DEV; DEV's plan is unchanged.
+2. **First-apply ordering:**
+   - IAM API and custom-role propagation was retried.
+   - `api` and `admin-api` were created before their secrets had versions. They were **un-tainted rather than replaced**, because their deletion protection stays on, and they were brought to Ready with a new revision of the same placeholder image after seeding.
+3. **Secrets:** fresh STAGING keys from `seed-secrets.sh`, verified different from DEV's; readers verified. No bootstrap-token secret yet.
+4. **Keys:**
+   - STAGING's unused auto-created Browser key is restricted to its own Firebase handler domain and the two sign-in APIs.
+   - The Android key waits for signing fingerprints.
+5. **Firebase:** both Android apps are registered in STAGING; no Web App.
+6. **Billing export:** the private dataset `billing_export` was created in DEV's project; the export link is the owner's console step.
+7. **`deploy-staging.yml` added:** promotes DEV-accepted digests unchanged (crane, checksum-pinned), with an Artifact Analysis gate, migrate, no-traffic candidates, smoke tests, traffic and rollback.
+8. **Blocked on the owner:**
+   - B1: the release path to `main` (`main` is 93 commits behind `develop`);
+   - B2: Google Auth Platform, IAP and Google sign-in (console);
+   - B3: signing fingerprints (no release or STAGING key exists);
+   - B4: Play Integrity in STAGING (Q-064);
+   - B5: the billing export link.
+   - **Phase 12 STAGING is not complete.**

@@ -42,7 +42,9 @@ resource "google_secret_manager_secret_iam_member" "app" {
 # The one-time Super Admin bootstrap token (D-127 bootstrap delivery). The migration job's
 # identity may only ADD a version (the tool never prints the token); reading is left to the
 # project owner (no service may read it). The owner destroys the version after use.
+# Off until the owner approves the bootstrap method (admin_bootstrap_secret_enabled).
 resource "google_secret_manager_secret" "bootstrap_token" {
+  count     = var.admin_bootstrap_secret_enabled ? 1 : 0
   project   = var.project_id
   secret_id = "admin-bootstrap-token"
   replication {
@@ -60,7 +62,8 @@ resource "google_secret_manager_secret" "bootstrap_token" {
 }
 
 resource "google_secret_manager_secret_iam_member" "bootstrap_token_adder" {
-  secret_id = google_secret_manager_secret.bootstrap_token.id
+  count     = var.admin_bootstrap_secret_enabled ? 1 : 0
+  secret_id = google_secret_manager_secret.bootstrap_token[0].id
   role      = "roles/secretmanager.secretVersionAdder"
   member    = "serviceAccount:${local.sa["migrate"]}"
 }
