@@ -2747,3 +2747,19 @@ Under the owner's master authorisation (D-134 decisions). Details: `docs/reports
    - B4: Play Integrity in STAGING (Q-064);
    - B5: the billing export link.
    - **Phase 12 STAGING is not complete.**
+
+## D-137 — STAGING deploys on a free, single-use self-hosted runner; the first gated deployment stops at readiness (Q-064) · Engineering record under the owner's 2026-11-15 brief
+1. **Runner:**
+   - GitHub-hosted minutes are unavailable to the account, and the owner won't pay.
+   - `deploy-staging` now runs on `[self-hosted, linux, x64, strading-ephemeral]`: a repository-scoped **JIT, single-use** runner in a disposable container (`ghcr.io/actions/actions-runner:2.338.2` plus python3, git, gh and jq). It has no mounts, no Docker socket and no cloud credentials, and the JIT configuration is never printed or stored.
+   - Smoke run 43722323182: `billable: {}`, and the runner was auto-removed.
+   - The gate is unchanged: `main`, `workflow_dispatch`, actor 230702542, and the Workload Identity condition.
+   - Promotion: PR #27 and #28 with `[skip ci]` (workflow-only, validated by actionlint locally).
+2. **Gate fix:** the Artifact Analysis status is read from gcloud's v1 field `discovery`; the older `discovered` is still accepted, and anything else fails closed (PR #29 and #30, `main` `396287b`). Tested on the real scans and on a synthetic fixable HIGH.
+3. **First gated deployment** (run 43724297286, source `a5065ba`):
+   - Passed: source verification, WIF, copy by digest (the same linux/amd64 digests DEV runs), the scan gate (0 fixable CRITICAL or HIGH), migrations 0001–0029 and the ClamAV mirror, and no-traffic candidates (Ready).
+   - Failed: `check_candidates`, with api `/health/ready` 503 (`auth`), because `STRADING_INTEGRITY_MODE=play` has no verifier.
+   - **Traffic not moved.** Not switched to `stub` (that would bypass integrity).
+   - Deploy #2, the rollback drill and the bootstrap wait for Q-064.
+4. **Restore drill PASS:** an on-demand backup was restored into a temporary instance (0029, 129 tables, IAM users present), then the instance was deleted. The real instance was untouched.
+5. **Found read-only:** admin-api's IAP custom Web OAuth client and secret are no longer set after the owner's 2026-11-15 IAP update; the programmatic Android client is present. The owner re-enters the Web OAuth client in the console. Claude doesn't change IAP settings.
