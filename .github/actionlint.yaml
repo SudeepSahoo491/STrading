@@ -1,0 +1,4 @@
+# The single-use, repository-scoped self-hosted runner label used by deploy-staging.
+self-hosted-runner:
+  labels:
+    - strading-ephemeral

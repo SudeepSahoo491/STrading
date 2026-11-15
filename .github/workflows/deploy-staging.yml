@@ -50,7 +50,10 @@ jobs:
   staging:
     # Early, clearer refusals; Google enforces the same rules on the credentials.
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor_id == '230702542'
-    runs-on: ubuntu-latest
+    # The owner's single-use, repository-scoped self-hosted runner (a disposable container started
+    # for exactly one job; GitHub-hosted minutes are not available to this account). It holds no
+    # cloud credentials: the job still gets STAGING access only through the Workload Identity gate.
+    runs-on: [self-hosted, linux, x64, strading-ephemeral]
     permissions:
       contents: read
       id-token: write
