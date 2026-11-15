@@ -1,0 +1,23 @@
+# One-time smoke test (2026-11-15): does GitHub start a job on a repository-scoped, single-use
+# self-hosted runner while the account's GitHub-hosted usage is blocked? No checkout, no secrets,
+# no token permissions, no cloud access, no artifacts or caches. Runs only on a push to this branch.
+name: self-hosted-smoke
+
+on:
+  push:
+    branches: [ci/self-hosted-runner-smoke]
+
+permissions: {}
+
+jobs:
+  smoke:
+    runs-on: [self-hosted, linux, x64, strading-ephemeral]
+    timeout-minutes: 5
+    steps:
+      - name: Report the runner (no secrets)
+        run: |
+          echo "runner: $RUNNER_NAME ($RUNNER_ENVIRONMENT, $RUNNER_OS/$RUNNER_ARCH)"
+          grep PRETTY_NAME /etc/os-release
+          for tool in bash git gh python3 curl jq sha256sum tar sudo; do
+            if command -v "$tool" >/dev/null; then echo "ok   $tool"; else echo "MISSING $tool"; exit 1; fi
+          done
