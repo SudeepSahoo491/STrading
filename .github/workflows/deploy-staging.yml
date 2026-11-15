@@ -124,7 +124,9 @@ jobs:
           for ref in "$BACKEND" "$MEDIA"; do
             for _ in $(seq 1 40); do
               gcloud artifacts docker images describe "$ref" --show-package-vulnerability --format=json > scan.json || true
-              status=$(python3 -c "import json;d=json.load(open('scan.json'));print(((d.get('discovery_summary') or {}).get('discovery') or [{}])[0].get('discovered',{}).get('analysisStatus',''))")
+              # gcloud reports the occurrence's details under "discovery" (v1 API); "discovered" was
+              # the older name. Accept either; anything else stays "not finished" and fails closed.
+              status=$(python3 -c "import json;d=json.load(open('scan.json'));o=((d.get('discovery_summary') or {}).get('discovery') or [{}])[0];print((o.get('discovery') or o.get('discovered') or {}).get('analysisStatus',''))")
               [[ "$status" == FINISHED_SUCCESS ]] && break
               [[ "$status" == FINISHED_FAILED || "$status" == FINISHED_UNSUPPORTED ]] && { echo "$ref: scan $status"; exit 1; }
               sleep 15
