@@ -179,7 +179,29 @@ What it **does not** establish (residual risks):
 | B. Key Attestation plus proof of possession | Section 4 and 5 design, new mode `key_attestation` | Hardware proof of app package and signing key; boot state; every request bound to a device key; no quota | No run-time tamper signal; no Google device reputation |
 | **C. B as the baseline, plus A at sign-in and high-value actions (recommended)** | Every request carries B's proof of possession. Sign-in, refresh after inactivity, and Q-066's sensitive operations also need a fresh A verdict with `MEETS_DEVICE_INTEGRITY`. | The strongest available without Play distribution | A's calls stay well inside 10,000/day at launch scale; B carries per-request load |
 
-**Recommendation: C.** The policy for B:
+### 10.1 Signal-by-signal: what each option proves and cannot prove (added 2026-11-16)
+
+Legend: **Proves** = cryptographically or by Google's own verdict; **Partial** = only under conditions; **No** = not available under APK-only distribution.
+
+| Security signal | A. Off-Play Play Integrity (default verdicts) | B. Key Attestation + proof of possession | C. A at sign-in and high-value actions, B on every request |
+|---|---|---|---|
+| Genuine, Google-certified device | Proves (`MEETS_DEVICE_INTEGRITY`) | Proves (chain to a pinned Google root, not revoked) | Proves, two independent ways |
+| Locked bootloader and verified boot | Partial: implied by the device verdict; hardware-backed proof only on Android 13+ | Proves on any device with hardware attestation (`rootOfTrust`), at key generation | Proves |
+| Run-time compromise (hooking, root after boot, emulator) | Proves at request time: the device verdict is **empty** when Google sees signs of attack | **No** (attestation describes boot state, not the running process) | Proves at sign-in and high-value actions; **not** on ordinary requests |
+| The calling app is `com.strading.app` | **No** for an APK: app verdict is `UNRECOGNIZED_VERSION`; whether package and certificate digest are still returned is UNVERIFIED | Proves (`attestationApplicationId`: package and release certificate SHA-256) | Proves (from B) |
+| Signed with the owner's release key, not re-signed | **No** / UNVERIFIED (as above) | Proves | Proves |
+| Freshness and anti-replay of the verdict | Proves (request hash or nonce) | Proves (server challenge inside the signed attestation) | Proves |
+| Every later request comes from the same device and install | **No** (a token is a one-off verdict) | Proves (per-request signature with the hardware-bound key) | Proves |
+| Device reputation, Play Protect, app-access-risk, Strong/Basic labels | **No** (need Play Console linking) | **No** | **No** |
+| Play licensing, "recognised by Play" | **No** (always `UNLICENSED`) | **No** | **No** |
+| Recent security patch level | **No** (needs `MEETS_STRONG_INTEGRITY`, Play Console only) | Proves (`osPatchLevel`, policy minimum) | Proves |
+| Revocation of leaked device keys | Inside Google's service | Google's public status list (`attestation/status`) | Both |
+| Quota ceiling | Fixed 10,000 requests/day and 10,000 decryptions/day | None | A's ceiling applies only to the sign-in and high-value calls |
+| Devices excluded by policy | Unlocked, rooted, emulators | Unlocked, non-GMS, no hardware attestation (most pre-Android-8 launches), emulators | Union of both |
+
+Where the two overlap they disagree in a useful way: A can catch a genuine device that is compromised *right now*; B can catch a re-signed or renamed APK that A would still rate `MEETS_DEVICE_INTEGRITY`. Neither alone covers both.
+
+**Recommendation: C** (unchanged after this reconciliation). The policy for B:
 - TEE or StrongBox only;
 - a locked bootloader and Verified boot;
 - exactly `com.strading.app` with the release certificate;
