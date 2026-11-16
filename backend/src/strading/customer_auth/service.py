@@ -47,6 +47,7 @@ from strading.core.envelope import ErrorDetail
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import uuid7
 from strading.customer_auth import passwords
+from strading.customer_auth.holds import lock_account_for_hold
 from strading.db.engine import Database
 from strading.db.models.customer_auth import AccountRecoveryHold, UserPassword
 from strading.db.models.identity import AuthChallenge
@@ -339,6 +340,9 @@ class CustomerWebService:
         hold_hours = self._s.settings.web_recovery_hold_hours
         hold_until = now + timedelta(hours=hold_hours)
         async with self._db.transaction() as session:
+            # Serialise with any destination change checking for a hold (F1): the account row
+            # is locked until this transaction commits the password, the hold and the audit.
+            await lock_account_for_hold(session, user.id)
             await session.execute(
                 update(UserPassword)
                 .where(UserPassword.user_id == user.id)

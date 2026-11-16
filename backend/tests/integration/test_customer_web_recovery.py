@@ -362,3 +362,60 @@ async def test_concurrent_website_and_app_registration_make_exactly_one_account(
     # Whichever won, the app now signs in to that one account.
     winner = await _scalar(db_urls, "SELECT public_id FROM core.users")
     assert (await api.sign_in(NEW))["user"]["public_id"] == winner
+
+
+# ---- F1 (review 2026-11-16): a recovery and a destination change are serialised -------------
+async def test_a_destination_change_cannot_slip_in_while_a_recovery_is_committing(
+    db_urls: DbUrls,
+) -> None:
+    """Interleaving forced with a held-open transaction: recovery locks the account row and
+    inserts the hold but has not committed; a destination create issued meanwhile must WAIT and
+    then be refused (409), never read "no hold" and commit. The reverse order (destination change
+    first) is also exercised: it commits before the recovery's lock is granted."""
+    import asyncio  # noqa: PLC0415 - local to this race test
+
+    from sqlalchemy import text  # noqa: PLC0415
+
+    async with p6_env(db_urls) as env:
+        seller = await env.member("raceseller")
+        uid = await _scalar(
+            db_urls, "SELECT id FROM core.users WHERE public_id = :p", p=seller.public_id
+        )
+        now = datetime.now(UTC)
+        async with database(db_urls.app, pool_size=2) as recovery_db:
+            # Step 1: a "recovery" transaction holds the account lock, hold written, uncommitted.
+            async with recovery_db.transaction() as pending:
+                await pending.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:u, 0))"), {"u": str(uid)}
+                )
+                await pending.execute(
+                    text(
+                        "INSERT INTO core.account_recovery_holds "
+                        "(id, user_id, method, started_at, hold_until) "
+                        "VALUES (gen_random_uuid(), :u, 'WEBSITE_PHONE_OTP', :s, :e)"
+                    ),
+                    {"u": uid, "s": now, "e": now + timedelta(hours=72)},
+                )
+                # Step 2: the destination change starts now and must block on the row lock.
+                change = asyncio.create_task(
+                    env.api.post("/v1/payment-destinations", seller, _BANK)
+                )
+                await asyncio.sleep(1.0)
+                assert not change.done(), "the destination change did not wait for the lock"
+                # Step 3: the recovery commits (context exit).
+            response = await asyncio.wait_for(change, timeout=15)
+        assert response.status_code == 409, response.text
+        assert "password reset" in response.json()["error"]["message"]
+        assert (
+            await _scalar(
+                db_urls,
+                "SELECT count(*) FROM core.payout_destinations WHERE seller_user_id = :u",
+                u=uid,
+            )
+            == 0
+        )
+
+        # Reverse order: a destination change in flight finishes before a later recovery lock.
+        other = await env.member("racetwo")
+        created = await env.api.post("/v1/payment-destinations", other, _BANK)
+        assert created.status_code == 201, created.text

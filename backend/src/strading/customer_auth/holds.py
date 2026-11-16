@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from strading.core.errors import AppError, ErrorCode
@@ -24,10 +24,24 @@ HOLD_MESSAGE = (
 )
 
 
+async def lock_account_for_hold(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Lock the account so a recovery that starts a hold and a destination change that
+    checks for one are serialised: whichever commits first, the other sees its result (F1 of the
+    2026-11-16 review). The lock is released with the caller's transaction."""
+    # A transaction-scoped advisory lock: the consumer role has no UPDATE right on core.users
+    # (status changes go through a SECURITY DEFINER function), so a row lock is not available.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:uid, 0))"), {"uid": str(user_id)}
+    )
+
+
 async def recovery_hold_until(
     session: AsyncSession, user_id: uuid.UUID, now: datetime
 ) -> datetime | None:
-    """The end of the account's longest running recovery hold, or ``None`` when there is none."""
+    """The end of the account's longest running recovery hold, or ``None`` when there is none.
+    Takes the account lock first, so the answer can't be overtaken by a recovery that is
+    committing at the same moment."""
+    await lock_account_for_hold(session, user_id)
     until: datetime | None = (
         await session.execute(
             select(func.max(AccountRecoveryHold.hold_until)).where(
