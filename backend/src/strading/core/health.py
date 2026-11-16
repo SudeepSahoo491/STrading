@@ -21,6 +21,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from redis.asyncio import Redis
 
+from strading.core.client_ip import client_ip
 from strading.core.config import Settings
 from strading.core.envelope import ErrorEnvelope, StrictModel, SuccessEnvelope, success
 from strading.core.errors import AppError, ErrorCode
@@ -113,5 +114,15 @@ async def ready(request: Request) -> SuccessEnvelope[ReadyStatus]:
     settings: Settings = request.app.state.settings
     checks: Sequence[ReadinessCheck] = request.app.state.readiness_checks
     if await failed_checks(checks, settings.readiness_timeout_seconds):
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+    # F2 (2026-11-16): this request arrived through the real proxies, so the configured hop
+    # count must resolve its client address. If it doesn't, every per-IP limit is silently off;
+    # the candidate check then refuses the revision instead of serving traffic without them.
+    # Cloud Run's own probes and the uptime check use /health/live, never this route.
+    if settings.trusted_proxy_hops and client_ip(request, settings.trusted_proxy_hops) is None:
+        logger.warning(
+            "readiness_check_failed",
+            extra={"check": "client_ip", "error_type": "TrustedProxyHopsMismatch"},
+        )
         raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
     return success(ReadyStatus(status="ready"))
