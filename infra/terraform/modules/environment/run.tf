@@ -60,7 +60,7 @@ locals {
       env = merge(local.common_env, local.storage_env, local.redis_env, {
         STRADING_SERVICE_NAME         = "api"
         STRADING_DATABASE_URL         = local.db_url["api"]
-        STRADING_TRUSTED_PROXY_HOPS   = var.env == "dev" ? "1" : "2"
+        STRADING_TRUSTED_PROXY_HOPS   = var.edge == null ? "1" : "2" # F2: 1 hop at the run.app URL; 2 only behind the external load balancer
         STRADING_STORAGE_SIGNER_EMAIL = local.sa["api"]
         STRADING_FIREBASE_PROJECT_ID  = var.firebase_project_id
         STRADING_INTEGRITY_MODE       = var.env == "dev" ? "stub" : "play"
@@ -73,7 +73,7 @@ locals {
       env = merge(local.common_env, local.storage_env, local.redis_env, {
         STRADING_SERVICE_NAME         = "admin-api"
         STRADING_DATABASE_URL         = local.db_url["admin-api"]
-        STRADING_TRUSTED_PROXY_HOPS   = var.env == "dev" ? "1" : "2"
+        STRADING_TRUSTED_PROXY_HOPS   = var.edge == null ? "1" : "2" # F2: 1 hop at the run.app URL; 2 only behind the external load balancer
         STRADING_STORAGE_SIGNER_EMAIL = local.sa["admin-api"]
         STRADING_FIREBASE_PROJECT_ID  = var.firebase_project_id
         STRADING_ADMIN_IAP_AUDIENCE   = "/projects/${var.project_number}/locations/${var.region}/services/admin-api"

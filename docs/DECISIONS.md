@@ -2747,3 +2747,9 @@ Under the owner's master authorisation (D-134 decisions). Details: `docs/reports
    - B4: Play Integrity in STAGING (Q-064);
    - B5: the billing export link.
    - **Phase 12 STAGING is not complete.**
+
+## D-138 — Trusted proxy hops follow the topology, and readiness proves it (F2 of the 2026-11-16 review) · Engineering record
+1. **Finding:** `run.tf` set `STRADING_TRUSTED_PROXY_HOPS = 2` for every non-DEV environment on D-129's assumption of an external load balancer. STAGING Model B has `edge = null` (no load balancer), so its `api` and `admin-api` are reached exactly like DEV: one Google-appended `X-Forwarded-For` entry. With `2`, `core/client_ip.py` finds fewer entries than hops, returns `None`, and **every per-IP limit was silently off** in STAGING (the per-phone, per-user and per-staff limits still applied). Verified read-only on 2026-11-16: both services carried `2`; DEV, whose F1 acceptance passed, carries `1`.
+2. **Fix:** the value is now derived from the topology, `var.edge == null ? "1" : "2"`, so DEV is unchanged and STAGING becomes `1`; an environment that later gets the load balancer gets `2` automatically.
+3. **Readiness check:** `GET /health/ready` resolves the client address of the request it receives (which always arrives through the real proxies: Cloud Run's probes and the uptime check use `/health/live`). If the configured hop count can't resolve it, readiness answers `503` and logs `readiness_check_failed` with `check=client_ip`; the deployment's candidate check therefore refuses a revision whose per-IP limits would be off. Nothing about the request is echoed. Skipped when hops is `0` (local and test). Unit tests cover 1 and 2 hops, a missing header and a malformed entry.
+4. **Apply:** a Terraform change to two running services (new revisions of `api` and `admin-api`), so it needs the owner's authorisation; applied with a targeted plan, never unrestricted.
