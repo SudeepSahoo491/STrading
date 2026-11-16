@@ -18,6 +18,9 @@ dependencies = [
   "google-cloud-storage>=3.4",
   "argon2-cffi>=23.1",
   "cloud-sql-python-connector[asyncpg]>=1.18",
+  # D-139: Key Attestation extension parsing and the Play Integrity decode call.
+  "pyasn1>=0.6",
+  "requests>=2.32",
 ]
 
 [project.optional-dependencies]
@@ -90,7 +93,7 @@ plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*", "docker.*", "google.cloud.*", "defusedxml.*"]
+module = ["testcontainers.*", "docker.*", "google.cloud.*", "defusedxml.*", "pyasn1.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

@@ -77,6 +77,7 @@ Future<void> bootstrap() async {
           loggerProvider.overrideWithValue(logger),
           phoneVerifierProvider.overrideWithValue(phoneVerifier),
           sessionGuardProvider.overrideWith((ref) => ref.watch(sessionManagerProvider)),
+          installationIdReaderProvider.overrideWith((ref) => ref.watch(installationIdProvider).read),
         ],
         child: const StradingRoot(),
       ),

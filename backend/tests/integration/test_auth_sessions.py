@@ -55,6 +55,8 @@ PUBLIC_ROUTES = {
     "/v1/auth/refresh",
     "/v1/auth/referral-preview",
     "/v1/config/public",  # D-119: maintenance mode, read before sign-in
+    "/v1/device/challenge",  # D-139: key enrolment runs before any session exists
+    "/v1/device/register",
 }
 
 

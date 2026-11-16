@@ -14,6 +14,9 @@ abstract final class ApiPaths {
   static const String authRegister = '/v1/auth/register';
   static const String authRefresh = '/v1/auth/refresh';
   static const String authLogout = '/v1/auth/logout';
+  // D-139: hardware device key enrolment (before any session; no proof, no integrity token).
+  static const String deviceChallenge = '/v1/device/challenge';
+  static const String deviceRegister = '/v1/device/register';
   static const String me = '/v1/me';
 
   // HOME (UI_SPEC §4; screen spec §3).

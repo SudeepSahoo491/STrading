@@ -69,6 +69,8 @@ module "env" {
   alert_email         = var.alert_email
   github_deploy_ref   = "refs/heads/main" # DEV-style condition only; STAGING uses staging_deployer
   firebase_project_id = "strading-staging-uniqueid"
+  # D-139: the customer release certificate (public fingerprint, owner keystore D-089).
+  integrity_signing_cert_sha256 = ["D3:E2:B5:8E:35:3C:44:0C:FD:01:F2:4E:56:9B:E8:EE:05:54:75:68:CE:4C:E3:74:00:B8:96:18:26:E0:5C:AA"]
 
   # Model B: the smallest suitable tier, upgraded only when measurements show the need.
   # DEV's identical tier over 3 days with acceptance testing: <= 6 connections, CPU <= 53 %,

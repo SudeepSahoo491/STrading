@@ -66,6 +66,7 @@ from strading.auth.capabilities import (
     load_policy,
 )
 from strading.auth.context import AuthContext
+from strading.auth.device_keys import ProvenKey, proof_invalid
 from strading.auth.firebase import IdentityTokenError, VerifiedPhoneIdentity
 from strading.auth.integrity import MISSING_VERDICT, IntegrityVerdict
 from strading.auth.network_intel import compare
@@ -93,6 +94,7 @@ from strading.db.models.identity import (
     AuthChallenge,
     ConsentRecord,
     Device,
+    DeviceKey,
     RefreshToken,
     User,
     UserAuthIdentity,
@@ -296,6 +298,7 @@ class AuthService:
         nonce: str,
         client: ClientInfo,
         verdict: IntegrityVerdict,
+        device_key: ProvenKey | None = None,
     ) -> SignedIn | RegistrationRequired:
         await self._limit_ip("auth.verify.ip", client.ip)
         identity = await self._verified_identity(firebase_id_token)
@@ -353,7 +356,7 @@ class AuthService:
                 raise AppError(ErrorCode.ACCOUNT_RESTRICTED)
             await self._link_identity(session, user, identity.subject)
             tokens, new_device, session_public_id = await self._open_session(
-                session, user, client, verdict, now
+                session, user, client, verdict, now, device_key
             )
             await record_audit(
                 session,
@@ -387,6 +390,7 @@ class AuthService:
         client: ClientInfo,
         verdict: IntegrityVerdict,
         referral_confirmation: str | None = None,
+        device_key: ProvenKey | None = None,
     ) -> SignedIn:
         await self._limit_ip("auth.register.ip", client.ip)
         now = self._s.clock()
@@ -426,7 +430,7 @@ class AuthService:
                     now=now,
                 )
                 tokens, _, session_public_id = await self._open_session(
-                    session, user, client, verdict, now
+                    session, user, client, verdict, now, device_key
                 )
                 if referral_confirmation is not None:
                     await self._referral_signals(session, user.id, now)
@@ -565,7 +569,13 @@ class AuthService:
             )
 
     # ---- sessions -----------------------------------------------------------------------
-    async def refresh(self, refresh_token: str, *, ip: str | None = None) -> TokenBundle:
+    async def refresh(
+        self,
+        refresh_token: str,
+        *,
+        ip: str | None = None,
+        device_key: ProvenKey | None = None,
+    ) -> TokenBundle:
         now = self._s.clock()
         reuse_detected: str | None = None
         async with self._db.transaction() as session:
@@ -578,6 +588,7 @@ class AuthService:
                         UserSession.id.label("session_id"),
                         UserSession.public_id.label("session_public_id"),
                         UserSession.revoked_at,
+                        UserSession.device_key_id,
                         User.public_id.label("user_public_id"),
                         User.status,
                     )
@@ -591,6 +602,16 @@ class AuthService:
                 raise AppError(ErrorCode.UNAUTHENTICATED)
             if row.revoked_at is not None:
                 raise AppError(ErrorCode.SESSION_REVOKED)
+            if row.device_key_id is not None and (
+                device_key is None or device_key.id != row.device_key_id
+            ):
+                # D-139: the session was opened with an attested key; the refresh token alone,
+                # even if copied, cannot rotate it. The token is not consumed here.
+                security_event(
+                    "device.proof_rejected",
+                    reason="key_not_sessions" if device_key else "proof_missing",
+                )
+                raise proof_invalid()
             if row.rotated_at is not None:
                 # A rotated token came back: it was copied. Revoke the whole session (D-042).
                 await self._revoke(session, row.session_id, "REFRESH_REUSE", now)
@@ -884,6 +905,7 @@ class AuthService:
                         UserSession.id,
                         UserSession.revoked_at,
                         UserSession.step_up_at,
+                        UserSession.device_key_id,
                         User.id.label("user_id"),
                         User.status,
                     )
@@ -905,6 +927,7 @@ class AuthService:
             session_public_id=claims.session_public_id,
             status=row.status,
             step_up_at=row.step_up_at,
+            device_key_id=row.device_key_id,
         )
 
     # ---- account --------------------------------------------------------------------------
@@ -1071,8 +1094,15 @@ class AuthService:
         client: ClientInfo,
         verdict: IntegrityVerdict,
         now: datetime,
+        device_key: ProvenKey | None = None,
     ) -> tuple[TokenBundle, bool, str]:
         await self._replace_sessions(session, user, client, now)
+        if device_key is not None:
+            # D-139: the key belongs to the account signing in with it (re-bound on each
+            # sign-in: one phone may serve one account after another).
+            await session.execute(
+                update(DeviceKey).where(DeviceKey.id == device_key.id).values(user_id=user.id)
+            )
         fingerprint = _installation_hash(client.installation_id)
         device_id = (
             await session.execute(
@@ -1110,6 +1140,7 @@ class AuthService:
                 device_id=device_id,
                 ip_coarse=client.ip_coarse,
                 integrity_verdict=verdict.label,
+                device_key_id=None if device_key is None else device_key.id,
             ),
             constraint="uq_user_sessions_public_id",
         )

@@ -2795,3 +2795,55 @@ Under the owner's master authorisation (D-134 decisions). Details: `docs/reports
 2. **Fix:** the value is now derived from the topology, `var.edge == null ? "1" : "2"`, so DEV is unchanged and STAGING becomes `1`; an environment that later gets the load balancer gets `2` automatically.
 3. **Readiness check:** `GET /health/ready` resolves the client address of the request it receives (which always arrives through the real proxies: Cloud Run's probes and the uptime check use `/health/live`). If the configured hop count can't resolve it, readiness answers `503` and logs `readiness_check_failed` with `check=client_ip`; the deployment's candidate check therefore refuses a revision whose per-IP limits would be off. Nothing about the request is echoed. Skipped when hops is `0` (local and test). Unit tests cover 1 and 2 hops, a missing header and a malformed entry.
 4. **Apply:** a Terraform change to two running services (new revisions of `api` and `admin-api`), so it needs the owner's authorisation; applied with a targeted plan, never unrestricted.
+
+## D-139 — App integrity for the APK: hardware Key Attestation, proof of possession and Play Integrity (Q-064 option C) · Owner decision (2026-11-16) — supersedes D-119 item 7 and SECURITY_MODEL §3.1's "no device binding in V1" (D-065); resolves Q-064
+
+The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md` §10. Distribution is unchanged: customers install the ordinary signed STrading APK. There is no Play Console, no Play Store listing, no Play App Signing, no Google review and no separate security app.
+
+1. **Hardware Key Attestation (every install).**
+   - After installation the app generates an EC P-256 signing key in the Android Keystore. It tries StrongBox first, then the TEE. The key is never exportable.
+   - The key is generated with a server challenge from `POST /v1/device/challenge`: 32 random bytes, stored only as a hash, valid 5 minutes, single use, bound to the installation.
+   - The app sends the certificate chain to `POST /v1/device/register`. The server verifies it as Google documents:
+     - the chain ends at a pinned Google root (the RSA root and "Key Attestation CA1");
+     - every signature verifies;
+     - every certificate is within its validity period, except under the legacy RSA factory root;
+     - nothing in the chain is on Google's status list, refreshed as its `Cache-Control` says;
+     - only the attestation extension nearest the root is trusted (RKP ordering rule);
+     - attestation and KeyMint security levels are both TEE or StrongBox;
+     - the challenge matches;
+     - the bootloader is locked and boot is Verified;
+     - the package is exactly `com.strading.app`, signed with an accepted release certificate;
+     - the OS patch level is at least the policy minimum (202501).
+   - **A software-only chain is never accepted.** No fallback exists.
+2. **Proof of possession (every request).**
+   - Every sign-in, refresh, step-up and session request carries `X-Device-Key` and `X-Device-Proof`.
+   - The proof is an ECDSA signature over the method, path, body digest, time, a single-use `jti` and the key ID.
+   - The server checks it against the key the session was opened with, or for sign-in against the installation's key. Clock window ±60 s. `jti` replay is refused through Redis, fail closed.
+   - A copied refresh token or access token is useless without the hardware key.
+3. **Play Integrity (sign-in, refresh, step-up and the gated money endpoints; Q-066 scope unchanged).**
+   - Standard requests through the Google Cloud project (Cloud-Console path: default verdicts, 10,000 a day).
+   - The token is bound to the request hash and decoded at Google with the service's own identity.
+   - The server requires the STrading package and the request hash, a token at most 300 s old, first use, and `MEETS_DEVICE_INTEGRITY`.
+   - `UNRECOGNIZED_VERSION` is accepted, because it is normal for a sideloaded APK. `UNEVALUATED` is refused.
+   - When Google returns a package name and certificate digest, they must match.
+   - Licensing (`UNLICENSED`) is ignored. It is never treated as tampering.
+4. **Failure policy.**
+   - A cryptographically invalid proof or attestation answers `403 INTEGRITY_CHECK_FAILED` with `reason`:
+     - `DEVICE_KEY_REQUIRED`: no key, expired or revoked. The app re-enrols once.
+     - `DEVICE_PROOF_INVALID`: never answered by re-enrolling.
+     - `ATTESTATION_REJECTED` or `CHALLENGE_INVALID`: the app shows "This device can't be verified" and never loops.
+   - A Google or Redis outage answers `503`. The request is not served, but the session is not revoked and no fraud signal is recorded: an outage is not evidence against the customer.
+   - On refresh and step-up, a failed Play Integrity verdict still revokes the session (B5, unchanged).
+5. **Key lifecycle.**
+   - One active key per installation. Re-enrolment revokes the previous key (`ROTATED`), and sessions bound to it must sign in again.
+   - Keys expire after 30 days and the app re-enrols on demand.
+   - The jobs worker revokes keys whose chain serials appear on Google's status list (`STATUS_LIST`).
+   - Keys are recorded, never deleted.
+   - The consumer API role cannot delete or rewrite keys (migration `0031_device_keys`).
+6. **Excluded devices (residual risk accepted).**
+   - Excluded: unlocked or custom-ROM devices; devices without Google hardware attestation (most Android 7 launches, non-GMS phones); emulators; devices without Google Play services.
+   - Not covered: run-time hooking on a genuine device between Play Integrity checks; Play Protect and device-reputation verdicts, which need Play Console.
+7. **Enforcement order.**
+   - DEV keeps the stub (`stub` mode; a proof is checked once a session has a key).
+   - STAGING and PROD run `play` mode, where the proof is mandatory.
+   - Production enforcement waits for the supervised physical-device test. The compatibility matrix is in the study report §11.

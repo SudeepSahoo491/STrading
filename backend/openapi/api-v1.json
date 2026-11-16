@@ -1444,6 +1444,100 @@
         "title": "DestinationOut",
         "type": "object"
       },
+      "DeviceChallengeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "installation_id": {
+            "format": "uuid",
+            "title": "Installation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id"
+        ],
+        "title": "DeviceChallengeIn",
+        "type": "object"
+      },
+      "DeviceChallengeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "description": "32 random bytes, base64. Single use.",
+            "title": "Challenge",
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "title": "Expires In Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_in_seconds"
+        ],
+        "title": "DeviceChallengeOut",
+        "type": "object"
+      },
+      "DeviceRegisterIn": {
+        "additionalProperties": false,
+        "properties": {
+          "chain": {
+            "description": "The Android Keystore attestation certificate chain, DER as base64, leaf first.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 2,
+            "title": "Chain",
+            "type": "array"
+          },
+          "challenge": {
+            "maxLength": 64,
+            "minLength": 40,
+            "title": "Challenge",
+            "type": "string"
+          },
+          "installation_id": {
+            "format": "uuid",
+            "title": "Installation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "challenge",
+          "chain"
+        ],
+        "title": "DeviceRegisterIn",
+        "type": "object"
+      },
+      "DeviceRegisterOut": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "security_level": {
+            "description": "1 = TEE, 2 = StrongBox (never software).",
+            "title": "Security Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key_id",
+          "expires_at",
+          "security_level"
+        ],
+        "title": "DeviceRegisterOut",
+        "type": "object"
+      },
       "DiscoveryOut": {
         "additionalProperties": false,
         "properties": {
@@ -6176,6 +6270,54 @@
         "title": "SuccessEnvelope[DestinationOut]",
         "type": "object"
       },
+      "SuccessEnvelope_DeviceChallengeOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DeviceChallengeOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[DeviceChallengeOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_DeviceRegisterOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DeviceRegisterOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[DeviceRegisterOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_DiscoveryOut_": {
         "additionalProperties": false,
         "properties": {
@@ -9219,7 +9361,7 @@
     },
     "/v1/auth/refresh": {
       "post": {
-        "description": "Rotate the refresh token (30 days from each rotation). Reusing an old one ends the\nwhole session; a failed integrity verdict revokes it (B5). Rate limited per IP address\n(B6): over the limit the answer is `429 RATE_LIMITED` with `retry_after_seconds`, before\nany token is read, so the presented refresh token stays valid.",
+        "description": "Rotate the refresh token (30 days from each rotation). Reusing an old one ends the\nwhole session; a failed integrity verdict revokes it (B5). Rate limited per IP address\n(B6): over the limit the answer is `429 RATE_LIMITED` with `retry_after_seconds`, before\nany token is read, so the presented refresh token stays valid. The request must prove\npossession of the device key the session was opened with (D-139).",
         "operationId": "refresh_v1_auth_refresh_post",
         "parameters": [
           {
@@ -10816,6 +10958,190 @@
         "summary": "Content",
         "tags": [
           "owned-things"
+        ]
+      }
+    },
+    "/v1/device/challenge": {
+      "post": {
+        "description": "A fresh attestation challenge for one installation (D-139). The app passes it to\n``KeyGenParameterSpec.setAttestationChallenge`` and registers the resulting chain.",
+        "operationId": "challenge_v1_device_challenge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceChallengeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_DeviceChallengeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Challenge",
+        "tags": [
+          "device"
+        ]
+      }
+    },
+    "/v1/device/register": {
+      "post": {
+        "description": "Register the installation's attested key. The chain must prove TEE or StrongBox, a locked\nbootloader with verified boot, this package signed with the release certificate and a\nrecent patch level, and must end at a Google attestation root with nothing revoked. The\ninstallation's previous key is revoked. `403 INTEGRITY_CHECK_FAILED` otherwise.",
+        "operationId": "register_v1_device_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegisterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_DeviceRegisterOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "device"
         ]
       }
     },

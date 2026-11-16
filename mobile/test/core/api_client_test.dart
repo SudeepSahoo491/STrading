@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -11,8 +12,11 @@ import 'package:strading/core/network/api_client.dart';
 import 'package:strading/core/network/api_failure.dart';
 import 'package:strading/core/network/connectivity.dart';
 import 'package:strading/core/network/idempotency.dart';
+import 'package:strading/core/security/device_key.dart';
 import 'package:strading/core/security/integrity.dart';
 import 'package:strading/core/security/token_store.dart';
+
+import 'device_key_test.dart' show FakeSigner;
 
 class _Tokens implements AccessTokenSource {
   _Tokens(this.token);
@@ -21,6 +25,16 @@ class _Tokens implements AccessTokenSource {
 
   @override
   Future<String?> accessToken() async => token;
+}
+
+class _RecordingIntegrity implements IntegrityProvider {
+  final List<String> bindings = [];
+
+  @override
+  Future<String?> tokenFor({required String requestBinding}) async {
+    bindings.add(requestBinding);
+    return 'tok';
+  }
 }
 
 class _Reachability implements ReachabilityReporter {
@@ -56,6 +70,8 @@ void main() {
     IntegrityProvider? integrity,
     RetryPolicy retry = const RetryPolicy(delays: [Duration.zero, Duration.zero]),
     Duration timeout = const Duration(seconds: 5),
+    DeviceProof? deviceProof,
+    Future<void> Function()? enrol,
   }) {
     return ApiClient(
       httpClient: inner,
@@ -67,6 +83,8 @@ void main() {
       readRetry: retry,
       timeout: timeout,
       sleep: (_) async {},
+      deviceProof: deviceProof,
+      enrol: enrol,
     );
   }
 
@@ -193,7 +211,61 @@ void main() {
       expect(requests.last.headers.containsKey('X-Integrity-Token'), isFalse);
     });
 
-    test('staging/production send no integrity token (Q-064 unresolved, backend fails closed)', () async {
+    test('the integrity token is bound to the request hash of method, path and body (D-139)', () async {
+      final integrity = _RecordingIntegrity();
+      final api = client(respond((_) => _json(200, _ok(null))), integrity: integrity);
+      await api.send('POST', '/v1/auth/refresh', body: {'refresh_token': 'x'}, authenticated: false, integrity: true);
+      expect(integrity.bindings.single, ApiClient.requestHash('POST', '/v1/auth/refresh', requests.last.bodyBytes));
+      expect(requests.last.headers['X-Integrity-Token'], 'tok');
+    });
+
+    test('authenticated and integrity requests carry the device proof; device enrolment does not', () async {
+      final signer = FakeSigner(spki: Uint8List.fromList(List<int>.filled(91, 7)));
+      final api = client(respond((_) => _json(200, _ok({'challenge': 'x'}))), deviceProof: DeviceProof(signer));
+      await api.get('/v1/me');
+      expect(requests.last.headers['X-Device-Key'], DeviceProof.keyIdOf(signer.spki!));
+      expect(requests.last.headers['X-Device-Proof']!.split('.'), hasLength(3));
+      await api.send('POST', '/v1/auth/start', body: {'phone': '+91'}, authenticated: false, integrity: true);
+      expect(requests.last.headers.containsKey('X-Device-Proof'), isTrue);
+      await api.send('POST', '/v1/device/challenge', body: {'installation_id': 'i'}, authenticated: false);
+      expect(requests.last.headers.containsKey('X-Device-Key'), isFalse);
+      expect(requests.last.headers.containsKey('X-Integrity-Token'), isFalse);
+      // The signed body is exactly the body sent.
+      expect(signer.signed, hasLength(2));
+    });
+
+    test('DEVICE_KEY_REQUIRED enrols once and resends once; other refusals do not', () async {
+      var enrolments = 0;
+      var calls = 0;
+      final api = client(
+        respond((_) {
+          calls++;
+          return calls == 1
+              ? _json(403, _err('INTEGRITY_CHECK_FAILED', extra: {'reason': 'DEVICE_KEY_REQUIRED'}))
+              : _json(200, _ok({'ok': true}));
+        }),
+        enrol: () async => enrolments++,
+      );
+      expect((await api.get('/v1/me')).object['ok'], isTrue);
+      expect(enrolments, 1);
+
+      calls = 0;
+      final refused = client(
+        respond((_) => _json(403, _err('INTEGRITY_CHECK_FAILED', extra: {'reason': 'DEVICE_KEY_REQUIRED'}))),
+        enrol: () async => enrolments++,
+      );
+      await expectLater(refused.get('/v1/me'), throwsA(isA<ApiFailure>()));
+      expect(enrolments, 2, reason: 'one enrolment, then the failure is returned (no loop)');
+
+      final invalid = client(
+        respond((_) => _json(403, _err('INTEGRITY_CHECK_FAILED', extra: {'reason': 'DEVICE_PROOF_INVALID'}))),
+        enrol: () async => enrolments++,
+      );
+      await expectLater(invalid.get('/v1/me'), throwsA(isA<ApiFailure>()));
+      expect(enrolments, 2, reason: 'an invalid proof is never answered by re-enrolling');
+    });
+
+    test('a build without a Play Integrity provider sends no integrity token (backend fails closed)', () async {
       final api = client(respond((_) => _json(200, _ok(null))), integrity: const UnavailableIntegrityProvider());
       await api.send('POST', '/v1/auth/refresh', body: {}, authenticated: false, integrity: true);
       expect(requests.last.headers.containsKey('X-Integrity-Token'), isFalse);

@@ -326,8 +326,46 @@ def test_missing_settings_make_auth_unavailable_and_are_named_only(
     assert "STRADING_ACCESS_TOKEN_SIGNING_KEY" in problems
     assert "STRADING_FIREBASE_PROJECT_ID" in problems
     assert any("invalid" in p for p in problems)
-    assert any("STRADING_INTEGRITY_MODE" in p for p in problems)
+    # D-139: ``play`` mode has a verifier now; it needs the app signing certificate digests.
+    assert "STRADING_INTEGRITY_SIGNING_CERT_SHA256" in problems
     assert secret_looking not in caplog.text
+
+
+def test_device_proof_is_mandatory_in_play_mode_and_can_only_be_tightened() -> None:
+    stub, _ = build_auth_services(
+        Settings(
+            env="test",
+            integrity_mode="stub",
+            firebase_project_id="demo-x",
+            firebase_auth_emulator=True,
+        )
+    )  # type: ignore[arg-type]
+    strict, _ = build_auth_services(
+        Settings(
+            env="test",
+            integrity_mode="stub",
+            firebase_project_id="demo-x",
+            firebase_auth_emulator=True,
+            device_proof_required=True,
+        )
+    )  # type: ignore[arg-type]
+    fingerprint = ":".join(["AB"] * 32)
+    play, _ = build_auth_services(
+        Settings(
+            env="test",
+            integrity_mode="play",
+            firebase_project_id="demo-x",
+            firebase_auth_emulator=True,
+            integrity_signing_cert_sha256=(fingerprint,),
+            device_proof_required=False,
+        )
+    )  # type: ignore[arg-type]
+    assert stub is not None
+    assert strict is not None
+    assert play is not None
+    assert not stub.device_proof_required
+    assert strict.device_proof_required
+    assert play.device_proof_required
 
 
 # -------------------------------------------------------------------------- capabilities
