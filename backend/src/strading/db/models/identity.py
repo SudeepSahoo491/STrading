@@ -20,10 +20,12 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     SmallInteger,
     String,
@@ -31,7 +33,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import CITEXT, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from strading.db.base import Base
@@ -158,6 +160,10 @@ class UserSession(Base):
     revoke_reason: Mapped[str | None] = mapped_column(String(32))
     ip_coarse: Mapped[str | None] = mapped_column(String(64))
     integrity_verdict: Mapped[str | None] = mapped_column(String(32))
+    # D-139: the attested device key this session's requests must prove possession of.
+    device_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("core.device_keys.id"), index=True
+    )
 
 
 class RefreshToken(Base):
@@ -218,3 +224,68 @@ class ConsentRecord(Base):
     document_version: Mapped[str] = mapped_column(String(32))
     accepted_at: Mapped[datetime] = _now()
     ip_coarse: Mapped[str | None] = mapped_column(String(64))
+
+
+# ---- D-139: hardware-backed device keys (Q-064 option C) -----------------------------------
+DEVICE_KEY_REVOKE_REASONS = ("ROTATED", "STATUS_LIST", "EXPIRED", "USER_REVOKED", "ADMIN")
+DEVICE_KEY_ROOT_KINDS = ("RSA_FACTORY", "EC_CA1")
+
+
+class DeviceAttestationChallenge(Base):
+    """A single-use challenge for one installation. Only its hash is stored."""
+
+    __tablename__ = "device_attestation_challenges"
+    __table_args__ = (
+        Index("ix_device_attestation_challenges_installation", "installation_id", "expires_at"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    installation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    challenge_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DeviceKey(Base):
+    """One attested key per installation (the previous one is revoked ``ROTATED``)."""
+
+    __tablename__ = "device_keys"
+    __table_args__ = (
+        CheckConstraint(_in("revoke_reason", DEVICE_KEY_REVOKE_REASONS), name="revoke_reason"),
+        CheckConstraint(
+            "(revoked_at IS NULL) = (revoke_reason IS NULL)", name="revocation_complete"
+        ),
+        CheckConstraint(_in("root_kind", DEVICE_KEY_ROOT_KINDS), name="root_kind"),
+        CheckConstraint("attestation_security_level IN (1, 2)", name="attestation_level"),
+        CheckConstraint("keymint_security_level IN (1, 2)", name="keymint_level"),
+        Index("ix_device_keys_installation_id", "installation_id"),
+        Index("ix_device_keys_user_id", "user_id"),
+        Index(
+            "uq_device_keys_installation_active",
+            "installation_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    key_id: Mapped[str] = mapped_column(String(64), unique=True)
+    installation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("core.users.id"))
+    public_key_spki: Mapped[bytes] = mapped_column(LargeBinary)
+    attestation_version: Mapped[int] = mapped_column(Integer)
+    attestation_security_level: Mapped[int] = mapped_column(SmallInteger)
+    keymint_security_level: Mapped[int] = mapped_column(SmallInteger)
+    verified_boot_state: Mapped[int] = mapped_column(SmallInteger)
+    device_locked: Mapped[bool] = mapped_column(Boolean)
+    os_patch_level: Mapped[int] = mapped_column(Integer)
+    chain_serials: Mapped[list[str]] = mapped_column(ARRAY(String(64)))
+    root_kind: Mapped[str] = mapped_column(String(16))
+    verified_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoke_reason: Mapped[str | None] = mapped_column(String(32))

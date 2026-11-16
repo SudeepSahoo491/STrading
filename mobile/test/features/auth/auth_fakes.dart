@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -10,6 +11,7 @@ import 'package:strading/core/config/app_config.dart';
 import 'package:strading/core/logging/app_logger.dart';
 import 'package:strading/core/network/pinning.dart';
 import 'package:strading/core/providers.dart';
+import 'package:strading/core/security/device_key.dart';
 import 'package:strading/core/security/secure_store.dart';
 import 'package:strading/core/security/token_store.dart';
 import 'package:strading/features/auth/application/auth_providers.dart';
@@ -150,6 +152,7 @@ class AuthHarness {
                   apiBaseUrl: 'https://api.example.test',
                   // Staging/production need two pins; the HTTP client is a fake here.
                   pinning: const PinningPolicy(trustedCertificateAssets: ['pins/primary.pem', 'pins/backup.pem']),
+                  cloudProjectNumber: '1059947366395',
                 ),
         ),
         httpClientProvider.overrideWithValue(backend.client),
@@ -165,6 +168,9 @@ class AuthHarness {
         ),
         phoneVerifierProvider.overrideWithValue(verifier),
         sessionGuardProvider.overrideWith((ref) => ref.watch(sessionManagerProvider)),
+        installationIdReaderProvider.overrideWith((ref) => ref.watch(installationIdProvider).read),
+        // The Keystore is a native channel; widget tests run without a device key (D-139).
+        deviceKeySignerProvider.overrideWithValue(NoDeviceKey()),
         clockProvider.overrideWithValue(() => _now),
         ...overrides,
       ],
@@ -187,4 +193,19 @@ class AuthHarness {
   }
 
   void dispose() => container.dispose();
+}
+
+/// No device key enrolled: requests carry no proof headers (the local backend stub accepts that).
+class NoDeviceKey implements DeviceKeySigner {
+  @override
+  Future<Uint8List?> publicKey() async => null;
+
+  @override
+  Future<List<Uint8List>> generate(Uint8List challenge) async => throw const DeviceKeyUnavailable('UNSUPPORTED');
+
+  @override
+  Future<Uint8List> sign(Uint8List message) async => throw const DeviceKeyUnavailable('NO_KEY');
+
+  @override
+  Future<void> delete() async {}
 }

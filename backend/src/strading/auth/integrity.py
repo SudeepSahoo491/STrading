@@ -5,9 +5,11 @@ refresh and step-up. P3 builds the interface and a **development stub**:
 
 * ``StubIntegrityVerifier`` accepts exactly the token ``stub-pass`` and rejects everything
   else, including a missing token. Settings refuse the stub outside local/test/dev.
-* The real verifier decodes tokens through Google's Play Integrity API. It needs a cloud
-  identity (workload identity), so it arrives with the cloud setup (P12). Until then the
-  ``play`` mode has no verifier, and authentication endpoints stay unavailable (fail closed).
+* The real verifier (``play`` mode, D-139) is ``strading.auth.play_integrity.
+  PlayIntegrityVerifier``: it decodes tokens through Google's Play Integrity API with the
+  service's cloud identity. Without the app's signing-certificate digests it is not built and
+  authentication stays unavailable (fail closed). ``binding`` is the request hash the app
+  bound into the token (``play_integrity.request_hash``).
 """
 
 from __future__ import annotations

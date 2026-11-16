@@ -2,7 +2,9 @@
 
 **Date:** 2026-11-13. **Authorisation:** the owner's master authorisation "Complete Phase 12 STAGING end-to-end" (D-134 decisions). **Branch:** `feature/p12-staging-preparation`.
 
-**Status: infrastructure provisioned and verified. The first deployment and acceptance are BLOCKED on owner actions (§6).** **Phase 12 STAGING is NOT complete.**
+**Status:** infrastructure provisioned and verified.
+
+**Update 2026-11-15 (§9):** migrations 0001–0029 now run in STAGING and the restore drill PASSED. The application can't become ready until an integrity verifier exists (**Q-064 BLOCKED**), so traffic was never moved. **Phase 12 STAGING is NOT complete.**
 
 **Not touched:**
 - No real SMS was sent.
@@ -204,3 +206,95 @@ https://console.cloud.google.com/billing/017F27-C90937-6B4991/export → **BigQu
 4. the final report.
 
 The environment is otherwise frozen: no further changes without your instruction.
+
+---
+
+## 9. Update, 2026-11-15: free CI runner, the first gated deployment, the restore drill
+
+**Authorisation:** the owner's brief "Phase 12 STAGING completion, free CI/CD alternative, APK-only security and website decisions" (2026-11-15).
+
+### 9.1 GitHub Actions without hosted minutes
+- **Self-hosted runner smoke test (run 43722323182): PASS.**
+  - GitHub started a job on a **repository-scoped, single-use (JIT, ephemeral) self-hosted runner**, despite the account's hosted-minutes block.
+  - The run timing API reports `billable: {}`.
+  - The runner removed itself after one job.
+- **The runner:**
+  - a disposable container from GitHub's official image `ghcr.io/actions/actions-runner:2.338.2`, plus only `python3`, `git`, `gh` and `jq`;
+  - nothing mounted: no Docker socket, no keys or home folders, and no cloud credentials;
+  - the JIT configuration lives only in the starting process's environment and is never printed or stored.
+- **Workflow change**, PR #27 → `develop`, PR #28 → `main`:
+  - Only `runs-on` changed, to `[self-hosted, linux, x64, strading-ephemeral]`.
+  - Unchanged: the gate (`main`, `workflow_dispatch`, actor 230702542), the permissions and the Workload Identity condition.
+  - Validated with actionlint locally. `[skip ci]` was used, so no hosted runs.
+- **Gate bug found and fixed** (PR #29 → `develop`, PR #30 → `main` `396287b`):
+  - The Artifact Analysis step read `discovered.analysisStatus`; gcloud's v1 output names it `discovery`. So a finished scan was never seen and every deploy would time out.
+  - The fix accepts either name. Anything else still fails closed, and the vulnerability rule is unchanged.
+  - Tested with the workflow's exact code: the real STAGING scans give FINISHED_SUCCESS with 0 fixable CRITICAL or HIGH, and a synthetic fixable HIGH is blocked.
+
+### 9.2 Deployment of DEV's accepted `a5065ba` (run 43724297286, self-hosted, `billable: {}`)
+
+| Step | Result |
+|---|---|
+| Source: a `develop` ancestor; backend-ci push run 43259520475 with deploy-dev **success** | PASS |
+| Workload Identity: owner actor, `main`, `workflow_dispatch`, `deploy-staging.yml` → STAGING deployer | PASS |
+| Copy by digest (`backend` index `ab0a95…`, linux/amd64 `1602b1…`; `media` `1b5fb4…` → `d9a17f…`, the same digests DEV runs) | PASS |
+| Artifact Analysis: 0 fixable CRITICAL or HIGH (one CRITICAL ffmpeg CVE has no Debian fix yet) | PASS |
+| `migrate` (0001 → `0029_customer_credentials`) and `clamav-mirror` | PASS |
+| No-traffic candidates (tag `c-a5065ba5770a`), all four Ready | PASS |
+| `check_candidates`: api `/health/ready` | **FAIL, 503** |
+| Traffic | **Not moved** (STAGING still serves the placeholder) |
+
+**Cause (correct fail-closed behaviour, not a deployment fault):**
+- STAGING runs `STRADING_INTEGRITY_MODE=play`, and no Play Integrity verifier exists yet (`auth/services.py::_integrity`).
+- So authentication is unavailable and the readiness check `auth` fails.
+- Switching STAGING to `stub` would bypass integrity, so it was **not** done.
+- Deploy #2 (`7449106`), the rollback drill and the Super Admin bootstrap are therefore **BLOCKED by Q-064**.
+- Both sources were checked as safe to promote: retained digests, and identical migrations 0001–0029.
+
+### 9.3 Backup restore drill: PASS
+1. An on-demand backup was taken of `strading-staging-pg` (after the migrations).
+2. It was restored into a **new temporary** instance, `strading-staging-restore-drill`: db-f1-micro, no authorized networks, encrypted connections only.
+3. Read through the Cloud SQL proxy, the restored database showed:
+   - Alembic head `0029_customer_credentials`;
+   - 129 tables (audit 4, core 98, ledger 21, ops 5, public 1);
+   - all STAGING IAM database users and roles;
+   - 0 customers, as expected.
+4. The temporary instance was **deleted**.
+
+The real instance was untouched (RUNNABLE, deletion protection on). A temporary password existed only on the deleted instance.
+
+### 9.4 Read-only verification
+
+| Check | Status |
+|---|---|
+| `main` `396287b` = `develop` `93f2124` tree; worktrees clean | PASS |
+| Terraform plan on the real STAGING state | PASS: **no changes** |
+| Seven secrets: one enabled version each, CMEK; values never read | PASS |
+| STAGING-only identities, database (IAM authentication), Valkey, buckets and Firebase project | PASS |
+| IAP: Super Admin Android client `…lt6fp2bs…` in admin-api's programmatic clients | PASS |
+| IAP: the custom Web OAuth client (`…l7qsgjf74…`) on admin-api | **FAIL (changed by the owner's update)** |
+| Firebase: release SHA-1/SHA-256 on both STAGING apps; no Web App | PASS |
+| Billing export: `strading-dev-uniqueid:billing_export`, Standard usage table only | PASS |
+
+**About the IAP Web OAuth client:**
+- On 2026-11-13 it was present on admin-api, with its secret.
+- On 2026-11-15 admin-api's IAP OAuth settings hold only `programmaticClients`, so the custom client ID and secret were cleared. This is how `gcloud iap settings set` behaves; it happened in DEV on 2026-11-11 too.
+- **Owner action:** re-enter the custom OAuth client in the IAP console for admin-api. Then confirm read-only that the programmatic client is still listed.
+- It was not changed by Claude: the owner's console settings are read-only.
+
+### 9.5 Acceptance status
+
+| Area | Status |
+|---|---|
+| Self-hosted, free CI path | PASS |
+| Image promotion by digest, scan gate, migrations | PASS |
+| Candidate readiness, traffic, deploy #2, rollback and roll-forward drill | **BLOCKED** (Q-064) |
+| Backup restore drill | PASS |
+| Super Admin bootstrap | **BLOCKED** (needs the deployed api and admin-api, and the IAP Web OAuth re-entry) |
+| IAP anonymous refusal (admin-api answers 302 to an anonymous request) | PASS (placeholder) |
+| IAP owner access, wrong-account refusal | **BLOCKED** (needs the Web OAuth re-entry and a deployed admin-api) |
+| DEV-token refusal, IDOR, Valkey and rate-limit isolation, F6 burst, uploads, ClamAV, error shapes (live) | **BLOCKED** (Q-064; covered in CI meanwhile) |
+| Customer app sign-in and integrity-gated operations; physical device | **BLOCKED** (Q-064) |
+| Real SMS | 0 sent |
+
+Q-064 study and proof of concept: branch `poc/q064-key-attestation`, report `PHASE_12_Q064_KEY_ATTESTATION_STUDY.md`. The recommendation needs the owner's decision.

@@ -30,6 +30,8 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/auth/start",
         "/v1/auth/verify",
         "/v1/auth/register",
+        "/v1/device/challenge",
+        "/v1/device/register",
         "/v1/auth/refresh",
         "/v1/auth/logout",
         "/v1/auth/sessions",
@@ -46,6 +48,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/web/auth/referral-preview",
         "/v1/web/auth/register",
         "/v1/web/auth/sign-in",
+        "/v1/web/auth/password/recover",
         # P4: products, uploads and rights (D-047 item 1). /report arrived in P8 (D-048).
         "/v1/products",
         "/v1/uploads",

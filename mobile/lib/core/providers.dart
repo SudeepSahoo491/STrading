@@ -14,6 +14,8 @@ import 'media/protected_store.dart';
 import 'network/api_client.dart';
 import 'network/connectivity.dart';
 import 'security/account_snapshot.dart';
+import 'security/device_enrolment.dart';
+import 'security/device_key.dart';
 import 'security/integrity.dart';
 import 'security/platform_security.dart';
 import 'security/secure_store.dart';
@@ -51,7 +53,27 @@ final sessionCleanupProvider = Provider<SessionCleanup>(
 );
 
 final integrityProvider = Provider<IntegrityProvider>(
-  (ref) => integrityProviderFor(ref.watch(appConfigProvider).environment),
+  (ref) => integrityProviderFor(ref.watch(appConfigProvider), logger: ref.watch(loggerProvider)),
+);
+
+/// The hardware-backed device key and its proof of possession (D-139).
+final deviceKeySignerProvider = Provider<DeviceKeySigner>((ref) => const PlatformDeviceKey());
+
+final deviceProofProvider = Provider<DeviceProof>((ref) => DeviceProof(ref.watch(deviceKeySignerProvider)));
+
+/// The installation ID (owned by the auth feature); bootstrap points it at the real store.
+final installationIdReaderProvider = Provider<Future<String> Function()>(
+  (ref) => throw StateError('installationIdReaderProvider must be overridden at bootstrap.'),
+);
+
+/// Enrolment runs on demand: the API client calls it when the server asks for a device key.
+final Provider<DeviceEnrolment> deviceEnrolmentProvider = Provider<DeviceEnrolment>(
+  (ref) => DeviceEnrolment(
+    api: ref.watch(apiClientProvider),
+    signer: ref.watch(deviceKeySignerProvider),
+    installationId: ref.watch(installationIdReaderProvider),
+    logger: ref.watch(loggerProvider),
+  ),
 );
 
 /// The session side of the API client (refresh after an expired access token, end of
@@ -60,7 +82,7 @@ final sessionGuardProvider = Provider<SessionGuard?>((ref) => null);
 
 final platformSecurityProvider = Provider<PlatformSecurity>((ref) => PlatformSecurity());
 
-final apiClientProvider = Provider<ApiClient>(
+final Provider<ApiClient> apiClientProvider = Provider<ApiClient>(
   (ref) => ApiClient(
     httpClient: ref.watch(httpClientProvider),
     config: ref.watch(appConfigProvider),
@@ -69,6 +91,10 @@ final apiClientProvider = Provider<ApiClient>(
     reachability: ref.watch(connectivityProvider.notifier),
     logger: ref.watch(loggerProvider),
     sessionGuard: () => ref.read(sessionGuardProvider),
+    deviceProof: ref.watch(deviceProofProvider),
+    enrol: () async {
+      await ref.read(deviceEnrolmentProvider).enrol();
+    },
   ),
 );
 

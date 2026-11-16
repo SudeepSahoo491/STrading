@@ -4,7 +4,8 @@ The browser proves the phone with Google/Firebase Phone Authentication (the offi
 reCAPTCHA app verification) and sends only the Firebase ID token; the backend verifies it like
 the app's. These routes never issue a session or set a cookie, carry no Play Integrity token
 (a browser has none) and are rate limited per IP and per phone. There is no password-reset
-route (Q-072). The customer app is unchanged: it signs in with the phone code (D-044).
+route other than the owner's phone-code recovery with a hold (Q-072). The customer app is
+unchanged: it signs in with the phone code (D-044).
 """
 
 from __future__ import annotations
@@ -189,3 +190,35 @@ async def sign_in(
     return success(
         WebSignedInOut(app_download_url=request.app.state.settings.customer_apk_download_url)
     )
+
+
+class WebRecoverIn(StrictModel):
+    firebase_id_token: FirebaseToken
+    password: Password
+    password_confirmation: Password
+
+
+class WebRecoveredOut(StrictModel):
+    recovered: Literal[True] = True
+    # Payment destinations cannot change for this many hours (the recovery hold).
+    hold_hours: int
+
+
+@router.post(
+    "/password/recover", response_model=SuccessEnvelope[WebRecoveredOut], responses=_ERRORS
+)
+async def recover_password(
+    body: WebRecoverIn, request: Request, response: Response, service: Service
+) -> SuccessEnvelope[WebRecoveredOut]:
+    """Owner decision Q-072: a freshly verified phone code replaces an existing website password.
+    Limited per IP and per phone, audited, announced in the Message Box, and followed by a hold
+    on the account's payment destinations. A phone code alone is weaker than multi-factor
+    recovery (phone numbers are reassigned); the hold and the notice limit the damage."""
+    hold_hours = await service.recover_password(
+        firebase_id_token=body.firebase_id_token,
+        password=body.password,
+        password_confirmation=body.password_confirmation,
+        ip=client_ip(request),
+    )
+    _no_store(response)
+    return success(WebRecoveredOut(hold_hours=hold_hours))

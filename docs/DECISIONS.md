@@ -2747,3 +2747,103 @@ Under the owner's master authorisation (D-134 decisions). Details: `docs/reports
    - B4: Play Integrity in STAGING (Q-064);
    - B5: the billing export link.
    - **Phase 12 STAGING is not complete.**
+
+## D-136 — Website owner decisions: phone-code password recovery with a hold, cautious earnings wording, a disabled Telegram button, one account across website and app · Owner decisions (2026-11-15) — amends D-131/D-133 (Q-072 "no reset"), C-017, Q-075, Q-076
+1. **Q-072, password recovery:**
+   - The website recovers a password with a fresh Firebase phone code. Email OTP is a future second factor and is not built; no other recovery factor is invented.
+   - `POST /v1/web/auth/password/recover` replaces an **existing** website password only. App-only accounts still get none from a code.
+   - Safeguards:
+     - the Firebase token must be ≤ 5 minutes old;
+     - per-IP limits, and `STRADING_WEB_RECOVERY_LIMIT_PER_PHONE_PER_DAY` (3);
+     - an audit record `auth.website_password_recovered` (method and hold end only; no secret, no phone);
+     - the Message Box notice `PASSWORD_RECOVERED_ALERT` (SECURITY);
+     - a **recovery hold** (`STRADING_WEB_RECOVERY_HOLD_HOURS`, 72) recorded append-only in `core.account_recovery_holds`, during which adding, removing, re-activating or re-assigning payment destinations is refused (`409`).
+   - Website sessions: none exist. App sessions are unchanged, because the website password is not an app credential (D-044).
+   - **Residual risk:** a reassigned number can reset the website password. This is weaker than multi-factor recovery and is accepted by the owner. The legal and security review stays visible in Q-072.
+   - Migration `0030_web_password_recovery` is additive: it allows the `PHONE_RECOVERY` source and adds the hold table, where the API role may only SELECT and INSERT.
+2. **C-017, earnings wording:**
+   - The heading "Earn up to ₹10,000/day" is removed; the heading is now "Sell licensed digital products".
+   - The owner's line is shown: "Some sellers may earn up to ₹10,000 in a day through successful sales. Actual earnings depend on demand, completed sales and other factors, and are not guaranteed."
+   - Not legally approved; the website stays off.
+3. **Q-075, Telegram:** a premium, softly glowing Telegram button, visibly disabled (`disabled`, no `href`, no handler, `pointer-events: none`), with no "available soon" wording. It is enabled only with the owner's real link. The APK hint no longer says "available soon".
+4. **Q-076, one account:**
+   - Website registration and app sign-in share one canonical account: the `FIREBASE_PHONE` identity, Firebase UID and phone-hash uniqueness.
+   - A referral is attached only inside the registration transaction, from a server-issued, ticket-bound confirmation, and can't be attached or replaced later (no ticket exists for a registered phone).
+   - Tests prove the same public ID and referral after app sign-in, and exactly one account under concurrent website and app registration.
+5. **Fix found while testing:** the local and test in-memory rate limiter pruned keys by the current call's window, so an hourly bucket reset a daily one. Each key now expires with its own window. Redis, used in STAGING and production, was never affected.
+6. **Not done here:** no DNS, no public website, no deployment. The site stays behind `STRADING_PUBLIC_SITE_ENABLED` (off in STAGING).
+7. **F1 of the 2026-11-16 review (race):** a recovery that starts a hold and a destination change that checks for one are serialised with a transaction-scoped advisory lock on the account (`customer_auth/holds.py::lock_account_for_hold`, keyed on the user ID; the consumer role has no `UPDATE` right on `core.users`, so a row lock is not available). Whichever commits first, the other sees its result; proven by a forced-interleaving test.
+
+## D-137 — STAGING deploys on a free, single-use self-hosted runner; the first gated deployment stops at readiness (Q-064) · Engineering record under the owner's 2026-11-15 brief
+1. **Runner:**
+   - GitHub-hosted minutes are unavailable to the account, and the owner won't pay.
+   - `deploy-staging` now runs on `[self-hosted, linux, x64, strading-ephemeral]`: a repository-scoped **JIT, single-use** runner in a disposable container (`ghcr.io/actions/actions-runner:2.338.2` plus python3, git, gh and jq). It has no mounts, no Docker socket and no cloud credentials, and the JIT configuration is never printed or stored.
+   - Smoke run 43722323182: `billable: {}`, and the runner was auto-removed.
+   - The gate is unchanged: `main`, `workflow_dispatch`, actor 230702542, and the Workload Identity condition.
+   - Promotion: PR #27 and #28 with `[skip ci]` (workflow-only, validated by actionlint locally).
+2. **Gate fix:** the Artifact Analysis status is read from gcloud's v1 field `discovery`; the older `discovered` is still accepted, and anything else fails closed (PR #29 and #30, `main` `396287b`). Tested on the real scans and on a synthetic fixable HIGH.
+3. **First gated deployment** (run 43724297286, source `a5065ba`):
+   - Passed: source verification, WIF, copy by digest (the same linux/amd64 digests DEV runs), the scan gate (0 fixable CRITICAL or HIGH), migrations 0001–0029 and the ClamAV mirror, and no-traffic candidates (Ready).
+   - Failed: `check_candidates`, with api `/health/ready` 503 (`auth`), because `STRADING_INTEGRITY_MODE=play` has no verifier.
+   - **Traffic not moved.** Not switched to `stub` (that would bypass integrity).
+   - Deploy #2, the rollback drill and the bootstrap wait for Q-064.
+4. **Restore drill PASS:** an on-demand backup was restored into a temporary instance (0029, 129 tables, IAM users present), then the instance was deleted. The real instance was untouched.
+5. **Found read-only:** admin-api's IAP custom Web OAuth client and secret are no longer set after the owner's 2026-11-15 IAP update; the programmatic Android client is present. The owner re-enters the Web OAuth client in the console. Claude doesn't change IAP settings.
+
+## D-138 — Trusted proxy hops follow the topology, and readiness proves it (F2 of the 2026-11-16 review) · Engineering record
+1. **Finding:** `run.tf` set `STRADING_TRUSTED_PROXY_HOPS = 2` for every non-DEV environment on D-129's assumption of an external load balancer. STAGING Model B has `edge = null` (no load balancer), so its `api` and `admin-api` are reached exactly like DEV: one Google-appended `X-Forwarded-For` entry. With `2`, `core/client_ip.py` finds fewer entries than hops, returns `None`, and **every per-IP limit was silently off** in STAGING (the per-phone, per-user and per-staff limits still applied). Verified read-only on 2026-11-16: both services carried `2`; DEV, whose F1 acceptance passed, carries `1`.
+2. **Fix:** the value is now derived from the topology, `var.edge == null ? "1" : "2"`, so DEV is unchanged and STAGING becomes `1`; an environment that later gets the load balancer gets `2` automatically.
+3. **Readiness check:** `GET /health/ready` resolves the client address of the request it receives (which always arrives through the real proxies: Cloud Run's probes and the uptime check use `/health/live`). If the configured hop count can't resolve it, readiness answers `503` and logs `readiness_check_failed` with `check=client_ip`; the deployment's candidate check therefore refuses a revision whose per-IP limits would be off. Nothing about the request is echoed. Skipped when hops is `0` (local and test). Unit tests cover 1 and 2 hops, a missing header and a malformed entry.
+4. **Apply:** a Terraform change to two running services (new revisions of `api` and `admin-api`), so it needs the owner's authorisation; applied with a targeted plan, never unrestricted.
+
+## D-139 — App integrity for the APK: hardware Key Attestation, proof of possession and Play Integrity (Q-064 option C) · Owner decision (2026-11-16) — supersedes D-119 item 7 and SECURITY_MODEL §3.1's "no device binding in V1" (D-065); resolves Q-064
+
+The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md` §10. Distribution is unchanged: customers install the ordinary signed STrading APK. There is no Play Console, no Play Store listing, no Play App Signing, no Google review and no separate security app.
+
+1. **Hardware Key Attestation (every install).**
+   - After installation the app generates an EC P-256 signing key in the Android Keystore. It tries StrongBox first, then the TEE. The key is never exportable.
+   - The key is generated with a server challenge from `POST /v1/device/challenge`: 32 random bytes, stored only as a hash, valid 5 minutes, single use, bound to the installation.
+   - The app sends the certificate chain to `POST /v1/device/register`. The server verifies it as Google documents:
+     - the chain ends at a pinned Google root (the RSA root and "Key Attestation CA1");
+     - every signature verifies;
+     - every certificate is within its validity period, except under the legacy RSA factory root;
+     - nothing in the chain is on Google's status list, refreshed as its `Cache-Control` says;
+     - only the attestation extension nearest the root is trusted (RKP ordering rule);
+     - attestation and KeyMint security levels are both TEE or StrongBox;
+     - the challenge matches;
+     - the bootloader is locked and boot is Verified;
+     - the package is exactly `com.strading.app`, signed with an accepted release certificate;
+     - the OS patch level is at least the policy minimum (202501).
+   - **A software-only chain is never accepted.** No fallback exists.
+2. **Proof of possession (every request).**
+   - Every sign-in, refresh, step-up and session request carries `X-Device-Key` and `X-Device-Proof`.
+   - The proof is an ECDSA signature over the method, path, body digest, time, a single-use `jti` and the key ID.
+   - The server checks it against the key the session was opened with, or for sign-in against the installation's key. Clock window ±60 s. `jti` replay is refused through Redis, fail closed.
+   - A copied refresh token or access token is useless without the hardware key.
+3. **Play Integrity (sign-in, refresh, step-up and the gated money endpoints; Q-066 scope unchanged).**
+   - Standard requests through the Google Cloud project (Cloud-Console path: default verdicts, 10,000 a day).
+   - The token is bound to the request hash and decoded at Google with the service's own identity.
+   - The server requires the STrading package and the request hash, a token at most 300 s old, first use, and `MEETS_DEVICE_INTEGRITY`.
+   - `UNRECOGNIZED_VERSION` is accepted, because it is normal for a sideloaded APK. `UNEVALUATED` is refused.
+   - When Google returns a package name and certificate digest, they must match.
+   - Licensing (`UNLICENSED`) is ignored. It is never treated as tampering.
+4. **Failure policy.**
+   - A cryptographically invalid proof or attestation answers `403 INTEGRITY_CHECK_FAILED` with `reason`:
+     - `DEVICE_KEY_REQUIRED`: no key, expired or revoked. The app re-enrols once.
+     - `DEVICE_PROOF_INVALID`: never answered by re-enrolling.
+     - `ATTESTATION_REJECTED` or `CHALLENGE_INVALID`: the app shows "This device can't be verified" and never loops.
+   - A Google or Redis outage answers `503`. The request is not served, but the session is not revoked and no fraud signal is recorded: an outage is not evidence against the customer.
+   - On refresh and step-up, a failed Play Integrity verdict still revokes the session (B5, unchanged).
+5. **Key lifecycle.**
+   - One active key per installation. Re-enrolment revokes the previous key (`ROTATED`), and sessions bound to it must sign in again.
+   - Keys expire after 30 days and the app re-enrols on demand.
+   - The jobs worker revokes keys whose chain serials appear on Google's status list (`STATUS_LIST`).
+   - Keys are recorded, never deleted.
+   - The consumer API role cannot delete or rewrite keys (migration `0031_device_keys`).
+6. **Excluded devices (residual risk accepted).**
+   - Excluded: unlocked or custom-ROM devices; devices without Google hardware attestation (most Android 7 launches, non-GMS phones); emulators; devices without Google Play services.
+   - Not covered: run-time hooking on a genuine device between Play Integrity checks; Play Protect and device-reputation verdicts, which need Play Console.
+7. **Enforcement order.**
+   - DEV keeps the stub (`stub` mode; a proof is checked once a session has a key).
+   - STAGING and PROD run `play` mode, where the proof is mandatory.
+   - Production enforcement waits for the supervised physical-device test. The compatibility matrix is in the study report §11.

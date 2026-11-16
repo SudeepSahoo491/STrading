@@ -31,7 +31,7 @@ from strading.db.models.conduct import (
     SessionSecurityEvent,
     UserStatusEvent,
 )
-from strading.db.models.customer_auth import UserPassword
+from strading.db.models.customer_auth import AccountRecoveryHold, UserPassword
 from strading.db.models.evidence import (
     EvidenceFile,
     EvidenceIntegrityResult,
@@ -147,6 +147,7 @@ from strading.db.models.support import (
 
 __all__ = [
     "AccountPenaltyEntry",
+    "AccountRecoveryHold",
     "AccountRestriction",
     "Adjustment",
     "AdjustmentVisibilityEvent",

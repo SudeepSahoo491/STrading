@@ -89,6 +89,7 @@ const state = {
   referralConfirmation: null,
   reg: { confirmation: null, ticket: null, timer: null },
   login: { confirmation: null, timer: null },
+  rec: { confirmation: null, timer: null },
 };
 
 // ---- tabs and panels --------------------------------------------------------------------------
@@ -147,6 +148,7 @@ async function startFirebase() {
     show($("service-notice"), true);
     $("reg-send").disabled = true;
     $("login-send").disabled = true;
+    $("rec-send").disabled = true;
     return;
   }
   show($("load-notice"), true);
@@ -172,6 +174,7 @@ async function startFirebase() {
     show($("service-notice"), true);
     $("reg-send").disabled = true;
     $("login-send").disabled = true;
+    $("rec-send").disabled = true;
   } finally {
     show($("load-notice"), false);
   }
@@ -401,9 +404,75 @@ $("panel-login").addEventListener("submit", async (event) => {
   done("You're logged in", "Get the STrading app and sign in there with your phone number.");
 });
 
+// ---- forgotten password: phone-code recovery with a safety hold (owner decision Q-072) ---------
+$("rec-send").addEventListener("click", () =>
+  sendCode("rec", $("rec-phone"), $("rec-code"), $("rec-send"), $("rec-code-status"),
+    $("rec-error")),
+);
+
+function recReady() {
+  $("rec-submit").disabled = !(
+    state.rec.confirmation && CODE_RE.test($("rec-code").value) &&
+    $("rec-password").value && $("rec-password2").value
+  );
+}
+$("rec-code").addEventListener("input", (event) => {
+  event.target.value = event.target.value.replace(/\D/g, "").slice(0, 6);
+  recReady();
+});
+$("rec-password").addEventListener("input", recReady);
+$("rec-password2").addEventListener("input", recReady);
+$("rec-phone").addEventListener("input", () => {
+  state.rec.confirmation = null;
+  $("rec-code").disabled = true;
+  recReady();
+});
+
+$("panel-forgot").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setText($("rec-error"), "");
+  const password = $("rec-password").value;
+  if (password !== $("rec-password2").value) {
+    setText($("rec-error"), "The two passwords don't match.");
+    return;
+  }
+  busy($("rec-submit"), true);
+  let token;
+  try {
+    token = await idTokenFor("rec", $("rec-code").value);
+  } catch (error) {
+    busy($("rec-submit"), false);
+    setText($("rec-error"), firebaseMessage(error));
+    return;
+  }
+  // A code works once: a retry needs a new code.
+  state.rec.confirmation = null;
+  $("rec-code").disabled = true;
+  const result = await api("/v1/web/auth/password/recover", {
+    firebase_id_token: token,
+    password,
+    password_confirmation: $("rec-password2").value,
+  });
+  busy($("rec-submit"), false);
+  if (!result.ok) {
+    setText($("rec-error"), result.message);
+    setText($("rec-code-status"), "Request a new code to try again.");
+    recReady();
+    return;
+  }
+  const days = Math.max(1, Math.round(result.data.hold_hours / 24));
+  done(
+    "Password reset",
+    `Your new website password is ready. For your safety, payment destinations can't be ` +
+      `changed for ${days} days, and the app shows a security notice.`,
+  );
+});
+
 // ---- success ----------------------------------------------------------------------------------
 function done(title, text) {
-  ["reg-password", "reg-password2", "login-password"].forEach((id) => ($(id).value = ""));
+  ["reg-password", "reg-password2", "login-password", "rec-password", "rec-password2"].forEach(
+    (id) => ($(id).value = ""),
+  );
   $("done-title").textContent = title;
   $("done-text").textContent = text;
   const link = $("download");

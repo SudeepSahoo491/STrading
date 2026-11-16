@@ -13,6 +13,7 @@ from strading.api.main import create_api_app
 from strading.core.config import Settings
 from strading.core.health import ReadinessCheck, build_readiness_checks
 from strading.db.engine import Database
+from tests.conftest import make_settings
 
 LEAKY_ERROR = "could not connect to server at 10.9.8.7 as user app_role"
 
@@ -96,3 +97,38 @@ def test_checks_are_built_only_for_configured_dependencies() -> None:
 
     asyncio.run(close_all())
     asyncio.run(db.dispose())
+
+
+# ---- F2 (2026-11-16): readiness proves STRADING_TRUSTED_PROXY_HOPS matches the real path --------
+@pytest.mark.parametrize(
+    ("hops", "forwarded", "expected"),
+    [
+        (1, "203.0.113.9", 200),  # Cloud Run reached directly: one Google-appended entry
+        (2, "203.0.113.9, 34.120.0.1", 200),  # behind the external load balancer: two
+        (2, "203.0.113.9", 503),  # configured for a load balancer that is not there (STAGING bug)
+        (1, None, 503),  # no proxy header at all where one is required
+        (1, "not-an-ip", 503),
+    ],
+)
+def test_ready_refuses_a_hop_count_that_cannot_resolve_the_client(
+    caplog: pytest.LogCaptureFixture, hops: int, forwarded: str | None, expected: int
+) -> None:
+    settings = make_settings(trusted_proxy_hops=hops)
+    app = create_api_app(settings)
+    headers = {} if forwarded is None else {"X-Forwarded-For": forwarded}
+    with TestClient(app) as client, caplog.at_level(logging.WARNING):
+        response = client.get("/health/ready", headers=headers)
+    assert response.status_code == expected
+    failures = [r for r in caplog.records if r.getMessage() == "readiness_check_failed"]
+    if expected == 503:
+        assert [getattr(r, "check", None) for r in failures] == ["client_ip"]
+        assert "203.0.113.9" not in response.text  # nothing about the request is echoed
+        assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    else:
+        assert failures == []
+
+
+def test_ready_skips_the_hop_check_when_no_proxy_is_configured() -> None:
+    """Local and test (hops 0): the socket peer is the client; no header is needed."""
+    with TestClient(create_api_app(make_settings())) as client:
+        assert client.get("/health/ready").status_code == 200

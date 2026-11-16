@@ -308,7 +308,27 @@ input:disabled { opacity: 0.6; }
   box-shadow: 0 0 18px rgba(34, 158, 217, 0.65), 0 0 40px rgba(34, 158, 217, 0.25);
 }
 .tg-icon svg { fill: #fff; margin-left: -2px; }
-.tg-soon { margin: 4px 0 0; color: var(--ink-faint); font-size: 0.9rem; cursor: default; }
+.tg-body { display: grid; gap: 8px; justify-items: start; }
+/* Q-075: a premium Telegram button that stays visibly disabled until the owner publishes the
+   real community link. A soft, still glow; no link, no handler, no hover or press effect. */
+.tg-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border: 1px solid rgba(92, 207, 255, 0.45);
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: rgba(246, 241, 255, 0.72);
+  background: linear-gradient(135deg, rgba(34, 158, 217, 0.38), rgba(22, 119, 176, 0.3));
+  box-shadow: 0 0 14px rgba(34, 158, 217, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  filter: saturate(0.75);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.tg-button svg { fill: currentColor; }
 
 .foot { margin-top: 26px; text-align: center; color: var(--ink-faint); font-size: 0.8rem; }
 .foot p { margin: 0; }

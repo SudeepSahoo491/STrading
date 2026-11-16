@@ -12,6 +12,11 @@
   ``ACCOUNT_RESTRICTED``, missing terms get ``TERMS_NOT_ACCEPTED`` (§0A).
 * ``require_step_up``: a fresh OTP re-authentication within the configured window (§48).
 * ``IntegrityCheck``: a passing Play Integrity verdict from ``X-Integrity-Token``.
+* Proof of possession of the attested device key (D-139): every bearer request proves the
+  session's key (``authenticate_request``); sign-in proves the installation's key
+  (``SignInProof``), refresh proves the key its session was opened with (``RefreshProof``) and
+  the pre-session calls prove any registered key (``EnrolledProof``). In ``play`` mode a proof
+  is mandatory; in ``stub`` mode it is checked when present or when the session has a key.
 
 Roles and capabilities never come from the token or the request body (§4).
 """
@@ -19,6 +24,7 @@ Roles and capabilities never come from the token or the request body (§4).
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Annotated
@@ -28,7 +34,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from strading.auth.capabilities import Capability
 from strading.auth.context import AuthContext
+from strading.auth.device_keys import DeviceKeyService, ProvenKey, key_required
 from strading.auth.integrity import IntegrityVerdict
+from strading.auth.play_integrity import request_hash
+from strading.auth.security_log import security_event
 from strading.auth.service import AuthService, require_integrity
 from strading.auth.services import AuthServices
 from strading.core.client_ip import client_ip
@@ -67,8 +76,80 @@ async def authenticate_request(request: Request) -> AuthContext:
     if cached is not None:
         return cached
     context = await auth_service(request).authenticate(_bearer_token(request))
+    await _prove_session_key(request, context)
     setattr(request.state, _AUTH_STATE, context)
     return context
+
+
+async def _prove_session_key(request: Request, context: AuthContext) -> None:
+    """D-139: the request must carry a valid proof for the session's device key."""
+    services = auth_services(request)
+    proof = DeviceKeyService.proof_from(request)
+    if proof is None:
+        if services.device_proof_required or context.device_key_id is not None:
+            security_event("device.proof_rejected", reason="proof_missing")
+            raise key_required()
+        return
+    await DeviceKeyService(request.app.state.db, services).prove(
+        request, proof, key_db_id=context.device_key_id
+    )
+
+
+async def _binding(request: Request) -> str:
+    """The request hash a Play Integrity token must carry for this request."""
+    return request_hash(request.method, request.url.path, await request.body())
+
+
+async def _installation_from_body(request: Request) -> uuid.UUID | None:
+    with suppress(ValueError, TypeError, UnicodeDecodeError):
+        body = await request.json()
+        client = body.get("client") if isinstance(body, dict) else None
+        if isinstance(client, dict) and isinstance(client.get("installation_id"), str):
+            return uuid.UUID(client["installation_id"])
+    return None
+
+
+async def _optional_proof(
+    request: Request, *, installation_id: uuid.UUID | None = None
+) -> ProvenKey | None:
+    services = auth_services(request)
+    proof = DeviceKeyService.proof_from(request)
+    if proof is None:
+        if services.device_proof_required:
+            security_event("device.proof_rejected", reason="proof_missing")
+            raise key_required()
+        return None
+    return await DeviceKeyService(request.app.state.db, services).prove(
+        request, proof, installation_id=installation_id
+    )
+
+
+async def _enrolled_proof(request: Request) -> ProvenKey | None:
+    """Pre-session calls (``start``, ``referral-preview``): any registered, unrevoked key."""
+    return await _optional_proof(request)
+
+
+async def _sign_in_proof(request: Request) -> ProvenKey | None:
+    """``verify`` and ``register``: the key registered for ``client.installation_id``."""
+    installation_id = await _installation_from_body(request)
+    if installation_id is None:
+        # The body is validated after dependencies; a missing client block becomes a 422 there.
+        return (
+            await _optional_proof(request)
+            if not auth_services(request).device_proof_required
+            else None
+        )
+    return await _optional_proof(request, installation_id=installation_id)
+
+
+async def _refresh_proof(request: Request) -> ProvenKey | None:
+    """``refresh``: the service checks the key against the token's session."""
+    return await _optional_proof(request)
+
+
+EnrolledProof = Annotated[ProvenKey | None, Depends(_enrolled_proof)]
+SignInProof = Annotated[ProvenKey | None, Depends(_sign_in_proof)]
+RefreshProof = Annotated[ProvenKey | None, Depends(_refresh_proof)]
 
 
 async def _current_auth(
@@ -169,7 +250,7 @@ async def _integrity(
     ] = None,
 ) -> IntegrityVerdict:
     services = auth_services(request)
-    verdict = await services.integrity.verify(token, binding=request.url.path)
+    verdict = await services.integrity.verify(token, binding=await _binding(request))
     require_integrity(verdict, endpoint=request.url.path)
     return verdict
 
@@ -189,7 +270,7 @@ async def _session_integrity(
     the session it was presented for (B5, owner D-076 item 6), found from the refresh token in
     the body or the bearer token."""
     services = auth_services(request)
-    verdict = await services.integrity.verify(token, binding=request.url.path)
+    verdict = await services.integrity.verify(token, binding=await _binding(request))
     if not verdict.passed:
         refresh_token: str | None = None
         with suppress(ValueError, TypeError, UnicodeDecodeError):

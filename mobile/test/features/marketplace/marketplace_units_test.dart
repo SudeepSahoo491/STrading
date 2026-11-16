@@ -32,6 +32,7 @@ void main() {
       environment: 'prod',
       apiBaseUrl: 'https://api.example.test',
       pinning: const PinningPolicy(trustedCertificateAssets: ['a.pem', 'b.pem']),
+      cloudProjectNumber: '1059947366395',
     );
 
     test('HTTPS always; cleartext only to a local host in local builds', () {

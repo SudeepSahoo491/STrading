@@ -19,6 +19,8 @@ class _FakeCache implements ProtectedContentCache {
   Future<void> purgeAll() async => purges++;
 }
 
+const _twoPins = PinningPolicy(trustedCertificateAssets: ['assets/pins/primary.pem', 'assets/pins/backup.pem']);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -125,6 +127,7 @@ void main() {
         environment: 'prod',
         apiBaseUrl: 'https://api.example.test',
         pinning: const PinningPolicy(trustedCertificateAssets: ['assets/pins/primary.pem', 'assets/pins/backup.pem']),
+        cloudProjectNumber: '1059947366395',
       );
       expect(pinned.pinning.enabled, isTrue);
     });
@@ -134,17 +137,33 @@ void main() {
     });
   });
 
-  group('integrity (Q-064 / Q-066 stay open)', () {
+  group('integrity (D-139: Play Integrity in staging and prod, stub only in local/test/dev)', () {
+    AppConfig configFor(String env, {String projectNumber = ''}) => AppConfig.create(
+      environment: env,
+      apiBaseUrl: env == 'local' || env == 'test' ? 'http://127.0.0.1:8000' : 'https://api.example.in',
+      pinning: env == 'staging' || env == 'prod' ? _twoPins : PinningPolicy.none,
+      cloudProjectNumber: projectNumber,
+    );
+
     test('the stub exists only in local, test and dev', () async {
-      for (final env in [AppEnvironment.local, AppEnvironment.test, AppEnvironment.dev]) {
-        expect(await integrityProviderFor(env).tokenFor(requestBinding: 'POST /v1/auth/refresh'), 'stub-pass');
+      for (final env in ['local', 'test', 'dev']) {
+        final provider = integrityProviderFor(configFor(env), logger: AppLogger());
+        expect(await provider.tokenFor(requestBinding: 'hash'), 'stub-pass');
       }
       for (final env in [AppEnvironment.staging, AppEnvironment.prod]) {
         expect(() => StubIntegrityProvider(env), throwsStateError);
-        final provider = integrityProviderFor(env);
-        expect(provider, isA<UnavailableIntegrityProvider>());
-        expect(await provider.tokenFor(requestBinding: 'POST /v1/auth/refresh'), isNull);
       }
+    });
+
+    test('staging and prod use Play Integrity and need the Cloud project number', () {
+      for (final env in ['staging', 'prod']) {
+        expect(() => configFor(env), throwsA(isA<ConfigurationError>()));
+        final config = configFor(env, projectNumber: '1059947366395');
+        expect(config.cloudProjectNumber, 1059947366395);
+        expect(integrityProviderFor(config, logger: AppLogger()), isA<PlayIntegrityProvider>());
+      }
+      expect(() => configFor('dev', projectNumber: 'abc'), throwsA(isA<ConfigurationError>()));
+      expect(configFor('dev').cloudProjectNumber, isNull);
     });
   });
 
