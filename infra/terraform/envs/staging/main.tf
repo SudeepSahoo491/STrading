@@ -58,6 +58,30 @@ variable "iap_members" {
   sensitive = true
 }
 
+# The customer website (owner D-133, enabled for the Phase 12 acceptance on 2026-11-16). The
+# Firebase Web App's public configuration comes from a local, git-ignored variables file:
+#
+#   terraform plan -var-file=website-staging.tfvars -out staging.plan
+variable "public_site_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "public_site_firebase_api_key" {
+  type    = string
+  default = ""
+}
+
+variable "public_site_firebase_auth_domain" {
+  type    = string
+  default = ""
+}
+
+variable "public_site_firebase_app_id" {
+  type    = string
+  default = ""
+}
+
 module "env" {
   source = "../../modules/environment"
 
@@ -100,8 +124,13 @@ module "env" {
     ref      = "refs/heads/main"
   }
 
-  # Off until approved: the customer website, the public edge, the bootstrap-token secret.
-  public_site_enabled            = false
+  # The customer website: on only when the git-ignored variables file supplies its values.
+  public_site_enabled              = var.public_site_enabled
+  public_site_firebase_api_key     = var.public_site_firebase_api_key
+  public_site_firebase_auth_domain = var.public_site_firebase_auth_domain
+  public_site_firebase_app_id      = var.public_site_firebase_app_id
+  public_site_hosts                = ["api-1059947366395.asia-south1.run.app"]
+  # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
   admin_bootstrap_secret_enabled = false
 }
