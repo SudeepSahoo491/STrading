@@ -117,6 +117,9 @@ class Settings(BaseSettings):
     device_key_ttl_days: int = Field(default=30, ge=1, le=365)
     # The proof-of-possession clock window (either side) and the replay memory for proof IDs.
     device_proof_clock_skew_seconds: int = Field(default=60, ge=10, le=300)
+    # Demand a device-key proof on every call even in ``stub`` mode (local phone tests). ``play``
+    # mode always demands it; this switch can only make the checks stricter.
+    device_proof_required: bool = False
     # Abuse limits on the public device endpoints (engineering limits, not business limits).
     device_challenge_limit_per_installation_per_hour: int = Field(default=20, ge=1, le=1_000)
     device_limit_per_ip_per_hour: int = Field(default=120, ge=1, le=100_000)

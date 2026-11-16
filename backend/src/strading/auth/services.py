@@ -234,7 +234,8 @@ def build_auth_services(
             replay=replay,
             attestation_status=attestation_status or AttestationStatusList(),
             attestation_policy=attestation_policy(settings, digests),
-            device_proof_required=settings.integrity_mode == "play",
+            device_proof_required=settings.integrity_mode == "play"
+            or settings.device_proof_required,
             limits=AuthLimits(
                 start_per_phone_per_hour=settings.auth_start_limit_per_phone_per_hour,
                 per_ip_per_hour=settings.auth_limit_per_ip_per_hour,
