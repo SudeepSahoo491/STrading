@@ -2847,3 +2847,14 @@ The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md
    - DEV keeps the stub (`stub` mode; a proof is checked once a session has a key).
    - STAGING and PROD run `play` mode, where the proof is mandatory.
    - Production enforcement waits for the supervised physical-device test. The compatibility matrix is in the study report §11.
+
+## D-140 — Certificate pinning for staging and production app builds · Engineering record (2026-11-16)
+
+1. Staging and production builds of both apps pin the two Google Trust Services root certificates and trust nothing else:
+   - **GTS Root R1** (RSA), SHA-256 `D9:47:43:2A:BD:E7:B7:FA:90:FC:2E:6B:59:10:1B:12:80:E0:E1:C7:E4:E4:0F:A3:C6:88:7F:FF:57:A7:F4:CF`;
+   - **GTS Root R4** (ECDSA), SHA-256 `34:9D:FA:40:58:C5:E2:63:12:3B:39:8A:E7:95:57:3C:4E:13:13:C8:3F:E6:8F:93:55:6C:D5:E8:03:1B:3C:7D`.
+
+   Both come from pki.goog and are valid to 2036. Local, test and dev builds use the system store.
+2. The anchors cover Cloud Run's `run.app` hosts, a Google-managed certificate on a future load balancer (Phase 14) and Cloud Storage's signed URLs. Pinning a root rather than a leaf survives Google's routine leaf and intermediate rotation.
+3. Before these pins, `AppConfig.fromBuild` never supplied pins, so every staging or production build refused to start (fail closed). The pins close that gap without weakening the rule.
+4. A move away from Google-issued certificates, for example to another CA on a custom domain, requires a new app release with new pins. Phase 14 must check this before any DNS or certificate change.
