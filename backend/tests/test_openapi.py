@@ -46,6 +46,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/web/auth/referral-preview",
         "/v1/web/auth/register",
         "/v1/web/auth/sign-in",
+        "/v1/web/auth/password/recover",
         # P4: products, uploads and rights (D-047 item 1). /report arrived in P8 (D-048).
         "/v1/products",
         "/v1/uploads",

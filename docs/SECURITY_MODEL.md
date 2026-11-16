@@ -97,7 +97,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 **No browser session or cookie** is ever issued.
 
-**One switch (D-133 item 10):** the pages and the five `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
+**One switch (D-133 item 10):** the pages and the six `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
 
 **Registration:**
 - Only a phone without an account gets a single-use sign-up ticket.
@@ -109,7 +109,8 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - Policy: 10–128 characters, letters and digits, a blocklist, no phone digits, username or app name.
 - Confirmation is checked on the server.
 - `core.user_passwords` is readable only by the consumer API.
-- An SMS code alone never sets or resets a password for an existing account; there is no reset endpoint (Q-072).
+- **Recovery (D-136, owner decision Q-072):** a fresh phone code may replace an existing website password through `POST /v1/web/auth/password/recover` only. It is limited per IP and to 3 per phone per day, audited, announced in the Message Box, and followed by a 72-hour hold on payment-destination changes (`core.account_recovery_holds`, append-only). A code never creates a password for an app-only account.
+- **Residual risk:** a reassigned phone number can reset the website password. This is weaker than multi-factor recovery; email OTP as a second factor is future work.
 
 **Page security:**
 - A strict CSP: no inline script or style, no eval, no framing. Only these other origins are allowed: Firebase's SDK, reCAPTCHA, the project's auth domain and Google's identity endpoints.

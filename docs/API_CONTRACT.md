@@ -374,9 +374,10 @@ The backend alone decides the following. Any client value for them is ignored:
 | `POST /v1/web/auth/referral-preview` | `signup_ticket`, `referral_code` | `referrer_display`, `referral_confirmation`, `expires_at` (D-069) |
 | `POST /v1/web/auth/register` | `signup_ticket`, `username`, `password`, `password_confirmation`, `referral_confirmation` | `201` `registered`, `app_download_url` (no session; the `FIREBASE_PHONE` identity with the UID) |
 | `POST /v1/web/auth/sign-in` | `firebase_id_token`, `password` | `verified`, `app_download_url`. One generic `401` for a wrong password or unknown number; `409` for an app-only account (no website password). |
+| `POST /v1/web/auth/password/recover` | `firebase_id_token`, `password`, `password_confirmation` | `recovered`, `hold_hours` (D-136). A fresh phone code replaces an **existing** website password: `401` stale, forged or foreign token, or no account; `409` app-only account; `422` weak or mismatched password; `429` per IP or over 3 per phone per day. Audited, announced in the Message Box (`PASSWORD_RECOVERED_ALERT`), and followed by a 72-hour hold during which payment destinations can't change (`409`). |
 
-**There is no password-reset endpoint (Q-072).**
+**Password recovery (D-136, owner decision Q-072):** only `POST /v1/web/auth/password/recover` above. A phone code alone is weaker than multi-factor recovery (numbers are reassigned); the per-phone limit, the audit, the Message Box notice and the payment-destination hold limit the damage. There is no other reset route.
 
-**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document. The five `/v1/web/auth/*` routes are registered only under the same switch: off or unset, they answer `404` like any unknown path (D-133 item 10). The committed OpenAPI document is generated with the switch on, so it still lists them.
+**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document. The six `/v1/web/auth/*` routes are registered only under the same switch: off or unset, they answer `404` like any unknown path (D-133 item 10). The committed OpenAPI document is generated with the switch on, so it still lists them.
 
 **Unchanged:** the app's `/v1/auth/*` endpoints.

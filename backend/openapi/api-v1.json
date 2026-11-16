@@ -7648,6 +7648,30 @@
         "title": "SuccessEnvelope[WebConfigOut]",
         "type": "object"
       },
+      "SuccessEnvelope_WebRecoveredOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebRecoveredOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[WebRecoveredOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_WebSignedInOut_": {
         "additionalProperties": false,
         "properties": {
@@ -8465,6 +8489,56 @@
           "app_download_url"
         ],
         "title": "WebConfigOut",
+        "type": "object"
+      },
+      "WebRecoverIn": {
+        "additionalProperties": false,
+        "properties": {
+          "firebase_id_token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Firebase Id Token",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "password_confirmation": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password Confirmation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "firebase_id_token",
+          "password",
+          "password_confirmation"
+        ],
+        "title": "WebRecoverIn",
+        "type": "object"
+      },
+      "WebRecoveredOut": {
+        "additionalProperties": false,
+        "properties": {
+          "hold_hours": {
+            "title": "Hold Hours",
+            "type": "integer"
+          },
+          "recovered": {
+            "const": true,
+            "default": true,
+            "title": "Recovered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hold_hours"
+        ],
+        "title": "WebRecoveredOut",
         "type": "object"
       },
       "WebReferralIn": {
@@ -19092,6 +19166,98 @@
           }
         },
         "summary": "Config",
+        "tags": [
+          "website"
+        ]
+      }
+    },
+    "/v1/web/auth/password/recover": {
+      "post": {
+        "description": "Owner decision Q-072: a freshly verified phone code replaces an existing website password.\nLimited per IP and per phone, audited, announced in the Message Box, and followed by a hold\non the account's payment destinations. A phone code alone is weaker than multi-factor\nrecovery (phone numbers are reassigned); the hold and the notice limit the damage.",
+        "operationId": "recover_password_v1_web_auth_password_recover_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebRecoverIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_WebRecoveredOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Recover Password",
         "tags": [
           "website"
         ]

@@ -182,6 +182,10 @@ class Settings(BaseSettings):
     # A website Firebase ID token must come from a sign-in at most this old (replay window).
     web_phone_token_max_age_seconds: int = Field(default=300, ge=60, le=900)
     web_sign_in_limit_per_phone_per_hour: int = Field(default=10, ge=1, le=100)
+    # Q-072 (owner): website password recovery by phone code. A few tries per phone per day, and
+    # a hold on the account's payment destinations after every recovery.
+    web_recovery_limit_per_phone_per_day: int = Field(default=3, ge=1, le=10)
+    web_recovery_hold_hours: int = Field(default=72, ge=24, le=720)
     # F6: the container's Cloud Run limits, set by Terraform from the same values that size the
     # service (the runtime can't be asked: inside a 1-vCPU container Python still sees the host's
     # CPUs). They size the bounded password-hashing pool. The defaults are the api service's.

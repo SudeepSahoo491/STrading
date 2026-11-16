@@ -238,6 +238,14 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
         "A payment destination on your account was added, removed or reactivated. If this was "
         "not you, contact Customer Care at once.",
     ),
+    # Q-072: a website password recovered with an SMS code alone is always announced.
+    "PASSWORD_RECOVERED_ALERT": Template(
+        "SECURITY",
+        "Website sign-in reset",
+        "Your website sign-in was reset with an SMS code. For your safety, payment "
+        "destinations can't be changed for a few days. If this was not you, contact Customer "
+        "Care at once.",
+    ),
     # ---- refunds (§64 "notify users") ----
     "REFUND_CASE_OPENED": Template(
         "REFUND",
