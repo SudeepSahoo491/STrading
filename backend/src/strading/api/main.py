@@ -22,6 +22,7 @@ from strading.api.routes import (
     auth,
     behaviour,
     customer_auth,
+    device,
     legal,
     licences,
     listings,
@@ -93,6 +94,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
         routers=(
             public_config.router,
             auth.router,
+            device.router,
             account.router,
             legal.router,
             products.router,

@@ -30,6 +30,8 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/auth/start",
         "/v1/auth/verify",
         "/v1/auth/register",
+        "/v1/device/challenge",
+        "/v1/device/register",
         "/v1/auth/refresh",
         "/v1/auth/logout",
         "/v1/auth/sessions",

@@ -326,7 +326,8 @@ def test_missing_settings_make_auth_unavailable_and_are_named_only(
     assert "STRADING_ACCESS_TOKEN_SIGNING_KEY" in problems
     assert "STRADING_FIREBASE_PROJECT_ID" in problems
     assert any("invalid" in p for p in problems)
-    assert any("STRADING_INTEGRITY_MODE" in p for p in problems)
+    # D-139: ``play`` mode has a verifier now; it needs the app signing certificate digests.
+    assert "STRADING_INTEGRITY_SIGNING_CERT_SHA256" in problems
     assert secret_looking not in caplog.text
 
 
