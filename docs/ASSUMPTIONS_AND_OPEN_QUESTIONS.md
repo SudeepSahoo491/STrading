@@ -515,18 +515,25 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 
 ### Found at D-131 and D-133 (the customer website with Firebase phone sign-in and passwords)
 
-**C-017 🟡 (before the website is public) The heading "Earn up to ₹10,000/day".**
+**C-017 🟡 (before the website is public; legal review still open) Earnings wording.**
 - STrading is "a marketplace, not an investment platform".
-- D-133 keeps the heading with a visible disclaimer ("an upper limit, not a promise … never guaranteed") and a footer saying it's not an investment or earning scheme.
-- A legal review of the wording is still recommended before the site is public.
+- **D-136 (owner, 2026-11-15):** the heading "Earn up to ₹10,000/day" is removed. The heading is now "Sell licensed digital products", with the owner's line: "Some sellers may earn up to ₹10,000 in a day through successful sales. Actual earnings depend on demand, completed sales and other factors, and are not guaranteed."
+- **Not legally approved:** an Indian legal review is still required before the site is public.
 
 **Q-071 — retired (D-133):** no MSG91.
 
-**Q-072 🔴 (before any password reset exists) The customer recovery design.**
-- An SMS code alone never resets a password, because numbers are recycled.
-- The website's Forgot Password explains this; no reset endpoint exists.
-- The options are in the local backup's D-131 report §6: recovery codes, a verified email later, and support-assisted recovery with identity checks and a notice period.
-- The owner chooses.
+**Q-072 🟡 (decided by the owner, D-136; residual risk accepted, legal/security review open) The customer recovery design.**
+- **Owner decision (2026-11-15):** website password recovery uses a fresh phone code now. Email OTP is a future second factor and is not built.
+- Implemented safeguards (`POST /v1/web/auth/password/recover`):
+  - a fresh Firebase token (≤ 5 minutes);
+  - per-IP limits and 3 recoveries per phone per day;
+  - only an existing website password is replaced (app-only accounts get none);
+  - an audit record and a Message Box security notice;
+  - a 72-hour hold on payment-destination changes.
+- **Residual risk (honest):**
+  - A phone code proves only who holds the number today; a reassigned number could take over the website password.
+  - It is NOT equivalent to multi-factor recovery.
+  - The website password only unlocks the download page; the app signs in by phone code anyway (D-044), so this adds no new route into the account.
 
 **Q-073 — retired (D-133):** the app keeps phone-code sign-in, so there is no cutover.
 
@@ -534,13 +541,19 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - D-043 requires a permanent username at sign-up, so the website form asks for one.
 - The owner's field list did not name it; the owner may decide otherwise.
 
-**Q-075 🟡 (website) The Telegram link and the customer APK download.**
-- "Our Telegram community link is coming soon" (not clickable) until the owner supplies the link.
+**Q-075 🟡 (website; waiting for the owner's Telegram link) The Telegram link and the customer APK download.**
+- **D-136:** a premium Telegram button with a soft glow, visibly **disabled**: no link, no handler, and no "available soon" wording. It is enabled only when the owner supplies the real link.
 - `STRADING_CUSTOMER_APK_DOWNLOAD_URL` stays unset until a signed customer APK exists (D-089).
 
-**Q-076 🟡 (referral fraud signals) Website registrations have no app device yet.**
-- The P8 shared-device and shared-network checks have no device at website registration.
-- Re-evaluating them at the first app sign-in is a possible follow-up.
+**Q-076 🟡 (continuity proven by tests; device checks at first app sign-in still a follow-up) One account across the website and the app.**
+- **D-136 (owner):** website sign-up, then a separate APK install and app sign-in with the same phone, must reach the **same** account with the same referral, and never create a second one.
+- Proven by tests:
+  - same public ID and referral;
+  - one `FIREBASE_PHONE` identity;
+  - the app's verify answers `SIGNED_IN`, never `REGISTRATION_REQUIRED`;
+  - no ticket, hence no referral, for an existing phone;
+  - concurrent website and app registration create exactly one account.
+- Still open: the P8 shared-device and shared-network checks have no device at website registration. Re-evaluating them at the first app sign-in is the follow-up.
 
 **Q-077 🟡 (before the website is used) Firebase web setup for the website** (the owner, in the console; D-133):
 - authorise `firsttracker.in` (and the DEV address used for testing) as Firebase Authentication domains;

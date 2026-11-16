@@ -51,6 +51,11 @@ WEB_AUTH_ROUTES: dict[tuple[str, str], dict[str, object] | None] = {
         "firebase_id_token": "x.y.z",
         "password": "Plum7harbour!Kite",
     },
+    ("POST", "/v1/web/auth/password/recover"): {
+        "firebase_id_token": "x.y.z",
+        "password": "Plum7harbour!Kite",
+        "password_confirmation": "Plum7harbour!Kite",
+    },
 }
 WEB_PAGES = ("/", "/r/REF-ABCDEFGHJKMN", "/site/site.js", "/site/site.css", "/site/app-icon.png")
 
@@ -108,7 +113,7 @@ def test_the_environment_flag_unset_or_false_keeps_the_website_off(
     _assert_the_website_is_absent(create_api_app(settings))
 
 
-def test_the_environment_flag_true_registers_exactly_the_five_routes(
+def test_the_environment_flag_true_registers_exactly_the_website_routes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("STRADING_PUBLIC_SITE_ENABLED", "true")
@@ -170,12 +175,19 @@ def test_the_config_endpoint_gives_only_public_firebase_identifiers() -> None:
 
 def test_the_page_has_the_required_content() -> None:
     html = _file("index.html")
-    assert "Earn up to ₹10,000/day" in html
+    # C-017 (owner, 2026-11-15): no "Earn up to ₹10,000/day" headline; cautious wording only.
+    assert "Earn up to" not in html
+    assert "/day" not in html
     assert 'id="earnings-disclaimer"' in html
-    assert "never guaranteed" in html
+    assert "Some sellers may earn up to ₹10,000 in a day through successful sales." in html
+    assert "are not guaranteed" in html
+    for promise in ("guaranteed income", "guaranteed profit", "assured", "investment returns"):
+        assert promise not in html.lower(), promise
     assert 'src="/site/app-icon.png"' in html
     assert "Join Our Community" in html
     assert "t.me/" not in html  # no invented Telegram link
+    assert "telegram.me" not in html.lower()
+    assert 'id="reg-password"' in html
     assert 'id="tab-register"' in html
     assert 'id="tab-login"' in html
     for field in (
@@ -190,9 +202,14 @@ def test_the_page_has_the_required_content() -> None:
         "login-submit",
         "forgot-open",
         "recaptcha-container",
+        "rec-phone",
+        "rec-code",
+        "rec-password",
+        "rec-password2",
+        "rec-submit",
     ):
         assert f'id="{field}"' in html
-    assert html.count('data-toggle="') == 3  # independent show/hide on every password field
+    assert html.count('data-toggle="') == 5  # independent show/hide on every password field
     assert "<script>" not in html  # nothing inline (CSP)
     assert "style=" not in html
     assert '<script type="module" src="/site/site.js">' in html
@@ -225,6 +242,7 @@ def test_the_website_uses_firebase_phone_authentication_only() -> None:
     assert "inMemoryPersistence" in js  # no Firebase session kept in the browser
     assert '"/v1/web/auth/register/verify-phone"' in js
     assert '"/v1/web/auth/sign-in"' in js
+    assert '"/v1/web/auth/password/recover"' in js
     # The browser never sends a phone number of its own to this server.
     assert not re.search(r'api\("/v1/web/auth/[^"]+",\s*\{[^}]*phone:', js)
 
@@ -287,11 +305,34 @@ def test_the_served_files_contain_no_credential_or_internal_detail() -> None:
         text = _file(name)
         for label, pattern in patterns.items():
             assert not re.search(pattern, text), (name, label)
-    # The only server data the page reads: the public config and the five website routes.
+    # The only server data the page reads: the public config and the website routes.
     assert set(re.findall(r'"(/v1/[a-z/-]+)"', _file("site.js"))) <= {
         "/v1/web/auth/config",
         "/v1/web/auth/register/verify-phone",
         "/v1/web/auth/referral-preview",
         "/v1/web/auth/register",
         "/v1/web/auth/sign-in",
+        "/v1/web/auth/password/recover",
     }
+
+
+def test_the_telegram_button_is_disabled_until_the_owner_publishes_a_link() -> None:
+    """Q-075 (owner, 2026-11-15): a premium Telegram button, visibly disabled, with no link, no
+    handler and no "available soon" wording until the real community link exists."""
+    html = _file("index.html")
+    js = _file("site.js")
+    section = html[
+        html.index('<section class="telegram"') : html.index(
+            "</section>", html.index('<section class="telegram"')
+        )
+    ]
+    assert '<button class="tg-button" id="tg-button" type="button" disabled' in section
+    assert "href=" not in section
+    assert "onclick" not in section.lower()
+    assert "soon" not in section.lower()
+    assert "available soon" not in html.lower()
+    assert "tg-button" not in js  # no click handler or navigation is ever attached
+    assert "telegram" not in js.lower()
+    css = _file("site.css")
+    assert "cursor: not-allowed" in css
+    assert "pointer-events: none" in css

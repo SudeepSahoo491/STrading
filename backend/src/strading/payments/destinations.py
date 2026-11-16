@@ -37,6 +37,7 @@ from strading.core.config import Settings
 from strading.core.envelope import ErrorDetail, StrictModel
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
+from strading.customer_auth.holds import refuse_during_recovery_hold
 from strading.db.models.evidence import EvidenceFile
 from strading.db.models.listings import Listing
 from strading.db.models.orders import (
@@ -250,6 +251,10 @@ class DestinationService:
             raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
         return self._vault
 
+    async def _no_recovery_hold(self, session: AsyncSession, auth: AuthContext) -> None:
+        """Q-072: no destination changes while a website password recovery's hold lasts."""
+        await refuse_during_recovery_hold(session, auth.user_id, self._auth.clock())
+
     async def _limit(self, auth: AuthContext) -> None:
         await self._auth.rate_limiter.hit(
             "destinations.change.user",
@@ -383,6 +388,7 @@ class DestinationService:
     ) -> DestinationOut:
         vault = self._require_vault()
         await self._limit(auth)
+        await self._no_recovery_hold(session, auth)
         values: dict[str, object] = {"type": data.type, "data_key_version": 1}
         canonical: str | None
         try:
@@ -517,6 +523,7 @@ class DestinationService:
         self, session: AsyncSession, auth: AuthContext, destination_public_id: str
     ) -> DestinationOut:
         await self._limit(auth)
+        await self._no_recovery_hold(session, auth)
         row = await self._owned(session, auth, destination_public_id)  # FOR UPDATE
         if row.status == "REMOVED":
             raise AppError(ErrorCode.NOT_FOUND)
@@ -553,6 +560,7 @@ class DestinationService:
         self, session: AsyncSession, auth: AuthContext, destination_public_id: str
     ) -> DestinationOut:
         await self._limit(auth)
+        await self._no_recovery_hold(session, auth)
         row = await self._owned(session, auth, destination_public_id)
         if row.status != "UNAVAILABLE":
             raise AppError(
@@ -596,6 +604,7 @@ class DestinationService:
     ) -> ListingDestinationsOut:
         if not 1 <= len(destination_public_ids) <= MAX_DESTINATIONS:
             raise _invalid("destination_ids")
+        await self._no_recovery_hold(session, auth)
         normalized = [_public(raw, "DST") for raw in destination_public_ids]
         if len(set(normalized)) != len(normalized):
             raise _invalid("destination_ids")

@@ -2747,3 +2747,28 @@ Under the owner's master authorisation (D-134 decisions). Details: `docs/reports
    - B4: Play Integrity in STAGING (Q-064);
    - B5: the billing export link.
    - **Phase 12 STAGING is not complete.**
+
+## D-136 — Website owner decisions: phone-code password recovery with a hold, cautious earnings wording, a disabled Telegram button, one account across website and app · Owner decisions (2026-11-15) — amends D-131/D-133 (Q-072 "no reset"), C-017, Q-075, Q-076
+1. **Q-072, password recovery:**
+   - The website recovers a password with a fresh Firebase phone code. Email OTP is a future second factor and is not built; no other recovery factor is invented.
+   - `POST /v1/web/auth/password/recover` replaces an **existing** website password only. App-only accounts still get none from a code.
+   - Safeguards:
+     - the Firebase token must be ≤ 5 minutes old;
+     - per-IP limits, and `STRADING_WEB_RECOVERY_LIMIT_PER_PHONE_PER_DAY` (3);
+     - an audit record `auth.website_password_recovered` (method and hold end only; no secret, no phone);
+     - the Message Box notice `PASSWORD_RECOVERED_ALERT` (SECURITY);
+     - a **recovery hold** (`STRADING_WEB_RECOVERY_HOLD_HOURS`, 72) recorded append-only in `core.account_recovery_holds`, during which adding, removing, re-activating or re-assigning payment destinations is refused (`409`).
+   - Website sessions: none exist. App sessions are unchanged, because the website password is not an app credential (D-044).
+   - **Residual risk:** a reassigned number can reset the website password. This is weaker than multi-factor recovery and is accepted by the owner. The legal and security review stays visible in Q-072.
+   - Migration `0030_web_password_recovery` is additive: it allows the `PHONE_RECOVERY` source and adds the hold table, where the API role may only SELECT and INSERT.
+2. **C-017, earnings wording:**
+   - The heading "Earn up to ₹10,000/day" is removed; the heading is now "Sell licensed digital products".
+   - The owner's line is shown: "Some sellers may earn up to ₹10,000 in a day through successful sales. Actual earnings depend on demand, completed sales and other factors, and are not guaranteed."
+   - Not legally approved; the website stays off.
+3. **Q-075, Telegram:** a premium, softly glowing Telegram button, visibly disabled (`disabled`, no `href`, no handler, `pointer-events: none`), with no "available soon" wording. It is enabled only with the owner's real link. The APK hint no longer says "available soon".
+4. **Q-076, one account:**
+   - Website registration and app sign-in share one canonical account: the `FIREBASE_PHONE` identity, Firebase UID and phone-hash uniqueness.
+   - A referral is attached only inside the registration transaction, from a server-issued, ticket-bound confirmation, and can't be attached or replaced later (no ticket exists for a registered phone).
+   - Tests prove the same public ID and referral after app sign-in, and exactly one account under concurrent website and app registration.
+5. **Fix found while testing:** the local and test in-memory rate limiter pruned keys by the current call's window, so an hourly bucket reset a daily one. Each key now expires with its own window. Redis, used in STAGING and production, was never affected.
+6. **Not done here:** no DNS, no public website, no deployment. The site stays behind `STRADING_PUBLIC_SITE_ENABLED` (off in STAGING).

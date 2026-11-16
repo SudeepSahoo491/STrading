@@ -19,7 +19,10 @@ token cannot be replayed. No SMS is sent by this backend and no other SMS provid
    website only offers the app download. An app-only account (no password) is told so; a code
    alone can never set or reset a password for an existing account (recycled numbers).
 
-There is no password reset (D-131 item 7): recovery needs independent proof (Q-072).
+4. ``recover_password`` (owner decision Q-072): a freshly verified phone replaces an existing
+   website password, with per-IP and per-phone limits, an audit record, a Message Box notice and
+   a recovery hold on the account's payment destinations. A phone code alone is weaker than
+   multi-factor recovery (reassigned numbers); the hold and the notice limit the damage.
 """
 
 from __future__ import annotations
@@ -45,13 +48,15 @@ from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import uuid7
 from strading.customer_auth import passwords
 from strading.db.engine import Database
-from strading.db.models.customer_auth import UserPassword
+from strading.db.models.customer_auth import AccountRecoveryHold, UserPassword
 from strading.db.models.identity import AuthChallenge
 from strading.db.public_ids import violated_constraint
+from strading.ops.outbox import enqueue_event
 
 _HOUR = 3600
 _ALREADY_REGISTERED = "An account already exists for this phone number. Please sign in."
 _SIGN_IN_FAILED = "The phone number or password is incorrect."
+_RECOVERY_NO_ACCOUNT = "No STrading account with a website password uses this phone number."
 _APP_ONLY_ACCOUNT = (
     "This account signs in with the STrading app. It has no website password, and one can't be "
     "set with an SMS code alone."
@@ -275,3 +280,94 @@ class CustomerWebService:
                 resource_id=user.public_id,
                 ip_coarse=coarse_ip(ip),
             )
+
+    # ---- password recovery by phone code (owner decision Q-072) -------------------------
+    async def recover_password(
+        self,
+        *,
+        firebase_id_token: str,
+        password: str,
+        password_confirmation: str,
+        ip: str | None,
+    ) -> int:
+        """Replace the website password of the account on a freshly verified phone; returns the
+        recovery hold in hours.
+
+        A phone code proves only who holds the number today (numbers are reassigned), so this is
+        weaker than true multi-factor recovery: every recovery is limited per IP and per phone,
+        audited, announced in the account's Message Box, and starts a hold during which the
+        account's payment destinations cannot change. It only replaces an existing website
+        password; an app-only account still gets no password from a code (``sign_in``).
+        """
+        await self._auth.limit_ip("customer_web.recover.ip", ip)
+        try:
+            passwords.check_confirmation(password, password_confirmation)
+        except passwords.PasswordPolicyError as exc:
+            raise _policy_error(str(exc), "password_confirmation") from None
+        _, e164, lookup = await self._phone(firebase_id_token)
+        await self._s.rate_limiter.hit(
+            "customer_web.recover.phone",
+            lookup.hex(),
+            limit=self._s.settings.web_recovery_limit_per_phone_per_day,
+            window_seconds=24 * _HOUR,
+        )
+        async with self._db.transaction() as session:
+            user = await self._auth.user_by_phone_hash(session, lookup)
+            has_password = (
+                user is not None
+                and (
+                    await session.execute(
+                        select(UserPassword.user_id).where(UserPassword.user_id == user.id)
+                    )
+                ).scalar_one_or_none()
+                is not None
+            )
+        if user is None or user.status == "DELETED":
+            security_event("customer_web.recovery_failed", phone_last4=e164[-4:])
+            raise AppError(ErrorCode.UNAUTHENTICATED, _RECOVERY_NO_ACCOUNT)
+        if not has_password:
+            raise AppError(ErrorCode.CONFLICT_STATE, _APP_ONLY_ACCOUNT)
+        try:
+            passwords.validate_new_password(password, phone_digits=e164, username=user.username)
+        except passwords.PasswordPolicyError as exc:
+            raise _policy_error(str(exc), "password") from None
+        try:
+            password_hash = await passwords.hash_password(password)
+        except passwords.PasswordWorkOverloaded:
+            raise _busy() from None
+        now = self._s.clock()
+        hold_hours = self._s.settings.web_recovery_hold_hours
+        hold_until = now + timedelta(hours=hold_hours)
+        async with self._db.transaction() as session:
+            await session.execute(
+                update(UserPassword)
+                .where(UserPassword.user_id == user.id)
+                .values(password_hash=password_hash, source="PHONE_RECOVERY", updated_at=now)
+            )
+            await session.execute(
+                pg_insert(AccountRecoveryHold).values(
+                    id=uuid7(),
+                    user_id=user.id,
+                    method="WEBSITE_PHONE_OTP",
+                    started_at=now,
+                    hold_until=hold_until,
+                )
+            )
+            await record_audit(
+                session,
+                actor=_actor(user.public_id),
+                action="auth.website_password_recovered",
+                resource_type="user",
+                resource_id=user.public_id,
+                after={"method": "WEBSITE_PHONE_OTP", "hold_until": hold_until.isoformat()},
+                ip_coarse=coarse_ip(ip),
+            )
+            await enqueue_event(
+                session,
+                aggregate_type="user",
+                aggregate_id=user.public_id,
+                event_type="user.website_password_recovered",
+                payload={"method": "WEBSITE_PHONE_OTP"},
+            )
+        security_event("customer_web.password_recovered", user_public_id=user.public_id)
+        return hold_hours
