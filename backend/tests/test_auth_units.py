@@ -339,7 +339,7 @@ def test_device_proof_is_mandatory_in_play_mode_and_can_only_be_tightened() -> N
             firebase_project_id="demo-x",
             firebase_auth_emulator=True,
         )
-    )  # type: ignore[arg-type]
+    )
     strict, _ = build_auth_services(
         Settings(
             env="test",
@@ -348,7 +348,7 @@ def test_device_proof_is_mandatory_in_play_mode_and_can_only_be_tightened() -> N
             firebase_auth_emulator=True,
             device_proof_required=True,
         )
-    )  # type: ignore[arg-type]
+    )
     fingerprint = ":".join(["AB"] * 32)
     play, _ = build_auth_services(
         Settings(
@@ -359,7 +359,7 @@ def test_device_proof_is_mandatory_in_play_mode_and_can_only_be_tightened() -> N
             integrity_signing_cert_sha256=(fingerprint,),
             device_proof_required=False,
         )
-    )  # type: ignore[arg-type]
+    )
     assert stub is not None
     assert strict is not None
     assert play is not None
