@@ -36,6 +36,9 @@ flutter:
   assets:
     - assets/licenses/Inter-OFL.txt
     - assets/brand/logo.png
+    # Certificate pins for staging and production builds (D-140): Google Trust Services roots.
+    - assets/pins/gts-root-r1.pem
+    - assets/pins/gts-root-r4.pem
 
   # Inter (SIL OFL 1.1), subset to Latin, punctuation, the rupee sign (U+20B9) and
   # the minus sign, with every OpenType feature kept (tabular figures, slashed zero).

@@ -170,6 +170,10 @@ class AppConfig {
   factory AppConfig.fromBuild() => AppConfig.create(
     environment: const String.fromEnvironment('STRADING_ENV'),
     apiBaseUrl: const String.fromEnvironment('STRADING_API_BASE_URL'),
+    // Staging and production always pin (D-140); local, test and dev use the system store.
+    pinning: (AppEnvironment.parse(const String.fromEnvironment('STRADING_ENV'))?.requiresPinning ?? false)
+        ? PinningPolicy.googleTrustServices
+        : PinningPolicy.none,
     firebaseAuthEmulator: const String.fromEnvironment('STRADING_FIREBASE_AUTH_EMULATOR'),
     cloudProjectNumber: const String.fromEnvironment('STRADING_CLOUD_PROJECT_NUMBER'),
     firebaseProject: const {
