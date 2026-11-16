@@ -28,7 +28,7 @@ defaults:
 
 jobs:
   analyze-test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

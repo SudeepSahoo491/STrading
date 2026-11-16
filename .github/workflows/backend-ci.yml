@@ -3,6 +3,9 @@
 # (P10) and secret scan.
 # Committed in Phase 1; it only runs once the owner connects a GitHub remote.
 # Actions are pinned to exact release tags; pinning to commit SHAs is the next hardening step.
+# Runner (2026-11-16): the repository variable STRADING_RUNNER=self-hosted sends every job to the
+# single-use JIT runner on the owner's machine (docs/handoff-tools/ephemeral-runner.sh) when
+# GitHub-hosted minutes are exhausted; unset, the jobs run on GitHub-hosted ubuntu-latest.
 name: backend-ci
 
 on:
@@ -27,7 +30,7 @@ defaults:
 
 jobs:
   lint-type:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
@@ -40,7 +43,7 @@ jobs:
       - run: uv run mypy
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     env:
       STRADING_REQUIRE_INTEGRATION: "1"
       # P4: video keyframe and Chromaprint tests must run here, never skip (D-047 item 21);
@@ -59,7 +62,7 @@ jobs:
       - run: uv run python -m strading.tools.export_openapi --check
 
   security:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
@@ -75,7 +78,7 @@ jobs:
           uv run pip-audit --strict --disable-pip --requirement "$RUNNER_TEMP/requirements.txt"
 
   semgrep:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     container:
       image: semgrep/semgrep:1.178.0
     steps:
@@ -88,7 +91,7 @@ jobs:
         run: semgrep scan --error --metrics=off --config p/typescript --config p/react admin-web/src
 
   container-build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - name: Build the API image (not pushed)
@@ -99,7 +102,7 @@ jobs:
   # P4 verification with the media profile enabled (owner clarification, D-047 item 21):
   # the deployed-like stack (API, worker, ClamAV, emulators) end to end.
   media-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
@@ -131,7 +134,7 @@ jobs:
   # P10 admin web (D-013): lint (no raw HTML, no inline styles), strict TypeScript, tests
   # (CSRF, step-up, route guards, XSS), the production build and a production dependency audit.
   admin-web:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: admin-web
@@ -150,7 +153,7 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
 
   secret-scan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: .
@@ -172,7 +175,7 @@ jobs:
   deploy-dev:
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     needs: [lint-type, test, security, semgrep, container-build, media-e2e, admin-web, secret-scan]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     environment: dev
     permissions:
       contents: read
