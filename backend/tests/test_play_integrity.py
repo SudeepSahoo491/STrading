@@ -76,7 +76,8 @@ def verifier(payload: Mapping[str, Any] | Exception) -> PlayIntegrityVerifier:
 
 async def test_a_genuine_sideloaded_device_passes_without_play_licensing() -> None:
     result = await verifier(verdict()).verify("token-1", binding=BINDING)
-    assert result.passed and result.label == "MEETS_DEVICE_INTEGRITY"
+    assert result.passed
+    assert result.label == "MEETS_DEVICE_INTEGRITY"
 
 
 async def test_play_recognized_passes_too() -> None:
@@ -116,7 +117,8 @@ async def test_each_failing_signal_is_refused_with_its_own_label(
     overrides: dict[str, Any], label: str
 ) -> None:
     result = await verifier(verdict(**overrides)).verify("token", binding=BINDING)
-    assert not result.passed and result.label == label
+    assert not result.passed
+    assert result.label == label
 
 
 async def test_app_fields_google_omits_are_not_required() -> None:
@@ -135,7 +137,8 @@ async def test_a_token_is_accepted_once() -> None:
     v = verifier(verdict())
     assert (await v.verify("same-token", binding=BINDING)).passed
     again = await v.verify("same-token", binding=BINDING)
-    assert not again.passed and again.label == "TOKEN_REPLAYED"
+    assert not again.passed
+    assert again.label == "TOKEN_REPLAYED"
 
 
 async def test_google_outage_is_503_not_a_failed_verdict() -> None:
@@ -146,7 +149,8 @@ async def test_google_outage_is_503_not_a_failed_verdict() -> None:
 
 async def test_a_token_google_rejects_is_a_failed_verdict() -> None:
     result = await verifier(DecodeRejected("http_400")).verify("token", binding=BINDING)
-    assert not result.passed and result.label == "TOKEN_REJECTED"
+    assert not result.passed
+    assert result.label == "TOKEN_REJECTED"
 
 
 def test_request_hash_is_stable_and_body_sensitive() -> None:
@@ -158,5 +162,6 @@ def test_request_hash_is_stable_and_body_sensitive() -> None:
 
 def test_the_summary_never_carries_request_or_token_data() -> None:
     summary = payload_summary(verdict())
-    assert "UNLICENSED" in summary and "MEETS_DEVICE_INTEGRITY" in summary
+    assert "UNLICENSED" in summary
+    assert "MEETS_DEVICE_INTEGRITY" in summary
     assert BINDING not in summary

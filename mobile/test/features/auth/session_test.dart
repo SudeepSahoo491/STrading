@@ -7,6 +7,9 @@ import 'package:strading/features/auth/application/session_controller.dart';
 import 'auth_fakes.dart';
 
 void main() {
+  // Platform channels (Play Integrity, D-139) need the binding; none is mocked, as on a device without it.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late AuthHarness h;
 
   setUp(() => h = AuthHarness());
@@ -199,7 +202,7 @@ void main() {
     });
   });
 
-  test('staging builds send no integrity token, so the backend refuses (Q-064, Q-066 open)', () async {
+  test('a staging build without a Play Integrity token is refused and ends at IntegrityBlocked (D-139)', () async {
     final staging = AuthHarness(environment: 'staging');
     addTearDown(staging.dispose);
     staging.backend.on('/v1/auth/refresh', (_) => err(403, 'INTEGRITY_CHECK_FAILED'));

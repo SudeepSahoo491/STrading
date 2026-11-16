@@ -120,5 +120,7 @@ dependencies {
     // D-099: the native player for delivered video and audio, fed only by the protected
     // store's encrypted data source (no network data source, casting or media session).
     implementation("androidx.media3:media3-exoplayer:1.8.0")
+    // D-139: Play Integrity standard requests (Cloud-Console path, default verdicts only).
+    implementation("com.google.android.play:integrity:1.6.0")
     testImplementation("junit:junit:4.13.2")
 }

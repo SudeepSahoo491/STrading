@@ -40,10 +40,16 @@ void main() {
             apiBaseUrl: 'https://api.example.test',
             pinning: _pins,
             firebaseAuthEmulator: '10.0.2.2:9099',
+            cloudProjectNumber: '1059947366395',
           ),
           throwsA(isA<ConfigurationError>()),
         );
-        final config = AppConfig.create(environment: env, apiBaseUrl: 'https://api.example.test', pinning: _pins);
+        final config = AppConfig.create(
+          environment: env,
+          apiBaseUrl: 'https://api.example.test',
+          pinning: _pins,
+          cloudProjectNumber: '1059947366395',
+        );
         expect(config.firebaseAuthEmulator, isNull);
       }
     });
@@ -59,7 +65,12 @@ void main() {
     });
 
     test('without an emulator address there is no phone provider (fail closed)', () async {
-      final config = AppConfig.create(environment: 'prod', apiBaseUrl: 'https://api.example.test', pinning: _pins);
+      final config = AppConfig.create(
+        environment: 'prod',
+        apiBaseUrl: 'https://api.example.test',
+        pinning: _pins,
+        cloudProjectNumber: '1059947366395',
+      );
       expect(await FirebaseEmulatorSetup.connect(config), isA<UnavailablePhoneVerifier>());
       await expectLater(
         const UnavailablePhoneVerifier().sendCode('+919876543210'),

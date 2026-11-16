@@ -204,7 +204,11 @@ def test_with_rkp_the_attestation_extension_must_follow_the_provisioning_one() -
     )
     good = Chain(root_key, root, inter_key, inter, leaf_key, good_leaf)
     verify_attestation(
-        good.der(), expected_challenge=CHALLENGE, policy=policy_for(good), revoked_serials={}, now=NOW
+        good.der(),
+        expected_challenge=CHALLENGE,
+        policy=policy_for(good),
+        revoked_serials={},
+        now=NOW,
     )
     # A certificate without the extension slipped in between: refused, not searched past.
     gap = cert("gap", extra_key, "RKP CA", inter_key, serial=0x9A9)

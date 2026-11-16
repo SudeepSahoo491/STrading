@@ -103,6 +103,15 @@ variable "iap_members" {
   description = "user:<gmail> entries allowed through IAP (the owner's two Gmail accounts)."
 }
 
+variable "integrity_signing_cert_sha256" {
+  type        = list(string)
+  description = "D-139: SHA-256 fingerprints (AA:BB:...) of the customer app signing certificates whose builds may attest. Public values. STAGING/PROD: the release certificate only."
+  validation {
+    condition     = length(var.integrity_signing_cert_sha256) > 0 && alltrue([for f in var.integrity_signing_cert_sha256 : can(regex("^([0-9A-F]{2}:){31}[0-9A-F]{2}$", f))])
+    error_message = "List at least one upper-case SHA-256 fingerprint (AA:BB:...)."
+  }
+}
+
 variable "firebase_project_id" {
   type        = string
   description = "Identity Platform/Firebase project for phone OTP and Google sign-in (this project)."

@@ -3,7 +3,11 @@
 /// * Every response is the envelope `{success, data|error, request_id}`; failures
 ///   become typed [ApiFailure]s and the server's safe message is kept.
 /// * `Authorization: Bearer` comes from the token store; `X-Integrity-Token` from the
-///   integrity provider when an endpoint needs it.
+///   integrity provider when an endpoint needs it (bound to the request hash, D-139).
+/// * Every authenticated or integrity-gated request also carries the device key's proof
+///   of possession (`X-Device-Key`, `X-Device-Proof`; D-139). When the server answers
+///   `INTEGRITY_CHECK_FAILED` with `reason: DEVICE_KEY_REQUIRED`, the key is enrolled
+///   (or re-enrolled) once and the request is sent again.
 /// * Mutations that move money, entitlements or evidence carry an
 ///   [IdempotentAction]; its key is re-sent on every retry of that action.
 /// * Only reads are retried automatically (network failure or timeout); a mutation is
@@ -20,10 +24,12 @@ import 'dart:convert';
 import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/app_config.dart';
 import '../logging/app_logger.dart';
+import '../security/device_key.dart';
 import '../security/integrity.dart';
 import '../security/token_store.dart';
 import 'api_failure.dart';
@@ -86,6 +92,8 @@ class ApiClient {
     this.readRetry = const RetryPolicy(),
     Sleep? sleep,
     SessionGuard? Function()? sessionGuard,
+    DeviceProof? deviceProof,
+    Future<void> Function()? enrol,
   }) : _http = httpClient,
        _config = config,
        _tokens = tokens,
@@ -93,7 +101,9 @@ class ApiClient {
        _reachability = reachability,
        _logger = logger,
        _sleep = sleep ?? Future<void>.delayed,
-       _sessionGuard = sessionGuard;
+       _sessionGuard = sessionGuard,
+       _deviceProof = deviceProof,
+       _enrol = enrol;
 
   final http.Client _http;
   final AppConfig _config;
@@ -105,6 +115,17 @@ class ApiClient {
   final RetryPolicy readRetry;
   final Sleep _sleep;
   final SessionGuard? Function()? _sessionGuard;
+  final DeviceProof? _deviceProof;
+  final Future<void> Function()? _enrol;
+  bool _enrolling = false;
+
+  /// The request hash a Play Integrity token is bound to (D-139): base64url, no padding, of
+  /// SHA-256 over `"METHOD\npath\nsha256hex(body)"`, exactly as the backend recomputes it.
+  static String requestHash(String method, String path, List<int> body) {
+    final bodyDigest = sha256.convert(body).toString();
+    final digest = sha256.convert(utf8.encode('${method.toUpperCase()}\n$path\n$bodyDigest'));
+    return base64Url.encode(digest.bytes).replaceAll('=', '');
+  }
 
   /// A read. Retried automatically on network failure or timeout.
   Future<ApiResponse> get(
@@ -198,6 +219,16 @@ class ApiClient {
     try {
       return await attempt();
     } on ApiFailure catch (failure) {
+      if (_needsEnrolment(failure)) {
+        // D-139: no usable device key (first start, expired, revoked): enrol once, resend once.
+        _enrolling = true;
+        try {
+          await _enrol!();
+        } finally {
+          _enrolling = false;
+        }
+        return attempt();
+      }
       final guard = _sessionGuard?.call();
       if (!authenticated || guard == null || failure.statusCode != 401) rethrow;
       if (failure.kind == ApiFailureKind.sessionRevoked) {
@@ -214,6 +245,12 @@ class ApiClient {
       }
     }
   }
+
+  bool _needsEnrolment(ApiFailure failure) =>
+      _enrol != null &&
+      !_enrolling &&
+      failure.kind == ApiFailureKind.integrityFailed &&
+      failure.extra['reason'] == 'DEVICE_KEY_REQUIRED';
 
   Future<ApiResponse> _send(
     String method,
@@ -243,14 +280,20 @@ class ApiClient {
       }
       headers['Authorization'] = 'Bearer $token';
     }
+    final encodedBody = body == null ? '' : jsonEncode(body);
+    final bodyBytes = utf8.encode(encodedBody);
     if (integrity) {
-      final token = await _integrity.tokenFor(requestBinding: '$method $path');
+      final token = await _integrity.tokenFor(requestBinding: requestHash(method, path, bodyBytes));
       if (token != null) headers['X-Integrity-Token'] = token;
+    }
+    final proof = _deviceProof;
+    if (proof != null && (authenticated || integrity)) {
+      headers.addAll(await proof.headers(method: method, path: path, body: bodyBytes));
     }
     if (idempotencyKey != null) headers['Idempotency-Key'] = idempotencyKey;
 
     final request = http.Request(method, uri)..headers.addAll(headers);
-    if (body != null) request.body = jsonEncode(body);
+    if (body != null) request.bodyBytes = bodyBytes;
 
     final http.Response response;
     try {

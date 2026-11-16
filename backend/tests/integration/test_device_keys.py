@@ -11,6 +11,8 @@ which these tests cover, plus the mandatory path through a settings switch.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -26,7 +28,7 @@ from strading.auth.attestation_status import AttestationStatusList
 from strading.auth.device_keys import revoke_listed
 from strading.auth.device_proof import b64url, canonical, key_id
 from strading.db.engine import Database
-from tests.attestation_fixtures import CHALLENGE, Chain, Device, chain, policy_for
+from tests.attestation_fixtures import Chain, Device, chain, policy_for
 from tests.integration.auth_helpers import (
     INTEGRITY,
     AuthApi,
@@ -63,8 +65,6 @@ class Phone:
         )
 
     def attest(self, challenge: bytes, **device: Any) -> list[str]:
-        import base64
-
         self.chain = chain(
             Device(challenge=challenge, **device),
             root=(self.root.root_key, self.root.root),
@@ -112,8 +112,6 @@ async def api(app_db: Database, root: Chain) -> AsyncIterator[AuthApi]:
 
 
 async def enrol(api: AuthApi, phone: Phone, **device: Any) -> httpx2.Response:
-    import base64
-
     challenge = await api.client.post(
         "/v1/device/challenge", json={"installation_id": str(phone.installation)}
     )
@@ -130,9 +128,9 @@ async def enrol(api: AuthApi, phone: Phone, **device: Any) -> httpx2.Response:
     )
 
 
-async def sign_up_with_key(api: AuthApi, phone: Phone, number: str, username: str) -> dict[str, Any]:
-    import json
-
+async def sign_up_with_key(
+    api: AuthApi, phone: Phone, number: str, username: str
+) -> dict[str, Any]:
     nonce = await api.start(number)
     body = {
         "firebase_id_token": emulator_token(number),
@@ -143,16 +141,28 @@ async def sign_up_with_key(api: AuthApi, phone: Phone, number: str, username: st
     verify = await api.client.post(
         "/v1/auth/verify",
         content=raw,
-        headers={**INTEGRITY, "Content-Type": "application/json", **phone.proof("POST", "/v1/auth/verify", raw)},
+        headers={
+            **INTEGRITY,
+            "Content-Type": "application/json",
+            **phone.proof("POST", "/v1/auth/verify", raw),
+        },
     )
     assert verify.status_code == 200, verify.text
     ticket = verify.json()["data"]["signup_ticket"]
-    body = {"signup_ticket": ticket, "username": username, "client": client_info(phone.installation)}
+    body = {
+        "signup_ticket": ticket,
+        "username": username,
+        "client": client_info(phone.installation),
+    }
     raw = json.dumps(body).encode()
     created = await api.client.post(
         "/v1/auth/register",
         content=raw,
-        headers={**INTEGRITY, "Content-Type": "application/json", **phone.proof("POST", "/v1/auth/register", raw)},
+        headers={
+            **INTEGRITY,
+            "Content-Type": "application/json",
+            **phone.proof("POST", "/v1/auth/register", raw),
+        },
     )
     assert created.status_code == 201, created.text
     return dict(created.json()["data"])
@@ -170,7 +180,8 @@ async def test_a_genuine_device_registers_and_the_challenge_is_single_use(
     created = await enrol(api, phone)
     assert created.status_code == 201, created.text
     data = created.json()["data"]
-    assert data["key_id"] == phone.kid and data["security_level"] == 1
+    assert data["key_id"] == phone.kid
+    assert data["security_level"] == 1
     rows = await execute(
         db_urls.migrator,
         "SELECT root_kind, os_patch_level, revoked_at FROM core.device_keys WHERE key_id = :k",
@@ -189,9 +200,9 @@ async def test_a_genuine_device_registers_and_the_challenge_is_single_use(
     assert again.status_code == 422
 
 
-async def test_concurrent_registrations_consume_one_challenge_once(api: AuthApi, root: Chain) -> None:
-    import base64
-
+async def test_concurrent_registrations_consume_one_challenge_once(
+    api: AuthApi, root: Chain
+) -> None:
     phone = Phone(root)
     challenge = await api.client.post(
         "/v1/device/challenge", json={"installation_id": str(phone.installation)}
@@ -209,21 +220,21 @@ async def test_concurrent_registrations_consume_one_challenge_once(api: AuthApi,
 
 
 @pytest.mark.parametrize(
-    "device", [{"locked": False}, {"attestation_level": 0}, {"packages": ("com.x",)}, {"os_patch": 202001}]
+    "device",
+    [{"locked": False}, {"attestation_level": 0}, {"packages": ("com.x",)}, {"os_patch": 202001}],
 )
 async def test_untrustworthy_attestations_are_refused_without_storing_a_key(
     api: AuthApi, root: Chain, db_urls: DbUrls, device: dict[str, Any]
 ) -> None:
     phone = Phone(root)
     refused = await enrol(api, phone, **device)
-    assert refused.status_code == 403 and refused.json()["error"]["reason"] == "ATTESTATION_REJECTED"
+    assert refused.status_code == 403
+    assert refused.json()["error"]["reason"] == "ATTESTATION_REJECTED"
     rows = await execute(db_urls.migrator, "SELECT count(*) FROM core.device_keys")
     assert rows[0][0] == 0
 
 
 async def test_a_challenge_belongs_to_its_installation(api: AuthApi, root: Chain) -> None:
-    import base64
-
     phone, other = Phone(root), Phone(root)
     challenge = await api.client.post(
         "/v1/device/challenge", json={"installation_id": str(phone.installation)}
@@ -237,13 +248,16 @@ async def test_a_challenge_belongs_to_its_installation(api: AuthApi, root: Chain
             "chain": other.attest(base64.b64decode(value)),
         },
     )
-    assert stolen.status_code == 403 and stolen.json()["error"]["reason"] == "CHALLENGE_INVALID"
+    assert stolen.status_code == 403
+    assert stolen.json()["error"]["reason"] == "CHALLENGE_INVALID"
 
 
 async def test_registration_waits_when_googles_status_list_is_unavailable(
     api: AuthApi, root: Chain
 ) -> None:
-    api.services.attestation_status = AttestationStatusList(lambda: (_ for _ in ()).throw(RuntimeError()))
+    api.services.attestation_status = AttestationStatusList(
+        lambda: (_ for _ in ()).throw(RuntimeError())
+    )
     refused = await enrol(api, Phone(root))
     assert refused.status_code == 503
 
@@ -288,7 +302,8 @@ async def test_a_proof_is_accepted_once_and_only_within_the_clock_window(
     headers = phone.proof("GET", "/v1/me")
     assert (await me(api, token, headers)).status_code == 200
     replayed = await me(api, token, headers)
-    assert replayed.status_code == 403 and replayed.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
+    assert replayed.status_code == 403
+    assert replayed.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
     stale = phone.proof("GET", "/v1/me", timestamp=int(datetime.now(UTC).timestamp()) - 120)
     assert (await me(api, token, stale)).status_code == 403
 
@@ -306,8 +321,6 @@ async def test_another_installations_key_cannot_sign_for_this_session(
 
 
 async def test_sign_in_must_prove_the_installations_own_key(api: AuthApi, root: Chain) -> None:
-    import json
-
     alice, mallory = Phone(root), Phone(root)
     await enrol(api, alice)
     await enrol(api, mallory)
@@ -321,7 +334,11 @@ async def test_sign_in_must_prove_the_installations_own_key(api: AuthApi, root: 
     response = await api.client.post(
         "/v1/auth/verify",
         content=raw,
-        headers={**INTEGRITY, "Content-Type": "application/json", **mallory.proof("POST", "/v1/auth/verify", raw)},
+        headers={
+            **INTEGRITY,
+            "Content-Type": "application/json",
+            **mallory.proof("POST", "/v1/auth/verify", raw),
+        },
     )
     assert response.status_code == 403
     assert response.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
@@ -330,8 +347,6 @@ async def test_sign_in_must_prove_the_installations_own_key(api: AuthApi, root: 
 async def test_refresh_needs_the_sessions_key_and_keeps_the_token_otherwise(
     api: AuthApi, root: Chain
 ) -> None:
-    import json
-
     phone = Phone(root)
     await enrol(api, phone)
     tokens = (await sign_up_with_key(api, phone, ALICE, "alice"))["tokens"]
@@ -340,11 +355,16 @@ async def test_refresh_needs_the_sessions_key_and_keeps_the_token_otherwise(
     bare = await api.client.post(
         "/v1/auth/refresh", content=raw, headers={**INTEGRITY, "Content-Type": "application/json"}
     )
-    assert bare.status_code == 403 and bare.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
+    assert bare.status_code == 403
+    assert bare.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
     proven = await api.client.post(
         "/v1/auth/refresh",
         content=raw,
-        headers={**INTEGRITY, "Content-Type": "application/json", **phone.proof("POST", "/v1/auth/refresh", raw)},
+        headers={
+            **INTEGRITY,
+            "Content-Type": "application/json",
+            **phone.proof("POST", "/v1/auth/refresh", raw),
+        },
     )
     assert proven.status_code == 200, proven.text  # the refresh token was not consumed above
 
@@ -358,14 +378,19 @@ async def test_in_play_mode_a_proof_is_mandatory_before_any_session(
     app.state.auth_services.attestation_status = AttestationStatusList(initial={})
     async with api_client(app) as api:
         bare = await api.client.post("/v1/auth/start", json={"phone": ALICE}, headers=INTEGRITY)
-        assert bare.status_code == 403 and bare.json()["error"]["reason"] == "DEVICE_KEY_REQUIRED"
+        assert bare.status_code == 403
+        assert bare.json()["error"]["reason"] == "DEVICE_KEY_REQUIRED"
         phone = Phone(root)
         assert (await enrol(api, phone)).status_code == 201
         raw = b'{"phone": "' + ALICE.encode() + b'"}'
         started = await api.client.post(
             "/v1/auth/start",
             content=raw,
-            headers={**INTEGRITY, "Content-Type": "application/json", **phone.proof("POST", "/v1/auth/start", raw)},
+            headers={
+                **INTEGRITY,
+                "Content-Type": "application/json",
+                **phone.proof("POST", "/v1/auth/start", raw),
+            },
         )
         assert started.status_code == 200, started.text
 
@@ -388,7 +413,8 @@ async def test_re_enrolment_rotates_the_key_and_old_proofs_stop_working(
     assert rows == [("ROTATED",)]
     # The session was bound to the old key: it must be re-opened by signing in again.
     stale = await me(api, token, phone.proof("GET", "/v1/me"))
-    assert stale.status_code == 403 and stale.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
+    assert stale.status_code == 403
+    assert stale.json()["error"]["reason"] == "DEVICE_PROOF_INVALID"
 
 
 async def test_the_status_list_sweep_revokes_listed_chains(
@@ -400,10 +426,13 @@ async def test_the_status_list_sweep_revokes_listed_chains(
     assert await revoke_listed(app_db, {"ffff": "REVOKED"}, now=datetime.now(UTC)) == 0
     assert await revoke_listed(app_db, {"a11ce": "SUSPENDED"}, now=datetime.now(UTC)) == 1
     revoked = await me(api, token, phone.proof("GET", "/v1/me"))
-    assert revoked.status_code == 403 and revoked.json()["error"]["reason"] == "DEVICE_KEY_REQUIRED"
+    assert revoked.status_code == 403
+    assert revoked.json()["error"]["reason"] == "DEVICE_KEY_REQUIRED"
 
 
-async def test_an_expired_key_must_be_re_attested(api: AuthApi, root: Chain, db_urls: DbUrls) -> None:
+async def test_an_expired_key_must_be_re_attested(
+    api: AuthApi, root: Chain, db_urls: DbUrls
+) -> None:
     phone = Phone(root)
     await enrol(api, phone)
     token = (await sign_up_with_key(api, phone, ALICE, "alice"))["tokens"]["access_token"]
@@ -413,7 +442,8 @@ async def test_an_expired_key_must_be_re_attested(api: AuthApi, root: Chain, db_
         {"t": datetime.now(UTC) - timedelta(seconds=1), "k": phone.kid},
     )
     expired = await me(api, token, phone.proof("GET", "/v1/me"))
-    assert expired.status_code == 403 and expired.json()["error"]["reason"] == "DEVICE_KEY_REQUIRED"
+    assert expired.status_code == 403
+    assert expired.json()["error"]["reason"] == "DEVICE_KEY_REQUIRED"
 
 
 async def test_the_consumer_role_cannot_delete_or_rewrite_keys(db_urls: DbUrls) -> None:

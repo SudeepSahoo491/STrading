@@ -64,6 +64,8 @@ locals {
         STRADING_STORAGE_SIGNER_EMAIL = local.sa["api"]
         STRADING_FIREBASE_PROJECT_ID  = var.firebase_project_id
         STRADING_INTEGRITY_MODE       = var.env == "dev" ? "stub" : "play"
+        # D-139: the app signing certificates Key Attestation and Play Integrity must name.
+        STRADING_INTEGRITY_SIGNING_CERT_SHA256 = jsonencode(var.integrity_signing_cert_sha256)
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "access-token-signing-key", "payment-data-encryption-key", "payment-data-hmac-key"]
     }

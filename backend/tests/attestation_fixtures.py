@@ -32,7 +32,8 @@ NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 PACKAGE = "com.strading.app"
 # The owner's customer release certificate SHA-256 (a public fingerprint, D-089 keystore).
 RELEASE_FINGERPRINT = (
-    "D3:E2:B5:8E:35:3C:44:0C:FD:01:F2:4E:56:9B:E8:EE:05:54:75:68:CE:4C:E3:74:00:B8:96:18:26:E0:5C:AA"
+    "D3:E2:B5:8E:35:3C:44:0C:FD:01:F2:4E:56:9B:E8:EE:"
+    "05:54:75:68:CE:4C:E3:74:00:B8:96:18:26:E0:5C:AA"
 )
 RELEASE_SHA256 = signing_cert_sha256_from_fingerprint(RELEASE_FINGERPRINT)
 CHALLENGE = hashlib.sha256(b"server-issued, single-use challenge").digest()
@@ -50,7 +51,7 @@ def _explicit(number: int, inner: bytes) -> bytes:
     if number < 31:
         head = bytes([0xA0 | number])
     else:
-        digits = []
+        digits: list[int] = []
         value = number
         while True:
             digits.insert(0, value & 0x7F)

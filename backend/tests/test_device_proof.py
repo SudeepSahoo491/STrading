@@ -68,7 +68,12 @@ def check(
 
 def test_a_fresh_proof_over_the_same_request_verifies() -> None:
     check(parse_proof(*sign()))
-    check(parse_proof(*sign(method="get", path="/v1/me", body=b"")), method="GET", path="/v1/me", body=b"")
+    check(
+        parse_proof(*sign(method="get", path="/v1/me", body=b"")),
+        method="GET",
+        path="/v1/me",
+        body=b"",
+    )
 
 
 @pytest.mark.parametrize(
@@ -98,7 +103,9 @@ def test_a_proof_signed_for_another_key_id_or_by_another_key_fails() -> None:
     proof = parse_proof(*sign())
     with pytest.raises(ProofError, match="key_mismatch"):
         verify_proof(
-            Proof(key_id="A" * 43, timestamp=proof.timestamp, jti=proof.jti, signature=proof.signature),
+            Proof(
+                key_id="A" * 43, timestamp=proof.timestamp, jti=proof.jti, signature=proof.signature
+            ),
             spki_der=SPKI,
             method="POST",
             path="/v1/auth/verify",
@@ -133,7 +140,7 @@ def test_malformed_headers_are_refused_before_any_lookup(
 def test_a_signature_that_is_not_der_is_malformed_not_a_crash() -> None:
     kid, header = sign()
     ts, jti, _ = header.split(".")
-    with pytest.raises(ProofError, match="bad_signature|malformed_proof"):
+    with pytest.raises(ProofError, match=r"bad_signature|malformed_proof"):
         check(parse_proof(kid, f"{ts}.{jti}.{b64url(b'not-der')}"))
 
 

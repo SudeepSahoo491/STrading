@@ -2,7 +2,9 @@
 
 **Written:** 2026-11-15, on branch `poc/q064-key-attestation`.
 
-**Status: Q-064 stays BLOCKED.** This is evidence for the owner's decision, not a decision. Nothing here changes STAGING: it keeps `STRADING_INTEGRITY_MODE=play`, and no verifier for that mode exists. The proof of concept sits in `backend/poc/key_attestation/`. It is outside `src/`, so it is never imported, packaged or deployed.
+**Status (2026-11-16): DECIDED — option C (D-139), implemented on branch `feature/p12-q064-option-c` (backend + Android app). Physical-device evidence is pending (§11).** The text below is the original study.
+
+~~**Status: Q-064 stays BLOCKED.**~~ This is evidence for the owner's decision, not a decision. Nothing here changes STAGING: it keeps `STRADING_INTEGRITY_MODE=play`, and no verifier for that mode exists. The proof of concept sits in `backend/poc/key_attestation/`. It is outside `src/`, so it is never imported, packaged or deployed.
 
 ## 0. Why this blocks STAGING today (measured, 2026-11-15)
 
@@ -218,3 +220,26 @@ Keep Q-064 **BLOCKED** until:
 3. a supervised physical-device test passes on the owner's phone and at least two other popular models. For A, that test also captures one real token to settle the UNVERIFIED certificate-digest question.
 
 Until then, STAGING's api stays undeployable, by design.
+
+## 11. Physical-device compatibility matrix (D-139) — filled in by the supervised phone test
+
+Nothing here passes until it has run on a real phone. UNTESTED means it has not run on a device yet. The automated column lists what the backend and app tests already prove with synthetic chains.
+
+| # | Case | Expected outcome | Automated (synthetic) | Owner's phone (Motorola Edge 60 Stylus) |
+|---|---|---|---|---|
+| 1 | Key generation after install (StrongBox → TEE) | key created, chain returned | app channel unit-tested via fake | UNTESTED |
+| 2 | Chain root | Google RSA root or EC "Key Attestation CA1" | both roots pinned and parsed | UNTESTED |
+| 3 | Security level | TEE (1) or StrongBox (2); never 0 | software refused | UNTESTED |
+| 4 | Boot state / bootloader | Verified, locked | unlocked/unverified refused | UNTESTED |
+| 5 | Package + signing certificate | `com.strading.app` + accepted cert | wrong package / re-signed refused | UNTESTED |
+| 6 | OS patch level | ≥ 202501 | old/missing refused | UNTESTED |
+| 7 | Registration with the server challenge | 201 | single use under concurrency | UNTESTED |
+| 8 | Replayed / expired / other-install challenge | 403 CHALLENGE_INVALID | yes | UNTESTED |
+| 9 | Proof on sign-in, `/v1/me`, refresh | 200 | yes | UNTESTED |
+| 10 | Replayed proof / stale proof / wrong path | 403 DEVICE_PROOF_INVALID | yes | UNTESTED |
+| 11 | Key rotation (re-enrol) | old key ROTATED, old session must sign in again | yes | UNTESTED |
+| 12 | Status-list revocation sweep | key revoked, app re-enrols | yes | UNTESTED |
+| 13 | Play Integrity token (Cloud-only) | `MEETS_DEVICE_INTEGRITY`, `UNRECOGNIZED_VERSION`, `UNLICENSED` | verifier unit-tested | UNTESTED |
+| 14 | Play Integrity package/certificate fields | present and equal to policy | yes | UNTESTED |
+| 15 | Google outage / no network | 503, no revocation; app shows retry | yes | UNTESTED |
+| 16 | Device without Play services / unsupported device | "This device can't be verified" | app enrolment refused path tested | UNTESTED (needs a second device) |

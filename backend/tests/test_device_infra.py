@@ -51,9 +51,11 @@ async def test_the_list_is_fetched_once_per_max_age() -> None:
     assert not status.loaded
     assert await status.current() == {"aa": "REVOKED"}
     clock.now += 599
-    assert await status.current() == {"aa": "REVOKED"} and source.calls == 1
+    assert await status.current() == {"aa": "REVOKED"}
+    assert source.calls == 1
     clock.now += 2
-    assert await status.current() == {"aa": "REVOKED", "bb": "REVOKED"} and source.calls == 2
+    assert await status.current() == {"aa": "REVOKED", "bb": "REVOKED"}
+    assert source.calls == 2
 
 
 async def test_a_failed_refresh_keeps_the_last_copy_for_a_bounded_time() -> None:
