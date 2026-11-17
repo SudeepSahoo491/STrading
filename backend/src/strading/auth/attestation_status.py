@@ -19,7 +19,8 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
-from urllib.request import Request, urlopen
+
+import requests
 
 from strading.auth.key_attestation import parse_status_list
 
@@ -38,12 +39,18 @@ Fetcher = Callable[[], tuple[Mapping[str, object], str | None]]
 def http_fetch(
     url: str = STATUS_URL, *, timeout_seconds: float = 10.0
 ) -> tuple[Mapping[str, object], str | None]:
-    """GET the list; returns (document, Cache-Control header). HTTPS only."""
+    """GET the list; returns (document, Cache-Control header). HTTPS only, no redirects."""
     if not url.startswith("https://"):
         raise ValueError("the status list is fetched over HTTPS only")
-    request = Request(url, headers={"Accept": "application/json"})  # noqa: S310  # nosec B310 - https only
-    with urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310  # nosec B310
-        body = response.read(_MAX_BODY_BYTES + 1)
+    with requests.get(
+        url,
+        headers={"Accept": "application/json"},
+        timeout=timeout_seconds,
+        allow_redirects=False,
+        stream=True,
+    ) as response:
+        response.raise_for_status()
+        body = response.raw.read(_MAX_BODY_BYTES + 1, decode_content=True)
         if len(body) > _MAX_BODY_BYTES:
             raise ValueError("status list too large")
         document = json.loads(body)
