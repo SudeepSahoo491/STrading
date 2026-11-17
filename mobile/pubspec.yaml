@@ -23,7 +23,7 @@ dependencies:
   material_symbols_icons: ^4.2960.0
   pdfrx: 2.1.5
   # D-139: SHA-256 for the request hash and the device-key proof (also used by tests).
-  crypto: ^3.0.6
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
