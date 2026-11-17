@@ -132,7 +132,7 @@ module "env" {
   public_site_hosts                = ["api-1059947366395.asia-south1.run.app"]
   # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
-  admin_bootstrap_secret_enabled = false
+  admin_bootstrap_secret_enabled = true # Super Admin bootstrap (D-082 item 7), 2026-11-17
 }
 
 # ---- Image promotion from DEV (owner D-134 item 4) -------------------------------------------
