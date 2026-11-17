@@ -66,6 +66,9 @@ locals {
         STRADING_INTEGRITY_MODE       = var.env == "dev" ? "stub" : "play"
         # D-139: the app signing certificates Key Attestation and Play Integrity must name.
         STRADING_INTEGRITY_SIGNING_CERT_SHA256 = jsonencode(var.integrity_signing_cert_sha256)
+        }, var.customer_apk_download_url == "" ? {} : {
+        # Owner D2 (2026-11-17): the website's download button; the customer APK only.
+        STRADING_CUSTOMER_APK_DOWNLOAD_URL = var.customer_apk_download_url
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "access-token-signing-key", "payment-data-encryption-key", "payment-data-hmac-key"]
     }
@@ -79,6 +82,11 @@ locals {
         STRADING_STORAGE_SIGNER_EMAIL = local.sa["admin-api"]
         STRADING_FIREBASE_PROJECT_ID  = var.firebase_project_id
         STRADING_ADMIN_IAP_AUDIENCE   = "/projects/${var.project_number}/locations/${var.region}/services/admin-api"
+        }, var.admin_web == null ? {} : {
+        # The built admin web (in the image at /app/admin-web-dist), behind IAP (D-083).
+        STRADING_ADMIN_WEB_DIST_DIR         = "/app/admin-web-dist"
+        STRADING_ADMIN_FIREBASE_WEB_API_KEY = var.admin_web.firebase_web_api_key
+        STRADING_ADMIN_FIREBASE_AUTH_DOMAIN = var.admin_web.firebase_auth_domain
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "payment-data-encryption-key", "payment-data-hmac-key", "staff-secret-encryption-key"]
     }

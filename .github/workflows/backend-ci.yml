@@ -95,7 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build the API image (not pushed)
-        run: docker build --tag strading-api:ci .
+        run: docker build --build-context admin-web-src=../admin-web --tag strading-api:ci .
       - name: Build the media-processor image (not pushed)
         run: docker build --target media --tag strading-media:ci .
 
@@ -200,7 +200,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - name: Build the images
         run: |
-          docker build --tag "$REGISTRY/backend:$GITHUB_SHA" .
+          docker build --build-context admin-web-src=../admin-web --tag "$REGISTRY/backend:$GITHUB_SHA" .
           docker build --target media --tag "$REGISTRY/media:$GITHUB_SHA" .
       - name: Trivy scan, API image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

@@ -103,6 +103,30 @@ variable "iap_members" {
   description = "user:<gmail> entries allowed through IAP (the owner's two Gmail accounts)."
 }
 
+variable "admin_web" {
+  type = object({
+    hosts                = list(string) # the admin API hosts the browser opens (Firebase authorised domains)
+    firebase_web_api_key = string       # public Firebase web configuration, not a secret
+    firebase_auth_domain = string
+  })
+  default     = null
+  description = "null: the admin API serves no web pages. Set: it serves the built admin web behind IAP (the Super Admin's one-time bootstrap and invitations, D-083)."
+}
+
+variable "customer_apk_download_url" {
+  type        = string
+  default     = ""
+  description = "HTTPS address of the customer APK the website's download button links to (owner D2, 2026-11-17). Empty: no button. Never the Super Admin APK."
+  validation {
+    condition     = var.customer_apk_download_url == "" || can(regex("^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+\\.apk$", var.customer_apk_download_url))
+    error_message = "customer_apk_download_url must be an HTTPS address of an .apk file, without a query."
+  }
+  validation {
+    condition     = !can(regex("(?i)admin", var.customer_apk_download_url))
+    error_message = "The website may only link the customer APK, never a Super Admin build."
+  }
+}
+
 variable "integrity_signing_cert_sha256" {
   type        = list(string)
   description = "D-139: SHA-256 fingerprints (AA:BB:...) of the customer app signing certificates whose builds may attest. Public values. STAGING/PROD: the release certificate only."

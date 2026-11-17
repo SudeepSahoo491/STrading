@@ -35,6 +35,17 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM builder AS media-builder
 RUN uv sync --frozen --no-dev --no-editable --extra media
 
+# ---- the admin web (P10, D-087), built only when the source is passed in -------------------
+# `docker build --build-context admin-web-src=../admin-web .` builds it; without that context the
+# stage below sees an empty scratch image and produces an empty directory, so local builds
+# (compose, whose context is ./backend) are unchanged. The admin API serves it only when
+# STRADING_ADMIN_WEB_DIST_DIR is set (cloud: the Super Admin's one-time bootstrap, D-083).
+FROM scratch AS admin-web-src
+FROM node:24.19.0-alpine3.24 AS admin-web-build
+WORKDIR /web
+COPY --from=admin-web-src / ./
+RUN if [ -f package.json ]; then npm ci --no-audit --no-fund && npm run build; else mkdir -p dist; fi
+
 # ---- shared runtime base: no build tools, non-root user ---------------------------------
 FROM base AS app-base
 RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
@@ -66,6 +77,8 @@ COPY --from=builder /app/.venv /app/.venv
 # Migrations ship in the image so the same artifact can run `alembic upgrade head` (migrate job).
 COPY alembic.ini ./
 COPY migrations ./migrations
+# The built admin web (empty unless the source was passed in); read-only, owned by root.
+COPY --from=admin-web-build /web/dist /app/admin-web-dist
 USER app
 EXPOSE 8000
 # Uvicorn's access log is disabled: the app writes its own masked access log without
