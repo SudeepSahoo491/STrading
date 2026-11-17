@@ -130,9 +130,11 @@ module "env" {
   public_site_firebase_auth_domain = var.public_site_firebase_auth_domain
   public_site_firebase_app_id      = var.public_site_firebase_app_id
   public_site_hosts                = ["api-1059947366395.asia-south1.run.app"]
+  # Owner D2 (2026-11-17): the website's download button links ONLY the customer APK.
+  customer_apk_download_url = "https://storage.googleapis.com/${google_storage_bucket.customer_apk_downloads.name}/strading-customer-staging-0.1.0.apk"
   # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
-  admin_bootstrap_secret_enabled = false
+  admin_bootstrap_secret_enabled = true # Super Admin bootstrap (D-082 item 7), 2026-11-17
 }
 
 # ---- Image promotion from DEV (owner D-134 item 4) -------------------------------------------
@@ -174,4 +176,30 @@ output "deployer_service_account" {
 
 output "app_secrets_to_seed" {
   value = module.env.app_secrets_to_seed
+}
+
+# ---- Owner D2 (2026-11-17): the customer APK download for the website ------------------------
+# The ONE exception to "no public buckets": a dedicated bucket that holds ONLY the customer APK.
+# The organisation enforces uniform bucket-level access, so the exposure is set on the bucket:
+# allUsers get roles/storage.legacyObjectReader (download an object by its exact name; no listing,
+# no bucket metadata). Nothing but the customer APK may ever be stored here; the Super Admin APK
+# never goes here. Every other bucket keeps uniform access and enforced public-access prevention.
+resource "google_storage_bucket" "customer_apk_downloads" {
+  project                     = "strading-staging-uniqueid"
+  name                        = "strading-staging-uniqueid-customer-apk"
+  location                    = "asia-south1"
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "inherited"
+  force_destroy               = false
+  versioning {
+    enabled = true
+  }
+  labels = { env = "staging", app = "strading", purpose = "customer-apk-download" }
+}
+
+resource "google_storage_bucket_iam_member" "customer_apk_public_read" {
+  bucket = google_storage_bucket.customer_apk_downloads.name
+  role   = "roles/storage.legacyObjectReader"
+  member = "allUsers"
 }

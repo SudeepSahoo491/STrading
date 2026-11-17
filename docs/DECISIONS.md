@@ -2858,3 +2858,18 @@ The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md
 2. The anchors cover Cloud Run's `run.app` hosts, a Google-managed certificate on a future load balancer (Phase 14) and Cloud Storage's signed URLs. Pinning a root rather than a leaf survives Google's routine leaf and intermediate rotation.
 3. Before these pins, `AppConfig.fromBuild` never supplied pins, so every staging or production build refused to start (fail closed). The pins close that gap without weakening the rule.
 4. A move away from Google-issued certificates, for example to another CA on a custom domain, requires a new app release with new pins. Phase 14 must check this before any DNS or certificate change.
+
+## D-141 — STAGING acceptance: placeholder terms (D1) and the customer APK download (D2) · Owner decisions (2026-11-17)
+
+1. **D1(a), STAGING terms and policies.** One audited one-off job, run in STAGING only and refusing any other project, published:
+   - `legal.documents` version 2: TERMS and PRIVACY at version `staging-acceptance-1`, titled and opening with "STAGING ACCEPTANCE – not legal text";
+   - `consent.requirements` version 1: buying, selling and creating each require those two documents.
+
+   Both are `policy.publish` audit entries by `system:p12-staging-acceptance`, with the owner's decision as the reason. The owner's own drafts (D-109, `legal.documents` version 1) are untouched. Nothing was copied from DEV. These are not legal text, and production publishes the reviewed texts (Phase 13/14).
+2. **D2(a), customer APK download.** `strading-staging-uniqueid-customer-apk` is the single exception to "no public buckets":
+   - It is dedicated and holds only `strading-customer-staging-0.1.0.apk` (SHA-256 `CEAB9EC1…5306737FA`).
+   - The organisation enforces uniform bucket-level access, so `allUsers` get `roles/storage.legacyObjectReader`: download by exact name, no listing.
+   - The Super Admin APK is never stored there or linked from any customer page; a Terraform validation refuses an "admin" address.
+   - Every other bucket keeps enforced public-access prevention.
+   - The api gets `STRADING_CUSTOMER_APK_DOWNLOAD_URL` (revision api-00007-cpl, same image digest), and the website's button links to it.
+3. Observation for Phase 13: the first readiness probe of a cold api revision can exceed the 2-second limit while the Cloud SQL connector opens its first connection; repeated probes pass.
