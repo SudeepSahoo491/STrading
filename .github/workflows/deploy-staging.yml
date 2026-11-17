@@ -177,8 +177,13 @@ jobs:
           expect() { got=$(curl -s -o /dev/null -w '%{http_code}' "$2"); [[ " $1 " == *" $got "* ]] || { echo "FAIL $2 -> $got (expected $1)"; exit 1; }; echo "ok   $2 -> $got"; }
           expect "200" "$api/health/live"
           expect "200" "$api/health/ready"
-          expect "404" "$api/"                     # the customer website stays off
-          expect "404" "$api/v1/web/auth/config"   # and its API
+          # The customer website (D-133) follows its switch on the candidate revision: on, the
+          # page and its config answer 200; off, both are unknown paths (404). Never assumed.
+          site=$(gcloud run services describe api --region "$REGION" --format=json | python3 -c "import json,sys;e=json.load(sys.stdin)['spec']['template']['spec']['containers'][0].get('env',[]);print(next((x.get('value','') for x in e if x['name']=='STRADING_PUBLIC_SITE_ENABLED'),'false'))")
+          if [[ "$site" == "true" ]]; then site_code=200; else site_code=404; fi
+          echo "website switch: ${site} -> expecting ${site_code}"
+          expect "$site_code" "$api/"
+          expect "$site_code" "$api/v1/web/auth/config"
           expect "404" "$api/docs"                 # no interactive docs in STAGING
           expect "401" "$api/v1/auth/sessions"     # customer data needs a session
           expect "302 401 403" "$admin/health/live" # the admin API is behind IAP
