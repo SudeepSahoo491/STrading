@@ -19,6 +19,7 @@ from strading.api.routes import (
     auth,
     behaviour,
     customer_auth,
+    device,
     legal,
     licences,
     listings,
@@ -62,6 +63,7 @@ ROUTERS = (
     auth,
     behaviour,
     customer_auth,  # the public website (D-133), registered only when the site is enabled
+    device,  # D-139 key enrolment: public POSTs before any session, so no per-user read limit
     licences,
     listings,
     notifications,

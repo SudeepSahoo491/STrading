@@ -294,11 +294,13 @@ async def test_website_sign_in_attempts_are_limited_per_phone(api: AuthApi) -> N
     assert (await _sign_in(api, NEW)).status_code == 429
 
 
-async def test_there_is_no_password_reset_endpoint(api: AuthApi) -> None:
+async def test_the_only_password_recovery_route_is_the_phone_code_one(api: AuthApi) -> None:
+    """Owner decision Q-072 (2026-11-15): one website route, phone code plus hold; nothing else."""
     app = create_api_app(make_settings(public_site_enabled=True))
     paths = set(app.openapi()["paths"])
     assert "/v1/web/auth/sign-in" in paths  # the list really holds the website routes
-    assert not any(word in path for path in paths for word in ("reset", "forgot", "recover"))
+    recovery = {p for p in paths if any(w in p for w in ("reset", "forgot", "recover"))}
+    assert recovery == {"/v1/web/auth/password/recover"}
     for path in ("/v1/web/auth/reset", "/v1/web/auth/forgot", "/v1/auth/password/reset"):
         assert (await api.client.post(path, json={})).status_code in (404, 405)
 
@@ -319,6 +321,10 @@ async def test_with_the_site_off_a_genuine_firebase_token_reaches_nothing(
         for path, body in (
             ("/v1/web/auth/register/verify-phone", {"firebase_id_token": token}),
             ("/v1/web/auth/sign-in", {"firebase_id_token": token, "password": STRONG}),
+            (
+                "/v1/web/auth/password/recover",
+                {"firebase_id_token": token, "password": STRONG, "password_confirmation": STRONG},
+            ),
             (
                 "/v1/web/auth/referral-preview",
                 {"signup_ticket": "sut_example", "referral_code": "REF-ABCDEFGHJKMN"},
@@ -362,13 +368,22 @@ async def test_enabled_routes_keep_strict_validation_and_token_checks(api: AuthA
             "referral_confirmation": None,
         },
         "/v1/web/auth/sign-in": {"firebase_id_token": "x.y.z", "password": STRONG},
+        "/v1/web/auth/password/recover": {
+            "firebase_id_token": "x.y.z",
+            "password": STRONG,
+            "password_confirmation": STRONG,
+        },
     }
     for path, body in bodies.items():
         assert (await api.client.post(path, json={})).status_code == 422, path
         # An unknown field, such as a phone number typed by the caller, is refused outright.
         unknown = await api.client.post(path, json={**body, "phone": NEW})
         assert unknown.status_code == 422, path
-    for path in ("/v1/web/auth/register/verify-phone", "/v1/web/auth/sign-in"):
+    for path in (
+        "/v1/web/auth/register/verify-phone",
+        "/v1/web/auth/sign-in",
+        "/v1/web/auth/password/recover",
+    ):
         forged = await api.client.post(path, json=bodies[path])
         assert forged.status_code == 401, path
         assert forged.json()["error"]["code"] == "UNAUTHENTICATED"

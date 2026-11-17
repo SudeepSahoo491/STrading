@@ -27,6 +27,9 @@ secrets/
 client_secret*.json
 application_default_credentials.json
 *.pem
+# Public trust anchors (Google Trust Services root certificates, D-140) for app pinning. Never a key.
+!mobile/assets/pins/gts-root-r1.pem
+!mobile/assets/pins/gts-root-r4.pem
 *.key
 *.p8
 *.p12

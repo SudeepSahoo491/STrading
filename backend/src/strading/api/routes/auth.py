@@ -39,8 +39,11 @@ from strading.auth.dependencies import (
     READ_LIMIT,
     REFRESH_IP_LIMIT,
     CurrentAuth,
+    EnrolledProof,
     IntegrityCheck,
+    RefreshProof,
     SessionIntegrity,
+    SignInProof,
     auth_service,
 )
 from strading.auth.service import (
@@ -102,7 +105,12 @@ def _signed_in(result: SignedIn) -> SignedInOut:
 
 @router.post("/start", response_model=SuccessEnvelope[StartOut], responses=_PUBLIC_ERRORS)
 async def start(
-    body: StartIn, request: Request, response: Response, service: Service, _: IntegrityCheck
+    body: StartIn,
+    request: Request,
+    response: Response,
+    service: Service,
+    _: IntegrityCheck,
+    _key: EnrolledProof,
 ) -> SuccessEnvelope[StartOut]:
     """Begin phone sign-in. The answer is identical whether or not the phone has an account."""
     nonce, expires_in = await service.start(body.phone, ip=client_ip(request))
@@ -117,6 +125,7 @@ async def verify(
     response: Response,
     service: Service,
     verdict: IntegrityCheck,
+    device_key: SignInProof,
 ) -> SuccessEnvelope[SignedInOut | RegistrationRequiredOut]:
     """Exchange a Firebase ID token for a session, or a sign-up ticket for a new phone."""
     result = await service.verify(
@@ -129,6 +138,7 @@ async def verify(
             client_ip(request),
         ),
         verdict=verdict,
+        device_key=device_key,
     )
     _no_store(response)
     if isinstance(result, RegistrationRequired):
@@ -152,6 +162,7 @@ async def register(
     response: Response,
     service: Service,
     verdict: IntegrityCheck,
+    device_key: SignInProof,
 ) -> SuccessEnvelope[SignedInOut]:
     """Create the account for a verified new phone, with its required, permanent username."""
     result = await service.register(
@@ -165,6 +176,7 @@ async def register(
         ),
         verdict=verdict,
         referral_confirmation=body.referral_confirmation,
+        device_key=device_key,
     )
     _no_store(response)
     return success(_signed_in(result))
@@ -181,6 +193,7 @@ async def referral_preview(
     response: Response,
     service: Service,
     _: IntegrityCheck,
+    _key: EnrolledProof,
 ) -> SuccessEnvelope[ReferralPreviewOut]:
     """Resolve the code a referrer's App Link carried, for the confirmation screen (D-069).
     Needs the sign-up ticket of a phone that just passed OTP; records nothing until the user
@@ -210,12 +223,14 @@ async def refresh(
     response: Response,
     service: Service,
     _: SessionIntegrity,
+    device_key: RefreshProof,
 ) -> SuccessEnvelope[TokensOut]:
     """Rotate the refresh token (30 days from each rotation). Reusing an old one ends the
     whole session; a failed integrity verdict revokes it (B5). Rate limited per IP address
     (B6): over the limit the answer is `429 RATE_LIMITED` with `retry_after_seconds`, before
-    any token is read, so the presented refresh token stays valid."""
-    tokens = await service.refresh(body.refresh_token, ip=client_ip(request))
+    any token is read, so the presented refresh token stays valid. The request must prove
+    possession of the device key the session was opened with (D-139)."""
+    tokens = await service.refresh(body.refresh_token, ip=client_ip(request), device_key=device_key)
     _no_store(response)
     return success(_tokens_out(tokens))
 

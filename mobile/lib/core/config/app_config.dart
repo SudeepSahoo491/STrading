@@ -74,6 +74,7 @@ class AppConfig {
     required this.pinning,
     required this.firebaseAuthEmulator,
     this.firebaseProject,
+    this.cloudProjectNumber,
   });
 
   /// Validates and builds a configuration. Throws [ConfigurationError] instead of
@@ -84,6 +85,7 @@ class AppConfig {
     PinningPolicy pinning = PinningPolicy.none,
     String firebaseAuthEmulator = '',
     Map<String, String> firebaseProject = const {},
+    String cloudProjectNumber = '',
   }) {
     final env = AppEnvironment.parse(environment.trim());
     if (env == null) {
@@ -112,6 +114,7 @@ class AppConfig {
         'Staging and production builds need certificate pins (a primary and a backup); none are configured.',
       );
     }
+    final projectNumber = _cloudProjectNumber(cloudProjectNumber.trim(), env);
     final emulator = _emulator(firebaseAuthEmulator.trim(), env);
     final project = _project(firebaseProject);
     if (emulator != null && project != null) {
@@ -123,7 +126,24 @@ class AppConfig {
       pinning: pinning,
       firebaseAuthEmulator: emulator,
       firebaseProject: project,
+      cloudProjectNumber: projectNumber,
     );
+  }
+
+  /// The Google Cloud project number for Play Integrity (D-139): required in staging and
+  /// production (otherwise the build cannot attest and fails closed), optional elsewhere.
+  static int? _cloudProjectNumber(String value, AppEnvironment env) {
+    if (value.isEmpty) {
+      if (!env.allowsIntegrityStub) {
+        throw const ConfigurationError('Staging and production builds need the Cloud project number.');
+      }
+      return null;
+    }
+    final number = int.tryParse(value);
+    if (number == null || number <= 0) {
+      throw const ConfigurationError('The Cloud project number must be a positive integer.');
+    }
+    return number;
   }
 
   /// All four public Firebase values, or none. Anything partial or malformed is refused.
@@ -150,7 +170,12 @@ class AppConfig {
   factory AppConfig.fromBuild() => AppConfig.create(
     environment: const String.fromEnvironment('STRADING_ENV'),
     apiBaseUrl: const String.fromEnvironment('STRADING_API_BASE_URL'),
+    // Staging and production always pin (D-140); local, test and dev use the system store.
+    pinning: (AppEnvironment.parse(const String.fromEnvironment('STRADING_ENV'))?.requiresPinning ?? false)
+        ? PinningPolicy.googleTrustServices
+        : PinningPolicy.none,
     firebaseAuthEmulator: const String.fromEnvironment('STRADING_FIREBASE_AUTH_EMULATOR'),
+    cloudProjectNumber: const String.fromEnvironment('STRADING_CLOUD_PROJECT_NUMBER'),
     firebaseProject: const {
       'apiKey': String.fromEnvironment('STRADING_FIREBASE_API_KEY'),
       'appId': String.fromEnvironment('STRADING_FIREBASE_APP_ID'),
@@ -188,6 +213,9 @@ class AppConfig {
 
   /// The real Firebase project (cloud builds, D-127), or null.
   final FirebaseProject? firebaseProject;
+
+  /// The Google Cloud project number for Play Integrity (D-139), or null in local/test/dev.
+  final int? cloudProjectNumber;
 
   /// Whether the app may fetch a server-issued media URL (a short-lived signed preview
   /// URL): HTTPS always; cleartext only to a local host in local/test, exactly like

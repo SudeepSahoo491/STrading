@@ -1,0 +1,4 @@
+# False positives only, one exact finding per line (commit:file:rule:line). Never a real secret.
+# Both entries are source text (an elliptic-curve type check) matched by the generic-api-key rule.
+75f1192686d4c3844d67153cdb775ea4d283fade:backend/src/strading/auth/key_attestation.py:generic-api-key:397
+e6e671f5cfa6f5d77881951c41f4bf161df33015:.gitleaksignore:generic-api-key:2

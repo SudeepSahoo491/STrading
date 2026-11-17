@@ -16,6 +16,8 @@ locals {
     "logging.googleapis.com",
     "memorystore.googleapis.com",
     "monitoring.googleapis.com",
+    # D-139: Play Integrity default verdicts, Cloud-Console path (no Play Console link).
+    "playintegrity.googleapis.com",
     "networkconnectivity.googleapis.com",
     "pubsub.googleapis.com",
     "run.googleapis.com",

@@ -10,13 +10,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from strading.db.base import Base
 
-PASSWORD_SOURCES = ("REGISTRATION", "ENROLMENT", "CHANGE")
+PASSWORD_SOURCES = ("REGISTRATION", "ENROLMENT", "CHANGE", "PHONE_RECOVERY")
+RECOVERY_METHODS = ("WEBSITE_PHONE_OTP",)
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -40,3 +41,25 @@ class UserPassword(Base):
     source: Mapped[str] = mapped_column(String(16))
     set_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AccountRecoveryHold(Base):
+    """One append-only row per website phone-code password recovery (owner decision Q-072).
+
+    While ``hold_until`` is in the future, the account's payment destinations cannot be added,
+    removed, re-activated or re-assigned. Rows are never updated or deleted.
+    """
+
+    __tablename__ = "account_recovery_holds"
+    __table_args__ = (
+        CheckConstraint(_in("method", RECOVERY_METHODS), name="method"),
+        CheckConstraint("hold_until > started_at", name="hold_after_start"),
+        Index("ix_account_recovery_holds_user_id_hold_until", "user_id", "hold_until"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
+    method: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    hold_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))

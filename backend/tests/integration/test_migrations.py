@@ -94,6 +94,8 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0027_listing_lifetime",
         "0028_bonus_claim_rules",
         "0029_customer_credentials",
+        "0030_web_password_recovery",
+        "0031_device_keys",
     ]
     for revision in revisions:
         command.upgrade(config, revision)

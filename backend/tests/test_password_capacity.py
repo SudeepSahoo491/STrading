@@ -257,13 +257,24 @@ def test_no_password_work_bypasses_the_pool_in_the_source() -> None:
 
 
 def test_the_service_hashes_and_verifies_exactly_once_per_request() -> None:
-    """One hash per registration and one verification per sign-in, both mapped to the 503."""
+    """One hash per registration, one per password recovery (D-136) and one verification per
+    sign-in, each mapped to the 503."""
     import inspect  # noqa: PLC0415 - only this guard needs it
 
+    web = service.CustomerWebService
+    for method, call in (
+        (web.register, "passwords.hash_password("),
+        (web.recover_password, "passwords.hash_password("),
+        (web.sign_in, "passwords.verify_password("),
+    ):
+        body = inspect.getsource(method)
+        work = body.count("passwords.hash_password(") + body.count("passwords.verify_password(")
+        assert work == 1, method.__name__
+        assert body.count(call) == 1, method.__name__
+        assert body.count("except passwords.PasswordWorkOverloaded:") == 1, method.__name__
     source = inspect.getsource(service)
-    assert source.count("passwords.hash_password(") == 1
+    assert source.count("passwords.hash_password(") == 2  # registration and recovery only
     assert source.count("passwords.verify_password(") == 1
-    assert source.count("except passwords.PasswordWorkOverloaded:") == 2
 
 
 async def test_a_full_pool_refuses_both_hashing_and_verification(gauge: Gauge) -> None:

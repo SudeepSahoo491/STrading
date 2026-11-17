@@ -374,9 +374,34 @@ The backend alone decides the following. Any client value for them is ignored:
 | `POST /v1/web/auth/referral-preview` | `signup_ticket`, `referral_code` | `referrer_display`, `referral_confirmation`, `expires_at` (D-069) |
 | `POST /v1/web/auth/register` | `signup_ticket`, `username`, `password`, `password_confirmation`, `referral_confirmation` | `201` `registered`, `app_download_url` (no session; the `FIREBASE_PHONE` identity with the UID) |
 | `POST /v1/web/auth/sign-in` | `firebase_id_token`, `password` | `verified`, `app_download_url`. One generic `401` for a wrong password or unknown number; `409` for an app-only account (no website password). |
+| `POST /v1/web/auth/password/recover` | `firebase_id_token`, `password`, `password_confirmation` | `recovered`, `hold_hours` (D-136). A fresh phone code replaces an **existing** website password: `401` stale, forged or foreign token, or no account; `409` app-only account; `422` weak or mismatched password; `429` per IP or over 3 per phone per day. Audited, announced in the Message Box (`PASSWORD_RECOVERED_ALERT`), and followed by a 72-hour hold during which payment destinations can't change (`409`). |
 
-**There is no password-reset endpoint (Q-072).**
+**Password recovery (D-136, owner decision Q-072):** only `POST /v1/web/auth/password/recover` above. A phone code alone is weaker than multi-factor recovery (numbers are reassigned); the per-phone limit, the audit, the Message Box notice and the payment-destination hold limit the damage. There is no other reset route.
 
-**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document. The five `/v1/web/auth/*` routes are registered only under the same switch: off or unset, they answer `404` like any unknown path (D-133 item 10). The committed OpenAPI document is generated with the switch on, so it still lists them.
+**Public pages** (consumer API, when `STRADING_PUBLIC_SITE_ENABLED`): `/`, `/r/{code}` and `/site/{file}`. They are not in the OpenAPI document. The six `/v1/web/auth/*` routes are registered only under the same switch: off or unset, they answer `404` like any unknown path (D-133 item 10). The committed OpenAPI document is generated with the switch on, so it still lists them.
 
 **Unchanged:** the app's `/v1/auth/*` endpoints.
+
+## Additions (D-139): device keys and request integrity
+
+**Headers** on `start`, `verify`, `register`, `referral-preview`, `refresh`, `step-up` and every bearer request:
+- `X-Device-Key`: base64url (no padding) of SHA-256 over the device key's DER SubjectPublicKeyInfo.
+- `X-Device-Proof`: `<unix seconds>.<jti>.<signature>`.
+  - `jti`: at least 16 random bytes, base64url. Single use.
+  - `signature`: ECDSA P-256 / SHA-256, DER, base64url.
+  - It signs `"STrading-PoP-v1\n" + METHOD + "\n" + path + "\n" + sha256hex(body) + "\n" + ts + "\n" + jti + "\n" + keyId`.
+  - It is accepted within ±60 s of server time, once.
+
+In `play` mode (STAGING, PROD) the headers are mandatory. `X-Integrity-Token` is a Play Integrity standard token whose `requestHash` is base64url (no padding) of SHA-256 over `METHOD + "\n" + path + "\n" + sha256hex(body)`.
+
+**Endpoints** (public, no bearer, no integrity token, rate limited per IP and installation; `Cache-Control: no-store`):
+- `POST /v1/device/challenge` `{installation_id}` → `{challenge (base64, 32 bytes), expires_in_seconds}`.
+- `POST /v1/device/register` `{installation_id, challenge, chain: [base64 DER, leaf first, 2–10]}` → `201 {key_id, expires_at, security_level (1 TEE, 2 StrongBox)}`. The installation's previous key is revoked.
+
+**Errors:** `403 INTEGRITY_CHECK_FAILED` carries `error.reason`:
+- `DEVICE_KEY_REQUIRED`: enrol, then retry once.
+- `DEVICE_PROOF_INVALID`: bad, replayed or another key's proof.
+- `ATTESTATION_REJECTED`.
+- `CHALLENGE_INVALID`.
+
+`503 SERVICE_UNAVAILABLE` covers a Google, Redis or status-list outage. It is temporary and never revokes anything.

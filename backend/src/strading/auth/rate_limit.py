@@ -87,17 +87,19 @@ class MemoryRateLimiter:
     """In-process counters for local and test runs only (not shared between processes)."""
 
     def __init__(self) -> None:
-        self._counts: dict[str, int] = {}
+        # key -> (count, end of the key's own window). Each key expires with its own window, so
+        # buckets with different window lengths (hourly, daily) never reset each other.
+        self._counts: dict[str, tuple[int, float]] = {}
         self._lock = asyncio.Lock()
 
     async def hit(self, bucket: str, identity: str, *, limit: int, window_seconds: int) -> None:
         now = time.time()
         key, retry_after = _key(bucket, identity, window_seconds, now)
+        window_end = (int(now // window_seconds) + 1) * window_seconds
         async with self._lock:
-            current_window = f":{int(now // window_seconds)}"
-            self._counts = {k: v for k, v in self._counts.items() if k.endswith(current_window)}
-            self._counts[key] = self._counts.get(key, 0) + 1
-            count = self._counts[key]
+            self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
+            count = self._counts.get(key, (0, window_end))[0] + 1
+            self._counts[key] = (count, window_end)
         if count > limit:
             raise _limited(retry_after)
 

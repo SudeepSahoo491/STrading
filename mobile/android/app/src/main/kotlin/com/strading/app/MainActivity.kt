@@ -15,6 +15,8 @@ import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import com.strading.app.media.MediaChannels
+import com.strading.app.security.DeviceKeyChannel
+import com.strading.app.security.PlayIntegrityChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -46,10 +48,15 @@ import java.util.concurrent.Executors
  */
 class MainActivity : FlutterActivity() {
     private var media: MediaChannels? = null
+    private var deviceKey: DeviceKeyChannel? = null
+    private var playIntegrity: PlayIntegrityChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         media = MediaChannels(applicationContext, flutterEngine)
+        // D-139: the hardware device key and Play Integrity tokens.
+        deviceKey = DeviceKeyChannel(applicationContext, flutterEngine)
+        playIntegrity = PlayIntegrityChannel(applicationContext, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "setSecure" -> {

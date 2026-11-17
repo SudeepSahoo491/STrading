@@ -99,6 +99,30 @@ class Settings(BaseSettings):
     phone_default_region: str = Field(default="IN", pattern=r"^[A-Z]{2}$")
     phone_allowed_regions: frozenset[str] = frozenset({"IN"})
     integrity_mode: IntegrityMode = "play"
+    # ---- D-139 (Q-064 option C): Play Integrity + hardware Key Attestation + proof of possession.
+    # The customer app's package and the SHA-256 fingerprints ("AA:BB:...") of the signing
+    # certificates whose builds may attest: the release certificate in staging and prod; the
+    # debug certificate may be added in local/dev only. Required whenever integrity_mode is
+    # ``play`` (the mode has no verifier without them: fail closed).
+    integrity_package_name: str = Field(
+        default="com.strading.app", pattern=r"^[a-z][a-z0-9_.]{2,127}$"
+    )
+    integrity_signing_cert_sha256: tuple[str, ...] = ()
+    # Google's Play Integrity token freshness window and the replay memory for decoded tokens.
+    play_integrity_max_token_age_seconds: int = Field(default=300, ge=30, le=900)
+    # Key Attestation policy: the oldest acceptable Android OS patch level (YYYYMM).
+    attestation_min_os_patch_level: int = Field(default=202501, ge=201801, le=209912)
+    # Challenges are single use and short lived; a registered key is re-attested after this.
+    device_challenge_ttl_seconds: int = Field(default=300, ge=60, le=900)
+    device_key_ttl_days: int = Field(default=30, ge=1, le=365)
+    # The proof-of-possession clock window (either side) and the replay memory for proof IDs.
+    device_proof_clock_skew_seconds: int = Field(default=60, ge=10, le=300)
+    # Demand a device-key proof on every call even in ``stub`` mode (local phone tests). ``play``
+    # mode always demands it; this switch can only make the checks stricter.
+    device_proof_required: bool = False
+    # Abuse limits on the public device endpoints (engineering limits, not business limits).
+    device_challenge_limit_per_installation_per_hour: int = Field(default=20, ge=1, le=1_000)
+    device_limit_per_ip_per_hour: int = Field(default=120, ge=1, le=100_000)
     auth_start_limit_per_phone_per_hour: int = Field(default=5, ge=1, le=100)
     # Generous: many mobile users share carrier-grade NAT addresses.
     auth_limit_per_ip_per_hour: int = Field(default=300, ge=1, le=100_000)
@@ -182,6 +206,10 @@ class Settings(BaseSettings):
     # A website Firebase ID token must come from a sign-in at most this old (replay window).
     web_phone_token_max_age_seconds: int = Field(default=300, ge=60, le=900)
     web_sign_in_limit_per_phone_per_hour: int = Field(default=10, ge=1, le=100)
+    # Q-072 (owner): website password recovery by phone code. A few tries per phone per day, and
+    # a hold on the account's payment destinations after every recovery.
+    web_recovery_limit_per_phone_per_day: int = Field(default=3, ge=1, le=10)
+    web_recovery_hold_hours: int = Field(default=72, ge=24, le=720)
     # F6: the container's Cloud Run limits, set by Terraform from the same values that size the
     # service (the runtime can't be asked: inside a 1-vCPU container Python still sees the host's
     # CPUs). They size the bounded password-hashing pool. The defaults are the api service's.
@@ -233,7 +261,7 @@ class Settings(BaseSettings):
     admin_api_limit_per_staff_per_minute: int = Field(default=600, ge=1, le=100_000)
 
     @model_validator(mode="after")
-    def _enforce_environment_rules(self) -> Settings:
+    def _enforce_environment_rules(self) -> Settings:  # noqa: PLR0912 - one rule per line
         if self.env in _HARDENED_ENVIRONMENTS:
             if self.docs_enabled:
                 raise ValueError("Interactive API docs must stay disabled in staging and prod.")
@@ -253,6 +281,11 @@ class Settings(BaseSettings):
             raise ValueError("The storage emulator and local signing are only for local and test.")
         if self.integrity_mode == "stub" and self.env not in _INTEGRITY_STUB_ENVIRONMENTS:
             raise ValueError("The Play Integrity stub is only allowed in local, test and dev.")
+        for fingerprint in self.integrity_signing_cert_sha256:
+            if not re.fullmatch(r"([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}", fingerprint):
+                raise ValueError(
+                    "STRADING_INTEGRITY_SIGNING_CERT_SHA256 lists SHA-256 fingerprints (AA:BB:...)."
+                )
         if self.admin_firebase_emulator_url and self.env not in _EMULATOR_ENVIRONMENTS:
             raise ValueError("The Firebase Auth emulator is only allowed in local and test.")
         for origin in self.admin_allowed_origins:

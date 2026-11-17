@@ -58,11 +58,11 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
   - the refresh token is stored hashed server-side
   - it has no fixed lifetime (D-099, superseding D-042's 30 days); a configured lifetime is still enforced from each rotation
   - reuse detection revokes the entire session family
-  - binding it to a device key, with a Keystore proof-of-possession signature on refresh, is not required in V1 (D-004 resolved by D-065; optional future hardening). V1 relies on backend sessions, rotation with reuse detection, Play Integrity, suspicious-session controls, step-up and server-side authorization.
+  - **every session is bound to a hardware-attested device key (D-139, superseding D-065's "no device binding in V1")**: sign-in, refresh, step-up and every session request carry a Keystore proof-of-possession signature (`X-Device-Key`, `X-Device-Proof`), so a copied refresh or access token is useless without the device's TEE/StrongBox key.
 - **New accounts** are created only through `/v1/auth/register` with a username that follows D-043, after the OTP is verified.
 - **Play Integrity** is required on sign-in, refresh, and money, evidence and listing endpoints. A failed verdict means refusal or step-up, per policy.
-  - **Open (Q-064):** the consumer app is distributed as an APK only (D-089). Play Integrity behaviour for an APK not installed from Google Play is unresolved, so non-dev integrity cannot be assumed. Nothing here is redesigned or relaxed.
-  - **Recommendation (D-119 item 7, owner decision pending, Phase 12):** for an APK not on Google Play, Google returns `UNRECOGNIZED_VERSION` for the app and `UNLICENSED`/`UNEVALUATED` for licensing, so those verdicts must never be required; `MEETS_DEVICE_INTEGRITY` still works on certified devices with Google Play services. Use the device verdict as a risk signal only, never as a hard block; the default quota is 10,000 requests a day and cannot be raised off Play. Nothing is integrated yet.
+  - **Decided (D-139, Q-064 option C):** Play Integrity default verdicts through the Cloud project. `MEETS_DEVICE_INTEGRITY` is required; `UNRECOGNIZED_VERSION` (normal for a sideloaded APK) is accepted; licensing is ignored; the token is bound to the request hash, at most 300 s old and single use. Hardware Key Attestation (pinned Google roots, status list, TEE/StrongBox only, locked bootloader, Verified boot, `com.strading.app` with the release certificate, patch level ≥ 2025-01) is required to enrol the device key. A Google outage answers 503 and never revokes or flags the customer. No software fallback exists.
+  - *Superseded by D-139:* the earlier recommendation (D-119 item 7): for an APK not on Google Play, Google returns `UNRECOGNIZED_VERSION` for the app and `UNLICENSED`/`UNEVALUATED` for licensing, so those verdicts must never be required; `MEETS_DEVICE_INTEGRITY` still works on certified devices with Google Play services. Use the device verdict as a risk signal only, never as a hard block; the default quota is 10,000 requests a day and cannot be raised off Play. Nothing is integrated yet.
   - **Open (Q-066):** the code requires a verdict on the sign-in and session endpoints and on order, payment-destination and refund mutations, but not on listing or product endpoints or on opening Owned Things content. Which endpoint classes must require a verdict is an unresolved owner/security decision; nothing is relaxed until it is made.
 - **Step-up re-authentication** (fresh OTP) is required for: changing payout/destination details, changing phone, large-value listings (owner, D-064 item 6: **₹5,000 or more**, the versioned `listing.step_up` policy; enforced at create, price change and publish, D-065), large payouts and account recovery (§48). §48 also lists changing a password, which does not apply to consumers in V1 (D-044).
 - **Passwords:** none for consumers in V1 (D-044). If they are added later through a new owner decision, §3's rules apply: Argon2id, reset only after OTP, change requires recent authentication, rate-limited, sessions invalidated after the change.
@@ -97,7 +97,7 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 
 **No browser session or cookie** is ever issued.
 
-**One switch (D-133 item 10):** the pages and the five `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
+**One switch (D-133 item 10):** the pages and the six `/v1/web/auth/*` routes exist only when `STRADING_PUBLIC_SITE_ENABLED` is true; off or unset, nothing of the website is registered. The switch and the Firebase Web App values are set only through Terraform, off by default.
 
 **Registration:**
 - Only a phone without an account gets a single-use sign-up ticket.
@@ -109,7 +109,8 @@ Derived from `STrading.pdf` §0 (security directive), §1, §3, §4, §16, §30,
 - Policy: 10–128 characters, letters and digits, a blocklist, no phone digits, username or app name.
 - Confirmation is checked on the server.
 - `core.user_passwords` is readable only by the consumer API.
-- An SMS code alone never sets or resets a password for an existing account; there is no reset endpoint (Q-072).
+- **Recovery (D-136, owner decision Q-072):** a fresh phone code may replace an existing website password through `POST /v1/web/auth/password/recover` only. It is limited per IP and to 3 per phone per day, audited, announced in the Message Box, and followed by a 72-hour hold on payment-destination changes (`core.account_recovery_holds`, append-only). A code never creates a password for an app-only account.
+- **Residual risk:** a reassigned phone number can reset the website password. This is weaker than multi-factor recovery; email OTP as a second factor is future work.
 
 **Page security:**
 - A strict CSP: no inline script or style, no eval, no framing. Only these other origins are allowed: Firebase's SDK, reCAPTCHA, the project's auth domain and Google's identity endpoints.

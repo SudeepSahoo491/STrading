@@ -58,6 +58,30 @@ variable "iap_members" {
   sensitive = true
 }
 
+# The customer website (owner D-133, enabled for the Phase 12 acceptance on 2026-11-16). The
+# Firebase Web App's public configuration comes from a local, git-ignored variables file:
+#
+#   terraform plan -var-file=website-staging.tfvars -out staging.plan
+variable "public_site_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "public_site_firebase_api_key" {
+  type    = string
+  default = ""
+}
+
+variable "public_site_firebase_auth_domain" {
+  type    = string
+  default = ""
+}
+
+variable "public_site_firebase_app_id" {
+  type    = string
+  default = ""
+}
+
 module "env" {
   source = "../../modules/environment"
 
@@ -69,6 +93,8 @@ module "env" {
   alert_email         = var.alert_email
   github_deploy_ref   = "refs/heads/main" # DEV-style condition only; STAGING uses staging_deployer
   firebase_project_id = "strading-staging-uniqueid"
+  # D-139: the customer release certificate (public fingerprint, owner keystore D-089).
+  integrity_signing_cert_sha256 = ["D3:E2:B5:8E:35:3C:44:0C:FD:01:F2:4E:56:9B:E8:EE:05:54:75:68:CE:4C:E3:74:00:B8:96:18:26:E0:5C:AA"]
 
   # Model B: the smallest suitable tier, upgraded only when measurements show the need.
   # DEV's identical tier over 3 days with acceptance testing: <= 6 connections, CPU <= 53 %,
@@ -98,8 +124,13 @@ module "env" {
     ref      = "refs/heads/main"
   }
 
-  # Off until approved: the customer website, the public edge, the bootstrap-token secret.
-  public_site_enabled            = false
+  # The customer website: on only when the git-ignored variables file supplies its values.
+  public_site_enabled              = var.public_site_enabled
+  public_site_firebase_api_key     = var.public_site_firebase_api_key
+  public_site_firebase_auth_domain = var.public_site_firebase_auth_domain
+  public_site_firebase_app_id      = var.public_site_firebase_app_id
+  public_site_hosts                = ["api-1059947366395.asia-south1.run.app"]
+  # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
   admin_bootstrap_secret_enabled = false
 }

@@ -20,6 +20,8 @@ import contextlib
 import logging
 import signal
 
+from strading.auth.attestation_status import AttestationStatusList
+from strading.auth.device_keys import revoke_listed
 from strading.core.logging_config import configure_logging
 from strading.db.engine import Database
 from strading.jobs.settings import JobsSettings
@@ -40,12 +42,30 @@ def deletion_store(settings: JobsSettings) -> DeletionStore | None:
     return GcsContentStore(emulator_host=None)  # the cloud: the worker's own identity (F5)
 
 
+_attestation_status = AttestationStatusList()
+
+
+async def device_key_sweep(
+    db: Database, status_list: AttestationStatusList | None = None
+) -> dict[str, object]:
+    """D-139: revoke device keys whose attestation chain is on Google's status list. The list
+    is fetched as often as its ``Cache-Control`` allows; an unavailable list sweeps nothing."""
+    revoked = await (status_list or _attestation_status).current()
+    if revoked is None:
+        return {"device_keys_revoked": 0, "attestation_status": "unavailable"}
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    count = await revoke_listed(db, dict(revoked), now=datetime.now(UTC))
+    return {"device_keys_revoked": count}
+
+
 async def run_pass(db: Database, store: DeletionStore | None) -> dict[str, object]:
     """One pass of every job (the poll loop locally; one wake-up in the cloud)."""
     counts = await run_once(db)
     counts.update(await notification_jobs.run_once(db))
     counts.update(await retention_pass(db, store))
     counts.update(await evidence_retention_pass(db, store))
+    counts.update(await device_key_sweep(db))
     logger.info("order_jobs_pass", extra={"counts": counts})
     return counts
 

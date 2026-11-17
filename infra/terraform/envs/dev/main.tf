@@ -95,6 +95,8 @@ module "env" {
   alert_email         = var.alert_email
   github_deploy_ref   = "refs/heads/develop"
   firebase_project_id = "strading-dev-uniqueid"
+  # D-139: release certificate; DEV stays in stub mode, so this is configuration only.
+  integrity_signing_cert_sha256 = ["D3:E2:B5:8E:35:3C:44:0C:FD:01:F2:4E:56:9B:E8:EE:05:54:75:68:CE:4C:E3:74:00:B8:96:18:26:E0:5C:AA"]
 
   # Test-only database: shared core, 3 days of backups and PITR (never called production-grade).
   db_tier             = "db-f1-micro"
