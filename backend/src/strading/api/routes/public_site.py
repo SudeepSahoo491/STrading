@@ -44,6 +44,8 @@ _RECAPTCHA_SCRIPTS: Final = (
     "https://www.google.com/recaptcha/",
     "https://www.gstatic.com/recaptcha/",
 )
+# reCAPTCHA v2 posts a follow-up check to its own endpoint (seen in the 2026-11-18 cloud run).
+_RECAPTCHA_CONNECT: Final = ("https://www.google.com/recaptcha/",)
 _RECAPTCHA_FRAMES: Final = (
     "https://www.google.com/recaptcha/",
     "https://recaptcha.google.com/recaptcha/",
@@ -59,7 +61,7 @@ def build_csp(settings: Settings) -> str:
         f"script-src 'self' {FIREBASE_SDK} {' '.join(_RECAPTCHA_SCRIPTS)}",
         "style-src 'self'",
         "img-src 'self'",
-        f"connect-src 'self' {' '.join(_GOOGLE_CONNECT)}",
+        f"connect-src 'self' {' '.join((*_GOOGLE_CONNECT, *_RECAPTCHA_CONNECT))}",
         f"frame-src {' '.join(frames)}",
         "base-uri 'none'",
         "form-action 'none'",

@@ -85,5 +85,19 @@ def test_the_csp_allows_only_the_identity_providers_it_needs() -> None:
     csp = build_csp(make_settings(admin_firebase_auth_domain="demo-strading.firebaseapp.com"))
     assert "https://demo-strading.firebaseapp.com" in csp
     assert "connect-src 'self' https://identitytoolkit.googleapis.com" in csp
+    # Real Google sign-in and reCAPTCHA in the cloud (2026-11-18): the popup's API loader and
+    # reCAPTCHA's follow-up check; still no wildcard, no inline script, no other origin.
+    script_src = next(d for d in csp.split("; ") if d.startswith("script-src "))
+    assert script_src.split()[1:] == [
+        "'self'",
+        "https://www.google.com/recaptcha/",
+        "https://www.gstatic.com/recaptcha/",
+        "https://apis.google.com",
+    ]
+    assert "https://www.google.com/recaptcha/" in next(
+        d for d in csp.split("; ") if d.startswith("connect-src ")
+    )
+    assert "'unsafe-inline'" not in csp
+    assert "*" not in csp
     local = build_csp(make_settings(admin_firebase_emulator_url="http://127.0.0.1:9099"))
     assert "http://127.0.0.1:9099" in local
