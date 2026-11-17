@@ -43,6 +43,7 @@ resource "google_identity_platform_config" "auth" {
     var.env == "dev" ? ["localhost"] : [],
     ["${var.project_id}.firebaseapp.com"],
     var.public_site_enabled ? var.public_site_hosts : [],
+    var.admin_web == null ? [] : var.admin_web.hosts,
   )
   depends_on = [google_project_service.api]
 }
