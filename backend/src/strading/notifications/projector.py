@@ -273,7 +273,7 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
         "user.new_device_sign_in": "ACCOUNT_SECURITY_ALERT",
         "user.session_replaced": "SESSION_REPLACED_ALERT",
         "payment_destination.changed": "PAYMENT_DESTINATION_CHANGED",
-        "user.website_password_recovered": "PASSWORD_RECOVERED_ALERT",
+        "user.website_password_recovered": "PASSWORD_RECOVERED_ALERT",  # nosec B105 - a template name
         "referral.milestone_claimed": "MILESTONE_CLAIMED",
         "penalty.applied": "ACCOUNT_OBLIGATION_RECORDED",
         "refund.obligation_recorded": "ACCOUNT_OBLIGATION_RECORDED",

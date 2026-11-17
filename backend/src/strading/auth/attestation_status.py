@@ -38,9 +38,11 @@ Fetcher = Callable[[], tuple[Mapping[str, object], str | None]]
 def http_fetch(
     url: str = STATUS_URL, *, timeout_seconds: float = 10.0
 ) -> tuple[Mapping[str, object], str | None]:
-    """GET the list; returns (document, Cache-Control header)."""
-    request = Request(url, headers={"Accept": "application/json"})  # noqa: S310 - fixed https URL
-    with urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310
+    """GET the list; returns (document, Cache-Control header). HTTPS only."""
+    if not url.startswith("https://"):
+        raise ValueError("the status list is fetched over HTTPS only")
+    request = Request(url, headers={"Accept": "application/json"})  # noqa: S310  # nosec B310 - https only
+    with urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310  # nosec B310
         body = response.read(_MAX_BODY_BYTES + 1)
         if len(body) > _MAX_BODY_BYTES:
             raise ValueError("status list too large")
@@ -86,18 +88,19 @@ class AttestationStatusList:
     def loaded(self) -> bool:
         return self._copy is not None
 
-    def _fresh(self) -> bool:
-        return self._copy is not None and self._clock() - self._copy.fetched_at < self._copy.max_age
+    def _fresh_copy(self) -> _Copy | None:
+        copy = self._copy
+        if copy is not None and self._clock() - copy.fetched_at < copy.max_age:
+            return copy
+        return None
 
     async def current(self) -> Mapping[str, str] | None:
         """The revocation map, refreshed when stale; ``None`` when nothing usable is loaded."""
-        if self._fresh():
-            assert self._copy is not None  # noqa: S101 - narrowed by _fresh()
-            return self._copy.revoked
+        if (fresh := self._fresh_copy()) is not None:
+            return fresh.revoked
         async with self._lock:
-            if self._fresh():
-                assert self._copy is not None  # noqa: S101
-                return self._copy.revoked
+            if (fresh := self._fresh_copy()) is not None:
+                return fresh.revoked
             try:
                 document, cache_control = await asyncio.to_thread(self._fetch)
                 revoked = parse_status_list(document)
