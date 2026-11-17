@@ -130,6 +130,13 @@ module "env" {
   public_site_firebase_auth_domain = var.public_site_firebase_auth_domain
   public_site_firebase_app_id      = var.public_site_firebase_app_id
   public_site_hosts                = ["api-1059947366395.asia-south1.run.app"]
+  # The admin web behind IAP, for the Super Admin's one-time bootstrap (D-083, 2026-11-17). It
+  # reuses the STAGING Firebase Web App's public configuration.
+  admin_web = {
+    hosts                = ["admin-api-1059947366395.asia-south1.run.app"]
+    firebase_web_api_key = var.public_site_firebase_api_key
+    firebase_auth_domain = var.public_site_firebase_auth_domain
+  }
   # Owner D2 (2026-11-17): the website's download button links ONLY the customer APK.
   customer_apk_download_url = "https://storage.googleapis.com/${google_storage_bucket.customer_apk_downloads.name}/strading-customer-staging-0.1.0.apk"
   # Off until approved: the public edge, the bootstrap-token secret.

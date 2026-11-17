@@ -103,6 +103,16 @@ variable "iap_members" {
   description = "user:<gmail> entries allowed through IAP (the owner's two Gmail accounts)."
 }
 
+variable "admin_web" {
+  type = object({
+    hosts                = list(string) # the admin API hosts the browser opens (Firebase authorised domains)
+    firebase_web_api_key = string       # public Firebase web configuration, not a secret
+    firebase_auth_domain = string
+  })
+  default     = null
+  description = "null: the admin API serves no web pages. Set: it serves the built admin web behind IAP (the Super Admin's one-time bootstrap and invitations, D-083)."
+}
+
 variable "customer_apk_download_url" {
   type        = string
   default     = ""
