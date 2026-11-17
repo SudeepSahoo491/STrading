@@ -119,12 +119,13 @@ export function FlowSteps({
   async function enrol() {
     setError(null);
     try {
+      // The secret is shown until the owner confirms it is in the authenticator app; moving on
+      // at once unmounted this step and the secret was never seen (first STAGING bootstrap).
       setEnrolment(
         await post<{ otpauth_uri: string; secret: string }>("/v1/admin/auth/flow/authenticator", {
           flow_token: flowToken,
         }),
       );
-      onState({ ...state, next_step: null, completed_steps: [...state.completed_steps, step ?? ""] });
     } catch (reason) {
       setError(reason);
     }
@@ -164,6 +165,14 @@ export function FlowSteps({
           </form>
         )
       ) : null}
+      {step === "GOOGLE_SECONDARY" ? (
+        <p className="small">
+          Behind Google&apos;s access check each trusted-Gmail step must use the account the
+          browser is signed in with. First open{" "}
+          <code>/?gcp-iap-mode=CLEAR_LOGIN_COOKIE</code> in a new tab and sign in there with your
+          secondary Gmail, then come back to this tab.
+        </p>
+      ) : null}
       {step.startsWith("GOOGLE") || step === "NEW_GOOGLE" ? (
         <button type="button" onClick={() => void google()}>
           Continue with Google
@@ -185,20 +194,35 @@ export function FlowSteps({
           <button type="submit">Verify</button>
         </form>
       ) : null}
-      {step === "TOTP_ENROLMENT" ? (
+      {step === "TOTP_ENROLMENT" && !enrolment ? (
         <button type="button" onClick={() => void enrol()}>
           Create authenticator secret
         </button>
       ) : null}
       {enrolment ? (
         <div className="secret">
-          <p>Add this account to your authenticator app, then enter its code below.</p>
           <p>
-            Secret: <code>{enrolment.secret}</code>
+            In your authenticator app choose &quot;Enter a setup key&quot;, type this key (time
+            based), then continue. It is shown only now.
+          </p>
+          <p>
+            Setup key: <code>{enrolment.secret}</code>
           </p>
           <p className="small">
             Link: <code>{enrolment.otpauth_uri}</code>
           </p>
+          <button
+            type="button"
+            onClick={() =>
+              onState({
+                ...state,
+                next_step: null,
+                completed_steps: [...state.completed_steps, step],
+              })
+            }
+          >
+            I&apos;ve added it to my authenticator
+          </button>
         </div>
       ) : null}
       <div id="recaptcha" />
