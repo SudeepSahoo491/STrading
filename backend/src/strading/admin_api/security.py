@@ -38,10 +38,14 @@ _GOOGLE_CONNECT: Final = (
     "https://www.googleapis.com",
 )
 _RECAPTCHA: Final = ("https://www.google.com/recaptcha/", "https://www.gstatic.com/recaptcha/")
+# Found in the first real cloud bootstrap (2026-11-18): Firebase's Google sign-in popup loads
+# Google's API loader, and reCAPTCHA v2 posts a follow-up check to its own endpoint.
+_GOOGLE_SIGN_IN_SCRIPTS: Final = ("https://apis.google.com",)
+_RECAPTCHA_CONNECT: Final = ("https://www.google.com/recaptcha/",)
 
 
 def build_csp(settings: Settings) -> str:
-    connect = ["'self'", *_GOOGLE_CONNECT]
+    connect = ["'self'", *_GOOGLE_CONNECT, *_RECAPTCHA_CONNECT]
     frames = ["https://www.google.com/recaptcha/", "https://recaptcha.google.com/recaptcha/"]
     if settings.admin_firebase_auth_domain:
         frames.append(f"https://{settings.admin_firebase_auth_domain}")
@@ -50,7 +54,7 @@ def build_csp(settings: Settings) -> str:
         frames.append(settings.admin_firebase_emulator_url)
     directives = [
         "default-src 'none'",
-        f"script-src 'self' {' '.join(_RECAPTCHA)}",
+        f"script-src 'self' {' '.join((*_RECAPTCHA, *_GOOGLE_SIGN_IN_SCRIPTS))}",
         "style-src 'self'",
         "img-src 'self' data:",
         "font-src 'self'",
