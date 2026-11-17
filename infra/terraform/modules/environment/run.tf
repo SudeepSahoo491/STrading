@@ -90,6 +90,9 @@ locals {
         # The admin web's exact HTTPS origin(s). Behind Cloud Run the app sees plain http, so the
         # same-origin shortcut never matches the browser's https Origin (CSRF_FAILED, 2026-11-18).
         STRADING_ADMIN_ALLOWED_ORIGINS = jsonencode([for h in var.admin_web.hosts : "https://${h}"])
+        # A first run with phone, two Gmail sign-ins (and the IAP account switch) and the
+        # authenticator does not fit the 10-minute default (2026-11-18); 30 minutes is the maximum.
+        STRADING_ADMIN_FLOW_TTL_SECONDS = "1800"
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "payment-data-encryption-key", "payment-data-hmac-key", "staff-secret-encryption-key"]
     }
