@@ -66,6 +66,9 @@ locals {
         STRADING_INTEGRITY_MODE       = var.env == "dev" ? "stub" : "play"
         # D-139: the app signing certificates Key Attestation and Play Integrity must name.
         STRADING_INTEGRITY_SIGNING_CERT_SHA256 = jsonencode(var.integrity_signing_cert_sha256)
+        }, var.customer_apk_download_url == "" ? {} : {
+        # Owner D2 (2026-11-17): the website's download button; the customer APK only.
+        STRADING_CUSTOMER_APK_DOWNLOAD_URL = var.customer_apk_download_url
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "access-token-signing-key", "payment-data-encryption-key", "payment-data-hmac-key"]
     }
