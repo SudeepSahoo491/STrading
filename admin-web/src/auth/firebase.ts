@@ -44,7 +44,16 @@ export function firebaseAuth(config: FirebaseWebConfig): Auth {
   return auth;
 }
 
-/** Send the OTP to `phone`; returns the confirmation to complete with the code. */
+/** India is the only allowed region (A-001): a bare 10-digit mobile number gets +91. */
+export function toE164(phone: string): string {
+  const compact = phone.replace(/[\s-]/g, "");
+  if (/^[6-9][0-9]{9}$/.test(compact)) return `+91${compact}`;
+  if (/^0[6-9][0-9]{9}$/.test(compact)) return `+91${compact.slice(1)}`;
+  return compact;
+}
+
+/** Send the OTP to `phone`; returns the confirmation to complete with the code. A failed
+ * attempt clears its reCAPTCHA, so the step can be retried without reloading the page. */
 export async function startPhoneOtp(
   config: FirebaseWebConfig,
   phone: string,
@@ -52,7 +61,12 @@ export async function startPhoneOtp(
 ): Promise<ConfirmationResult> {
   const instance = firebaseAuth(config);
   const verifier = new RecaptchaVerifier(instance, containerId, { size: "invisible" });
-  return signInWithPhoneNumber(instance, phone, verifier);
+  try {
+    return await signInWithPhoneNumber(instance, toE164(phone), verifier);
+  } catch (reason) {
+    verifier.clear();
+    throw reason;
+  }
 }
 
 /** Complete the OTP and return the Firebase ID token for admin-api. */
