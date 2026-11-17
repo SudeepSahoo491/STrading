@@ -103,6 +103,10 @@ jobs:
   # the deployed-like stack (API, worker, ClamAV, emulators) end to end.
   media-e2e:
     runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
+    env:
+      # Never the local stack's project name (`strading`): a unique project per run and attempt,
+      # so `down -v` can only ever remove what this run created (incident 2026-11-17).
+      COMPOSE_PROJECT_NAME: strading-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
