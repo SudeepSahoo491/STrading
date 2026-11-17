@@ -87,6 +87,9 @@ locals {
         STRADING_ADMIN_WEB_DIST_DIR         = "/app/admin-web-dist"
         STRADING_ADMIN_FIREBASE_WEB_API_KEY = var.admin_web.firebase_web_api_key
         STRADING_ADMIN_FIREBASE_AUTH_DOMAIN = var.admin_web.firebase_auth_domain
+        # The admin web's exact HTTPS origin(s). Behind Cloud Run the app sees plain http, so the
+        # same-origin shortcut never matches the browser's https Origin (CSRF_FAILED, 2026-11-18).
+        STRADING_ADMIN_ALLOWED_ORIGINS = jsonencode([for h in var.admin_web.hosts : "https://${h}"])
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "payment-data-encryption-key", "payment-data-hmac-key", "staff-secret-encryption-key"]
     }
