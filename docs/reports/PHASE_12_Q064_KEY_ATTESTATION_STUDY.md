@@ -223,23 +223,23 @@ Until then, STAGING's api stays undeployable, by design.
 
 ## 11. Physical-device compatibility matrix (D-139) — filled in by the supervised phone test
 
-Nothing here passes until it has run on a real phone. UNTESTED means it has not run on a device yet. The automated column lists what the backend and app tests already prove with synthetic chains.
+Nothing here passes until it has run on a real phone. Filled in 2026-11-18 from the owner's STAGING acceptance on a motorola edge 60 stylus (Android 16) with the release-signed STAGING APK, from STAGING's server logs (read-only). The automated column lists what the backend and app tests already prove with synthetic chains.
 
 | # | Case | Expected outcome | Automated (synthetic) | Owner's phone (Motorola Edge 60 Stylus) |
 |---|---|---|---|---|
-| 1 | Key generation after install (StrongBox → TEE) | key created, chain returned | app channel unit-tested via fake | UNTESTED |
-| 2 | Chain root | Google RSA root or EC "Key Attestation CA1" | both roots pinned and parsed | UNTESTED |
-| 3 | Security level | TEE (1) or StrongBox (2); never 0 | software refused | UNTESTED |
-| 4 | Boot state / bootloader | Verified, locked | unlocked/unverified refused | UNTESTED |
-| 5 | Package + signing certificate | `com.strading.app` + accepted cert | wrong package / re-signed refused | UNTESTED |
-| 6 | OS patch level | ≥ 202501 | old/missing refused | UNTESTED |
-| 7 | Registration with the server challenge | 201 | single use under concurrency | UNTESTED |
-| 8 | Replayed / expired / other-install challenge | 403 CHALLENGE_INVALID | yes | UNTESTED |
-| 9 | Proof on sign-in, `/v1/me`, refresh | 200 | yes | UNTESTED |
-| 10 | Replayed proof / stale proof / wrong path | 403 DEVICE_PROOF_INVALID | yes | UNTESTED |
-| 11 | Key rotation (re-enrol) | old key ROTATED, old session must sign in again | yes | UNTESTED |
-| 12 | Status-list revocation sweep | key revoked, app re-enrols | yes | UNTESTED |
-| 13 | Play Integrity token (Cloud-only) | `MEETS_DEVICE_INTEGRITY`, `UNRECOGNIZED_VERSION`, `UNLICENSED` | verifier unit-tested | UNTESTED |
-| 14 | Play Integrity package/certificate fields | present and equal to policy | yes | UNTESTED |
-| 15 | Google outage / no network | 503, no revocation; app shows retry | yes | UNTESTED |
-| 16 | Device without Play services / unsupported device | "This device can't be verified" | app enrolment refused path tested | UNTESTED (needs a second device) |
+| 1 | Key generation after install (StrongBox → TEE) | key created, chain returned | app channel unit-tested via fake | **PASS** — STAGING 2026-11-17 22:37:39 UTC: key created on first open, chain returned, `device.key_registered` |
+| 2 | Chain root | Google RSA root or EC "Key Attestation CA1" | both roots pinned and parsed | **PASS** — `root_kind = EC_CA1` |
+| 3 | Security level | TEE (1) or StrongBox (2); never 0 | software refused | **PASS** — `security_level = 1` (TEE) |
+| 4 | Boot state / bootloader | Verified, locked | unlocked/unverified refused | **PASS** — accepted by the server's checks (verified, locked) |
+| 5 | Package + signing certificate | `com.strading.app` + accepted cert | wrong package / re-signed refused | **PASS** — release-signed STAGING APK (D3E2…5CAA) accepted |
+| 6 | OS patch level | ≥ 202501 | old/missing refused | **PASS** — Android 16, accepted |
+| 7 | Registration with the server challenge | 201 | single use under concurrency | **PASS** — `/v1/device/challenge` 200 → `/v1/device/register` 201 |
+| 8 | Replayed / expired / other-install challenge | 403 CHALLENGE_INVALID | yes | Not exercised on the phone (a server rule; covered by automated tests) |
+| 9 | Proof on sign-in, `/v1/me`, refresh | 200 | yes | **PASS** — `/v1/auth/start`, `/v1/auth/verify`, `/v1/me`, `/v1/auth/refresh` all 200 with the proof (2026-11-17/18) |
+| 10 | Replayed proof / stale proof / wrong path | 403 DEVICE_PROOF_INVALID | yes | Not exercised on the phone (covered by automated tests) |
+| 11 | Key rotation (re-enrol) | old key ROTATED, old session must sign in again | yes | **PASS (enrolment path)** — a call without a key got `403 proof_missing`, the app enrolled once and retried successfully. Rotating an existing key was not exercised |
+| 12 | Status-list revocation sweep | key revoked, app re-enrols | yes | **PARTIAL** — Google's status list fetched (1,785 entries) and the sweep runs (`device_keys_revoked: 0`); no revoked key occurred to observe |
+| 13 | Play Integrity token (Cloud-only) | `MEETS_DEVICE_INTEGRITY`, `UNRECOGNIZED_VERSION`, `UNLICENSED` | verifier unit-tested | **PASS** — every sign-in request passed `STRADING_INTEGRITY_MODE=play` (only refusals are logged; none occurred) |
+| 14 | Play Integrity package/certificate fields | present and equal to policy | yes | **PASS** — accepted against the release certificate policy |
+| 15 | Google outage / no network | 503, no revocation; app shows retry | yes | Not exercised on the phone (covered by automated tests) |
+| 16 | Device without Play services / unsupported device | "This device can't be verified" | app enrolment refused path tested | Not exercised (needs a second device) |

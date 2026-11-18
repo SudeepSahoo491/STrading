@@ -2903,3 +2903,8 @@ The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md
 4. **What counts under POOLED** (`listings/capacity.py`): purchase lots + manual adjustments not tied to a lot (bonus credits included) + private overrides − consumption − open reservations, floored at zero for the ceiling.
 5. **Production (Phase 14).** The same two settings are applied before launch. The code still requires a legal-approval reference to switch the flag on in `prod` (D-032); the owner supplies it. The flag cannot be switched off while the model is POOLED.
 
+## D-145 — Phase 12 is complete · Owner instruction (2026-11-18)
+1. **Done.** DEV and STAGING environments, the delivery pipeline and the isolated CI runner; Q-064 Option C (D-139) and certificate pinning (D-140); the Super Admin behind IAP with bootstrap completed; the customer website and APK download (D-141); the owner's STAGING acceptance and change requests #1–#17 (D-142, D-143, D-144), deployed to STAGING from develop `ba66221` (release `d8fb553`); the owner-approved Terms & Conditions and Privacy Policy v1.0 published in STAGING.
+2. **Verified.** CI green on the final code; STAGING deploy successful; restore drill (2026-11-15) and rollback drill (2026-11-18) passed; physical-device matrix filled (study §11); customer APK build 2 (SHA-256 `E19D7932…54B967CA`) served by the website and identical to the verified file.
+3. **Carried forward.** Phase 13 and Phase 14 items are listed in `docs/reports/PHASE_12_COMPLETION_REPORT.md` §4–§5. Change requests #4 (SMS app hash, owner answer pending) and #18 (in-app update prompt, needed before production) stay open.
+
