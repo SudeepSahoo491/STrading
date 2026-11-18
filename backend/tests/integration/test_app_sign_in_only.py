@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from strading.auth.tokens import LOGIN_NONCE_PREFIX, hash_secret, new_secret
 from tests.integration.auth_helpers import (
     INTEGRITY,
     AuthApi,
@@ -103,12 +104,16 @@ async def test_the_app_registration_route_is_refused(api: AuthApi, db_urls: DbUr
 
 
 async def test_verify_never_offers_registration(api: AuthApi, db_urls: DbUrls) -> None:
-    """A nonce issued while registration was on (an old challenge) still cannot register."""
-    async with (
-        database(db_urls.app, pool_size=5) as db,
-        api_client(build_app(db, app_registration_enabled=True)) as legacy,
-    ):
-        nonce = await legacy.start(LATE)
+    """A valid sign-in challenge for a number with no account (for example one issued before
+    the switch) still cannot lead to registration: verify refuses it."""
+    nonce = new_secret(LOGIN_NONCE_PREFIX)
+    await execute(
+        db_urls.migrator,
+        "INSERT INTO core.auth_challenges (id, kind, secret_hash, phone_lookup_hash, "
+        "phone_hmac_key_version, expires_at) VALUES (gen_random_uuid(), 'LOGIN_NONCE', :secret, "
+        ":lookup, 1, now() + interval '10 minutes')",
+        {"secret": hash_secret(nonce), "lookup": api.services.vault.lookup_hash(LATE)},
+    )
     response = await api.client.post(
         "/v1/auth/verify",
         json={"firebase_id_token": emulator_token(LATE), "nonce": nonce, "client": client_info()},
@@ -116,6 +121,13 @@ async def test_verify_never_offers_registration(api: AuthApi, db_urls: DbUrls) -
     )
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "PHONE_NOT_REGISTERED"
+    tickets = await _scalar(
+        db_urls,
+        "SELECT count(*) FROM core.auth_challenges WHERE kind = 'SIGNUP_TICKET' "
+        "AND phone_lookup_hash = :lookup",
+        lookup=api.services.vault.lookup_hash(LATE),
+    )
+    assert tickets == 0, "no sign-up ticket is ever issued to the app"
 
 
 async def test_the_website_checks_the_number_before_sign_in_and_recovery(api: AuthApi) -> None:
