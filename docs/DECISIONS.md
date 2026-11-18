@@ -2896,3 +2896,10 @@ The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md
 3. **App.** The username step is removed. On `PHONE_NOT_REGISTERED` (or an older server's `REGISTRATION_REQUIRED`) the app shows: "No STrading account is registered with this phone number. To join STrading, please register on the STrading website first, using the referral link you received." No code is sent.
 4. **Trade-off, accepted by the owner.** Answering "no account" lets someone learn whether a number uses STrading; before D-143 the start step answered the same either way. The exposure is limited by the existing per-phone and per-IP limits, Play Integrity and the hardware key on the app path, and reCAPTCHA on the website. It also stops SMS being sent to numbers with no account.
 
+## D-144 — Pooled resale capacity: STAGING now, production at launch · Owner decision (2026-11-18, change request #13)
+1. **Finding.** STAGING used `resale_capacity.model = ITEM_BOUND` with `FEATURE_FLAG_POOLED_RESALE_CAPACITY` off. Under ITEM_BOUND only a resale purchase's lot bounds a listing, so the owner's claimed welcome bonus (₹877, later ₹1,877) gave a maximum listing price of ₹0.
+2. **Owner decision.** The bonus must count toward the maximum listing price. So must every manual adjustment, private override and bonus. This applies in STAGING now and in production at launch.
+3. **STAGING (done, owner's explicit approval).** An audited one-off job, through the official runtime-config service, set the pooled flag on (version 2), then `resale_capacity.model = POOLED` (version 2). Each change has its audit entry, with the owner's approval as the reason.
+4. **What counts under POOLED** (`listings/capacity.py`): purchase lots + manual adjustments not tied to a lot (bonus credits included) + private overrides − consumption − open reservations, floored at zero for the ceiling.
+5. **Production (Phase 14).** The same two settings are applied before launch. The code still requires a legal-approval reference to switch the flag on in `prod` (D-032); the owner supplies it. The flag cannot be switched off while the model is POOLED.
+

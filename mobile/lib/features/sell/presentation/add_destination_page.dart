@@ -50,7 +50,7 @@ abstract final class DestinationText {
   static const String upi = 'Enter a valid UPI ID.';
   static const String qr = 'Add the QR code image.';
   static const String qrHint = 'PNG or JPEG · up to 4 MiB';
-  static const String qrUploaded = "Uploaded. It's checked after you save.";
+  static const String qrUploaded = "Uploaded. It's checked when you save.";
 }
 
 enum _Route { bank, upi, qr }
@@ -113,7 +113,7 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
     final id = await _qr.pickAndUpload();
     if (id != null) {
       _qrUploadId = id;
-      _qr.note(EvidenceState.processing, DestinationText.qrUploaded);
+      _qr.note(EvidenceState.ready, DestinationText.qrUploaded);
     }
     if (mounted) setState(() => _errors.remove('qr'));
   }
@@ -122,7 +122,7 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
     final id = await _qr.retry();
     if (id != null) {
       _qrUploadId = id;
-      _qr.note(EvidenceState.processing, DestinationText.qrUploaded);
+      _qr.note(EvidenceState.ready, DestinationText.qrUploaded);
     }
   }
 

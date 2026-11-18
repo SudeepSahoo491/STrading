@@ -267,12 +267,8 @@ class _RulesView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Owner request #14: no version line under the rules (the version is still recorded).
           NoteText(text ?? BehaviourText.noRules, style: AppType.bodyM.copyWith(color: colors.textPrimary)),
-          const SizedBox(height: Space.s3),
-          NoteText(
-            'Rules version ${summary.rulesVersion}',
-            style: AppType.caption.copyWith(color: colors.textTertiary),
-          ),
         ],
       ),
     );

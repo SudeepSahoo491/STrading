@@ -10,6 +10,7 @@ import 'package:strading/core/files/file_uploader.dart';
 import 'package:strading/core/providers.dart';
 import 'package:strading/design/design.dart';
 import 'package:strading/features/my/presentation/my_page.dart';
+import 'package:strading/features/sell/application/upload_flow.dart';
 import 'package:strading/features/support/application/support_attachments.dart';
 import 'package:strading/features/support/presentation/customer_care_pages.dart';
 
@@ -422,7 +423,7 @@ void main() {
       await reveal(tester, find.text(SupportText.addFile));
       await tester.tap(find.text(SupportText.addFile));
       await settle(tester);
-      expect(find.text('The file is too large'), findsOneWidget);
+      expect(find.text(UploadText.tooLarge), findsOneWidget);
       expect(picker.discarded.single.name, 'big.png');
       expect(uploader.puts, isEmpty);
       await tapLabel(tester, SupportText.send);
@@ -485,7 +486,11 @@ void main() {
       expect(find.textContaining("This file type isn't accepted"), findsOneWidget);
       expect(find.byIcon(Symbols.support_agent_rounded), findsOneWidget);
       expect(
-        find.bySemanticsLabel(RegExp(r"^Customer Care, .*Edited\. Attachments: Image, This file type isn't accepted$")),
+        find.bySemanticsLabel(
+          RegExp(
+            r"^Customer Care, .*Edited\. Attachments: Image, This file type isn't accepted here\. Choose a file of an accepted type\.$",
+          ),
+        ),
         findsOneWidget,
       );
       // Never a link, download or share action on an attachment (D-078).

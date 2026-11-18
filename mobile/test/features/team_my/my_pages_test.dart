@@ -227,9 +227,8 @@ void main() {
       await tester.tap(find.text('Rules'));
       await settle(tester);
       expect(find.textContaining('Seller evidence overdue at 12 hours'), findsOneWidget);
-      expect(find.text('Rules version 1'), findsOneWidget);
-      // Device finding T6 (D-098): the version is its own node, read after the rules.
-      expect(find.bySemanticsLabel('Rules version 1'), findsOneWidget);
+      // Owner request #14 (2026-11-18): no version line under the rules.
+      expect(find.textContaining('Rules version'), findsNothing);
     });
 
     testWidgets('restricted with an open case: "Ask for help" sends the request; no promise is made', (tester) async {

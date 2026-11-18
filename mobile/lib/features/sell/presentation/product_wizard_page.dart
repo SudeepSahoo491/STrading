@@ -113,7 +113,8 @@ class ProductWizardPage extends ConsumerStatefulWidget {
 
 class _ProductWizardPageState extends ConsumerState<ProductWizardPage> {
   static const Duration _pollEvery = Duration(seconds: 3);
-  static const int _maxPolls = 40;
+  // Up to 5 minutes (owner request #12): a sleeping file checker needs time to start.
+  static const int _maxPolls = 100;
 
   _Step _step = _Step.type;
   String? _type;
