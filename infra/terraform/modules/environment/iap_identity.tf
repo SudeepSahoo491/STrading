@@ -47,3 +47,13 @@ resource "google_identity_platform_config" "auth" {
   )
   depends_on = [google_project_service.api]
 }
+
+# D-142: Identity Platform's service agent creates the reCAPTCHA Enterprise assessments for phone
+# sign-in (reCAPTCHA SMS defense). The agent itself is created once with
+# `gcloud beta services identity create --service=identitytoolkit.googleapis.com`.
+resource "google_project_iam_member" "identitytoolkit_agent" {
+  project    = var.project_id
+  role       = "roles/identitytoolkit.serviceAgent"
+  member     = "serviceAccount:service-${var.project_number}@gcp-sa-identitytoolkit.iam.gserviceaccount.com"
+  depends_on = [google_project_service.api]
+}
