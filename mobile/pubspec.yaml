@@ -1,7 +1,7 @@
 name: strading
 description: "STrading consumer app for Android (P11). An untrusted client: it displays backend values only."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.0+2
 
 environment:
   sdk: ^3.8.1
