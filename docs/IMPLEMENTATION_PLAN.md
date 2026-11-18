@@ -620,7 +620,8 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 
 ---
 
-## Phase 12 — Infrastructure and delivery (cloud) — not started
+## Phase 12 — Infrastructure and delivery (cloud) — COMPLETE (2026-11-18)
+**Phase 12 status:** complete. DEV and STAGING run in Google Cloud through Terraform and the CI/CD pipeline; Q-064 Option C, certificate pinning, IAP for the Super Admin, the customer website and APK download, and the owner's STAGING acceptance with every change request built and deployed. Restore drill passed (2026-11-15); rollback drill passed (2026-11-18). Details: `docs/reports/PHASE_12_COMPLETION_REPORT.md`. Items carried forward are listed there (§4 to Phase 13, §5 to Phase 14).
 **Prerequisites:** the owner explicitly authorizes cloud work and supplies project, billing and domains **through the console or their own tooling, never by pasting secrets into chat**. 🟡 Q-042 (phone-key custody).
 **Carried-in follow-ups (D-045, D-046):**
 - the Play Integrity API verifier, **dependent on Q-064**: the consumer app is distributed as an APK only (D-089), and how integrity is attested for an APK not installed from Google Play is unresolved;
