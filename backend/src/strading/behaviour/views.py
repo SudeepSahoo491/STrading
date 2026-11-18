@@ -16,7 +16,8 @@ CaseType = Literal["INTERVENTION", "REFERRAL_ACCOUNTABILITY"]
 RULES_TEXT: Final = (
     "Everyone starts at 10.0 points. If the seller's payment evidence is overdue, 2.0 points "
     "are deducted at 12 hours, 48 hours and every further 24 hours. Points never go below 4.0; "
-    "at 4.0 the account is restricted and reviewed by an admin, and you can still sign in, see "
+    "at 4.0 the account is restricted and reviewed by the STrading authority team, and you can "
+    "still sign in, see "
     "your history and rewards, and ask for help. Each completed purchase or sale can recover "
     "0.1 points, up to 10.0."
 )

@@ -51,6 +51,7 @@ class ReferralDashboard {
     required this.commissionPending,
     required this.commissionReversed,
     required this.label,
+    this.commissionRateBps,
   });
 
   factory ReferralDashboard.fromJson(Object? value) {
@@ -65,6 +66,7 @@ class ReferralDashboard {
       commissionPending: Money.fromJson(json['commission_pending']),
       commissionReversed: Money.fromJson(json['commission_reversed']),
       label: json.optStr('label'),
+      commissionRateBps: json.optInt('commission_rate_bps'),
     );
   }
 
@@ -81,6 +83,10 @@ class ReferralDashboard {
 
   /// The server's note on commission (platform credit, not cash).
   final String? label;
+
+  /// The published Level A commission rate in basis points (250 = 2.5 %), or null
+  /// (owner change request #15). Shown once, on the Team page.
+  final int? commissionRateBps;
 }
 
 /// `TeamOut`: the TEAM tab's code and dashboard in one read.

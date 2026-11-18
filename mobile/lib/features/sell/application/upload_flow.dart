@@ -20,18 +20,22 @@ import '../../shared/status_display.dart';
 /// Upload wording (state spec §6). Scanner internals are never shown (D-047 item 19).
 abstract final class UploadText {
   static const String uploading = 'Uploading';
-  static const String checking = 'Checking file';
+
+  /// Owner request #12 (2026-11-18): the check can take up to a minute when the file checker
+  /// has to start, so the card says so instead of spinning silently.
+  static const String checking = 'Checking file. This can take up to a minute.';
   static const String ready = 'Ready';
   static const String processingFailed = 'Processing failed. Try again';
   static const String uploadFailed = "The upload didn't finish. Check your connection and try again.";
-  static const String tooLarge = 'The file is too large';
+  static const String tooLarge = 'The file is larger than the limit for this type. Choose a smaller file.';
   static const String unreadable = "This file can't be read. Choose another file.";
   static const String stillChecking = 'Still checking the file. You can come back to it later.';
 
   /// A server rejection reason in plain words.
   static String rejection(String? reason) => switch (reason) {
-    'TYPE_NOT_ALLOWED' => "This file type isn't accepted",
-    'TYPE_MISMATCH' || 'EXTENSION_MISMATCH' => "The file doesn't match its type",
+    'TYPE_NOT_ALLOWED' => "This file type isn't accepted here. Choose a file of an accepted type.",
+    'TYPE_MISMATCH' ||
+    'EXTENSION_MISMATCH' => "The file's content doesn't match its name or type. Choose another file.",
     'SIZE_EXCEEDED' => tooLarge,
     'EXECUTABLE_CONTENT' ||
     'POLYGLOT' ||

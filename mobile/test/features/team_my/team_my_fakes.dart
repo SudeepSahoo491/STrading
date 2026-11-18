@@ -24,6 +24,7 @@ Map<String, Object?> dashboard({int pendingPaise = 0}) => {
   'commission_pending': money(pendingPaise, pendingPaise == 0 ? '₹0.00' : '₹4.00'),
   'commission_reversed': money(1000, '₹10.00'),
   'label': commissionLabel,
+  'commission_rate_bps': 250,
 };
 
 Map<String, Object?> team({String status = 'ACTIVE', String? link, int pendingPaise = 0}) => {

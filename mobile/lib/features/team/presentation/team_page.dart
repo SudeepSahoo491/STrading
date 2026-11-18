@@ -35,6 +35,16 @@ enum TeamLevel { a, b }
 
 abstract final class TeamText {
   static const String commissionLabel = 'Referral commission';
+
+  /// Owner change request #15: the Level A rate, stated once on the Team page.
+  static String commissionRate(int bps) {
+    final whole = bps ~/ 100;
+    final rest = bps % 100;
+    final percent = rest == 0 ? '$whole' : '$whole.${rest.toString().padLeft(2, '0').replaceFirst(RegExp(r'0$'), '')}';
+    return 'You receive a $percent% referral commission on each completed purchase made by your '
+        'Level A referrals.';
+  }
+
   static const String levelBCommission = 'Commission: ₹0 from Level B';
   static const String shareUnavailable = 'Share link not available yet';
   static const String codePaused = "Your referral code is paused. New sign-ups can't use it right now.";
@@ -101,6 +111,10 @@ class _TeamPageState extends ConsumerState<TeamPage> {
                     _StatGrid(dashboard: value.dashboard),
                     const SizedBox(height: Space.s2),
                     NoteText(value.dashboard.label ?? TeamText.commissionLabel),
+                    if (value.dashboard.commissionRateBps case final bps?) ...[
+                      const SizedBox(height: Space.s2),
+                      NoteText(TeamText.commissionRate(bps)),
+                    ],
                     const SizedBox(height: Space.s4),
                     const _MilestoneLink(),
                     const SizedBox(height: Space.s6),

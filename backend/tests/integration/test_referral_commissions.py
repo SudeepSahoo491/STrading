@@ -234,6 +234,8 @@ async def test_the_team_tab_shows_level_a_fully_and_level_b_masked(db_urls: DbUr
         assert team["dashboard"]["commission_earned_total"]["amount_paise"] == 1_064
         assert team["dashboard"]["commission_earned_today"]["amount_paise"] == 1_064
         assert team["dashboard"]["label"] == "Referral commission"  # owner wording, D-124
+        # Change request #15: the published Level A rate (the seeded 0.5 %) for the Team page.
+        assert team["dashboard"]["commission_rate_bps"] == 50
         history = (await client.get("/v1/referral/commission-history", headers=headers)).json()[
             "data"
         ]

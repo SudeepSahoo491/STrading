@@ -568,6 +568,23 @@ void main() {
     }
   });
 
+  test('the word "admin" never appears in user-visible app text (owner request #14)', () {
+    // Owner, 2026-11-18: professional wording only ("STrading authority team", "STrading staff").
+    // Only the configuration and network guards may name the staff API, and users never see them.
+    const nonUi = {'app_config.dart', 'api_paths.dart'};
+    final admin = RegExp(r'\badmins?\b', caseSensitive: false);
+    final literals = [RegExp(r"'(?:[^'\\\n]|\\.)*'"), RegExp(r'"(?:[^"\\\n]|\\.)*"')];
+    for (final file in sources('lib', {'.dart'})) {
+      if (nonUi.contains(file.uri.pathSegments.last)) continue;
+      final text = file.readAsStringSync();
+      for (final literal in literals) {
+        for (final match in literal.allMatches(text)) {
+          expect(admin.hasMatch(match.group(0)!), isFalse, reason: '${file.path}: ${match.group(0)}');
+        }
+      }
+    }
+  });
+
   test('no secrets, keystores or signing configuration are committed with the app', () {
     expect(
       Directory('.').listSync(recursive: true).whereType<File>().where((f) {

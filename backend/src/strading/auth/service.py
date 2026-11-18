@@ -275,6 +275,13 @@ class AuthService:
             limit=self._s.limits.start_per_phone_per_hour,
             window_seconds=_HOUR,
         )
+        if not settings.app_registration_enabled:
+            # D-143: refuse a number with no account before the app asks Firebase for an SMS.
+            async with self._db.transaction() as session:
+                user = await self._user_by_phone_hash(session, lookup_hash)
+            if user is None or user.status == "DELETED":
+                security_event("auth.start_unregistered_phone")
+                raise AppError(ErrorCode.PHONE_NOT_REGISTERED)
         nonce = new_secret(LOGIN_NONCE_PREFIX)
         now = self._s.clock()
         async with self._db.transaction() as session:
@@ -329,6 +336,10 @@ class AuthService:
                 raise _verification_failed()
 
             user = await self._user_by_phone_hash(session, lookup_hash)
+            if user is None and not self._s.settings.app_registration_enabled:
+                # D-143: the app signs in only (normally refused already at ``start``).
+                security_event("auth.verify_unregistered_phone")
+                raise AppError(ErrorCode.PHONE_NOT_REGISTERED)
             if user is None:
                 protected = self._s.vault.protect(e164)
                 ticket = new_secret(SIGNUP_TICKET_PREFIX)
@@ -392,6 +403,10 @@ class AuthService:
         referral_confirmation: str | None = None,
         device_key: ProvenKey | None = None,
     ) -> SignedIn:
+        if not self._s.settings.app_registration_enabled:
+            # D-143: new members register on the website; the app never creates an account.
+            security_event("auth.app_registration_refused")
+            raise AppError(ErrorCode.PHONE_NOT_REGISTERED)
         await self._limit_ip("auth.register.ip", client.ip)
         now = self._s.clock()
         try:
@@ -552,6 +567,34 @@ class AuthService:
 
     async def limit_ip(self, bucket: str, ip: str | None) -> None:
         await self._limit_ip(bucket, ip)
+
+    async def require_registered_phone(self, raw_phone: str, *, ip: str | None) -> None:
+        """D-143: website sign-in and "Forgot password" ask this BEFORE Firebase sends a code.
+
+        Raises ``PHONE_NOT_REGISTERED`` for a number with no account. Limited per IP and per
+        phone like the app's sign-in start, so it cannot be used to test numbers in bulk."""
+        settings = self._s.settings
+        try:
+            e164 = normalize_phone(
+                raw_phone,
+                default_region=settings.phone_default_region,
+                allowed_regions=settings.phone_allowed_regions,
+            )
+        except InvalidPhoneError:
+            raise _phone_error("body.phone") from None
+        lookup_hash = self._s.vault.lookup_hash(e164)
+        await self._limit_ip("auth.phone_check.ip", ip)
+        await self._s.rate_limiter.hit(
+            "auth.phone_check.phone",
+            lookup_hash.hex(),
+            limit=self._s.limits.start_per_phone_per_hour,
+            window_seconds=_HOUR,
+        )
+        async with self._db.transaction() as session:
+            user = await self._user_by_phone_hash(session, lookup_hash)
+        if user is None or user.status == "DELETED":
+            security_event("auth.phone_check_unregistered")
+            raise AppError(ErrorCode.PHONE_NOT_REGISTERED)
 
     # ---- referral attribution (D-069) ---------------------------------------------------
     async def referral_preview(

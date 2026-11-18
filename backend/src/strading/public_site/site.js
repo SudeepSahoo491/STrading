@@ -206,7 +206,11 @@ function countdown(flow, button) {
   }, 1000);
 }
 
-async function sendCode(flow, phoneInput, codeInput, button, status, errorEl) {
+// Owner D-143: sign-in and password recovery send a code only to a number that has an account.
+const NO_ACCOUNT_MESSAGE =
+  "No STrading account is registered with this phone number. Please register first using the Register tab.";
+
+async function sendCode(flow, phoneInput, codeInput, button, status, errorEl, requireAccount = false) {
   const phone = digits(phoneInput.value);
   setText(errorEl, "");
   if (!PHONE_RE.test(phone)) {
@@ -216,6 +220,14 @@ async function sendCode(flow, phoneInput, codeInput, button, status, errorEl) {
   }
   if (!state.firebase) return;
   busy(button, true);
+  if (requireAccount) {
+    const check = await api("/v1/web/auth/phone-check", { phone: `+91${phone}` });
+    if (!check.ok) {
+      busy(button, false);
+      setText(errorEl, check.code === "PHONE_NOT_REGISTERED" ? NO_ACCOUNT_MESSAGE : check.message);
+      return;
+    }
+  }
   let verifier = null;
   try {
     verifier = newVerifier();
@@ -356,7 +368,7 @@ $("panel-register").addEventListener("submit", async (event) => {
 // ---- existing customer login ------------------------------------------------------------------
 $("login-send").addEventListener("click", () =>
   sendCode("login", $("login-phone"), $("login-code"), $("login-send"), $("login-code-status"),
-    $("login-error")),
+    $("login-error"), true),
 );
 
 function loginReady() {
@@ -407,7 +419,7 @@ $("panel-login").addEventListener("submit", async (event) => {
 // ---- forgotten password: phone-code recovery with a safety hold (owner decision Q-072) ---------
 $("rec-send").addEventListener("click", () =>
   sendCode("rec", $("rec-phone"), $("rec-code"), $("rec-send"), $("rec-code-status"),
-    $("rec-error")),
+    $("rec-error"), true),
 );
 
 function recReady() {

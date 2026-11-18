@@ -389,7 +389,7 @@
             "type": "array"
           },
           "label": {
-            "default": "Selling capacity is the most you can set when listing. It is not cash, cannot be withdrawn or transferred, and is not an investment.",
+            "default": "Your recorded account activity, newest first.",
             "title": "Label",
             "type": "string"
           },
@@ -548,7 +548,7 @@
             "type": "array"
           },
           "rules_text": {
-            "default": "Everyone starts at 10.0 points. If the seller's payment evidence is overdue, 2.0 points are deducted at 12 hours, 48 hours and every further 24 hours. Points never go below 4.0; at 4.0 the account is restricted and reviewed by an admin, and you can still sign in, see your history and rewards, and ask for help. Each completed purchase or sale can recover 0.1 points, up to 10.0.",
+            "default": "Everyone starts at 10.0 points. If the seller's payment evidence is overdue, 2.0 points are deducted at 12 hours, 48 hours and every further 24 hours. Points never go below 4.0; at 4.0 the account is restricted and reviewed by the STrading authority team, and you can still sign in, see your history and rewards, and ask for help. Each completed purchase or sale can recover 0.1 points, up to 10.0.",
             "title": "Rules Text",
             "type": "string"
           },
@@ -4157,6 +4157,35 @@
         "title": "PendingOut",
         "type": "object"
       },
+      "PhoneCheckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "PhoneCheckIn",
+        "type": "object"
+      },
+      "PhoneCheckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "registered": {
+            "const": true,
+            "default": true,
+            "title": "Registered",
+            "type": "boolean"
+          }
+        },
+        "title": "PhoneCheckOut",
+        "type": "object"
+      },
       "PriceBandOut": {
         "additionalProperties": false,
         "properties": {
@@ -4738,6 +4767,17 @@
           },
           "commission_pending": {
             "$ref": "#/components/schemas/MoneyOut"
+          },
+          "commission_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission Rate Bps"
           },
           "commission_reversed": {
             "$ref": "#/components/schemas/MoneyOut"
@@ -6868,6 +6908,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[OwnedItemOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_PhoneCheckOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PhoneCheckOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[PhoneCheckOut]",
         "type": "object"
       },
       "SuccessEnvelope_ProductListOut_": {
@@ -19584,6 +19648,88 @@
           }
         },
         "summary": "Recover Password",
+        "tags": [
+          "website"
+        ]
+      }
+    },
+    "/v1/web/auth/phone-check": {
+      "post": {
+        "description": "Owner D-143: website sign-in and \"Forgot password\" first confirm that an account uses\nthis number, so no code is sent to a number without one. ``404 PHONE_NOT_REGISTERED``\notherwise. Limited per IP and per phone.",
+        "operationId": "check_phone_has_account_v1_web_auth_phone_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_PhoneCheckOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check Phone Has Account",
         "tags": [
           "website"
         ]

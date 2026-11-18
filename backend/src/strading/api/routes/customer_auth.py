@@ -204,6 +204,33 @@ class WebRecoveredOut(StrictModel):
     hold_hours: int
 
 
+class PhoneCheckIn(StrictModel):
+    phone: Annotated[str, Field(min_length=1, max_length=32)]
+
+
+class PhoneCheckOut(StrictModel):
+    registered: Literal[True] = True
+
+
+@router.post(
+    "/phone-check",
+    response_model=SuccessEnvelope[PhoneCheckOut],
+    responses=error_responses(404, 422, 429, 503),
+)
+async def check_phone_has_account(
+    body: PhoneCheckIn,
+    request: Request,
+    response: Response,
+    auth: Annotated[AuthService, Depends(auth_service)],
+) -> SuccessEnvelope[PhoneCheckOut]:
+    """Owner D-143: website sign-in and "Forgot password" first confirm that an account uses
+    this number, so no code is sent to a number without one. ``404 PHONE_NOT_REGISTERED``
+    otherwise. Limited per IP and per phone."""
+    await auth.require_registered_phone(body.phone, ip=client_ip(request))
+    _no_store(response)
+    return success(PhoneCheckOut())
+
+
 @router.post(
     "/password/recover", response_model=SuccessEnvelope[WebRecoveredOut], responses=_ERRORS
 )

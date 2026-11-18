@@ -50,6 +50,8 @@ class ErrorCode(StrEnum):
     ACCOUNT_RESTRICTED = "ACCOUNT_RESTRICTED"
     USERNAME_UNAVAILABLE = "USERNAME_UNAVAILABLE"
     SIGNUP_TICKET_INVALID = "SIGNUP_TICKET_INVALID"
+    # D-143: no account uses this phone number (the app signs in only; register on the website).
+    PHONE_NOT_REGISTERED = "PHONE_NOT_REGISTERED"
     # P4: uploads (D-047 item 19). Carries ``error.reason``.
     UPLOAD_REJECTED = "UPLOAD_REJECTED"
     # P5: listings (§76; D-049). The price codes carry the server-computed limit.
@@ -105,6 +107,11 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.SIGNUP_TICKET_INVALID: (
         401,
         "Your sign-up session has expired. Please verify your phone number again.",
+    ),
+    ErrorCode.PHONE_NOT_REGISTERED: (
+        404,
+        "No STrading account is registered with this phone number. "
+        "Please register on the STrading website first.",
     ),
     ErrorCode.UPLOAD_REJECTED: (422, "This file cannot be accepted."),
     ErrorCode.RIGHTS_NOT_VERIFIED: (

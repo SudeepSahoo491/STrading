@@ -69,6 +69,22 @@ def test_database_url_is_required_in_hardened_environments(env: str) -> None:
         Settings(env=env, database_url=None)  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("env", ["dev", "staging", "prod"])
+def test_app_registration_is_refused_outside_local_and_test(env: str) -> None:
+    """D-143: the customer app only signs in in every real environment."""
+    values: dict[str, object] = {
+        "env": env,
+        "app_registration_enabled": True,
+        "database_url": DB_URL,
+    }
+    with pytest.raises(ValidationError, match="App registration"):
+        Settings(**values)  # type: ignore[arg-type]
+
+
+def test_app_registration_is_off_by_default() -> None:
+    assert Settings(env="test").app_registration_enabled is False
+
+
 def test_environment_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("STRADING_ENV", raising=False)
     with pytest.raises(ValidationError):

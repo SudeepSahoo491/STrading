@@ -124,6 +124,11 @@ class Settings(BaseSettings):
     device_challenge_limit_per_installation_per_hour: int = Field(default=20, ge=1, le=1_000)
     device_limit_per_ip_per_hour: int = Field(default=120, ge=1, le=100_000)
     auth_start_limit_per_phone_per_hour: int = Field(default=5, ge=1, le=100)
+    # Owner D-143 (2026-11-18): the customer app only signs in; new members register on the
+    # website. Off, the app's sign-in refuses a number with no account BEFORE any SMS is sent,
+    # and the app's own registration route is refused. Only local and test may switch it on,
+    # to create fixture accounts (tests, the local seed and the app's end-to-end tests).
+    app_registration_enabled: bool = False
     # Generous: many mobile users share carrier-grade NAT addresses.
     auth_limit_per_ip_per_hour: int = Field(default=300, ge=1, le=100_000)
     step_up_limit_per_user_per_hour: int = Field(default=10, ge=1, le=100)
@@ -279,6 +284,9 @@ class Settings(BaseSettings):
         ):
             # Local signing keys and the storage emulator never reach the cloud (D-047).
             raise ValueError("The storage emulator and local signing are only for local and test.")
+        if self.app_registration_enabled and self.env not in _EMULATOR_ENVIRONMENTS:
+            # D-143: the app never registers members in a real environment.
+            raise ValueError("App registration is only for local and test fixtures (D-143).")
         if self.integrity_mode == "stub" and self.env not in _INTEGRITY_STUB_ENVIRONMENTS:
             raise ValueError("The Play Integrity stub is only allowed in local, test and dev.")
         for fingerprint in self.integrity_signing_cert_sha256:

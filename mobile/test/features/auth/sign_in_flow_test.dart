@@ -177,8 +177,31 @@ void main() {
     });
   });
 
-  group('new phone: username', () {
-    Future<void> toUsername() async {
+  group('a number with no account (D-143: the app only signs in)', () {
+    test('refused before any SMS, with the website message; no code is requested', () async {
+      h.backend.on('/v1/auth/start', (_) => err(404, 'PHONE_NOT_REGISTERED'));
+      await settle();
+      await controller().submitPhone('9876543210');
+      expect(state().step, SignInStep.phone);
+      expect(state().error, SignInText.notRegistered);
+      expect(state().busy, isFalse);
+      expect(h.verifier.sentTo, isEmpty, reason: 'no SMS for a number without an account');
+      expect(session(), isA<SignedOut>());
+    });
+
+    test('a verify refusal returns to the phone step with the same message', () async {
+      h.backend
+        ..on('/v1/auth/start', (_) => ok({'nonce': 'nonce-1', 'expires_in_seconds': 600}))
+        ..on('/v1/auth/verify', (_) => err(404, 'PHONE_NOT_REGISTERED'));
+      await settle();
+      await controller().submitPhone('9876543210');
+      await controller().submitCode('482913');
+      expect(state().step, SignInStep.phone);
+      expect(state().notice, SignInText.notRegistered);
+      expect(session(), isA<SignedOut>());
+    });
+
+    test('an old server answer REGISTRATION_REQUIRED never shows a registration step', () async {
       h.backend
         ..on('/v1/auth/start', (_) => ok({'nonce': 'nonce-1', 'expires_in_seconds': 600}))
         ..on(
@@ -189,54 +212,15 @@ void main() {
       await settle();
       await controller().submitPhone('9876543210');
       await controller().submitCode('482913');
-      expect(state().step, SignInStep.username);
-      expect(session(), isA<SignedOut>(), reason: 'no account exists yet');
-    }
-
-    test('the format is checked locally before any request', () async {
-      await toUsername();
-      await controller().submitUsername('9lives');
-      expect(state().error, SignInText.invalidUsername);
-      expect(h.backend.to('/v1/auth/register'), isEmpty);
-    });
-
-    test('registration signs in with the server account; no referral is ever sent', () async {
-      await toUsername();
-      h.backend.on(
-        '/v1/auth/register',
-        (_) => ok({
-          'tokens': tokens('9'),
-          'user': user(
-            terms: [
-              {'document_type': 'TERMS', 'version': '1'},
-            ],
-          ),
-        }, status: 201),
-      );
-      await controller().submitUsername('asha_k');
-      final body = jsonDecode(h.backend.to('/v1/auth/register').single.body) as Map<String, Object?>;
-      expect(body['signup_ticket'], 'st-ticket');
-      expect(body['username'], 'asha_k');
-      expect(body.containsKey('referral_confirmation'), isFalse);
-      final current = session() as SignedInSession;
-      expect(current.account.termsRequired.single.documentType, 'TERMS');
-      expect(current.account.canBuy, isFalse, reason: 'capabilities come from the server');
-    });
-
-    test('a taken username is inline and the ticket stays usable', () async {
-      await toUsername();
-      h.backend.on('/v1/auth/register', (_) => err(409, 'USERNAME_UNAVAILABLE'));
-      await controller().submitUsername('asha');
-      expect(state().error, SignInText.usernameUnavailable);
-      expect(state().step, SignInStep.username);
-    });
-
-    test('an expired ticket returns to the phone step with the notice', () async {
-      await toUsername();
-      h.backend.on('/v1/auth/register', (_) => err(401, 'SIGNUP_TICKET_INVALID'));
-      await controller().submitUsername('asha');
       expect(state().step, SignInStep.phone);
-      expect(state().notice, SignInText.ticketExpired);
+      expect(state().notice, SignInText.notRegistered);
+      expect(h.backend.to('/v1/auth/register'), isEmpty);
+      expect(session(), isA<SignedOut>());
+    });
+
+    test('the message is professional and points to the website', () {
+      expect(SignInText.notRegistered, contains('register on the STrading website'));
+      expect(SignInText.notRegistered, isNot(contains('admin')));
     });
   });
 
