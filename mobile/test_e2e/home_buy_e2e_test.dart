@@ -32,6 +32,8 @@ import 'package:strading/features/buy/data/buy_models.dart';
 import 'package:strading/features/home/application/home_providers.dart';
 import 'package:strading/features/home/data/home_models.dart';
 
+import 'fixture_accounts.dart';
+
 const _api = 'http://127.0.0.1:8000';
 const _emulator = 'http://127.0.0.1:9099';
 const _project = 'demo-strading';
@@ -124,13 +126,19 @@ void main() {
     for (var i = 0; i < 200 && container.read(sessionControllerProvider) is SessionChecking; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
+    await createFixtureAccount(
+      api: _api,
+      emulator: _emulator,
+      project: _project,
+      national: national,
+      username: username,
+    );
     final signIn = container.read(signInControllerProvider.notifier);
     await signIn.submitPhone(national);
     final codes = await http.get(Uri.parse('$_emulator/emulator/v1/projects/$_project/verificationCodes'));
     final list = (jsonDecode(codes.body) as Map<String, Object?>)['verificationCodes']! as List<Object?>;
     final code = list.cast<Map<String, Object?>>().lastWhere((c) => c['phoneNumber'] == '+91$national')['code']!;
     await signIn.submitCode(code as String);
-    await signIn.submitUsername(username);
     expect(container.read(sessionControllerProvider), isA<SignedInSession>());
   });
 

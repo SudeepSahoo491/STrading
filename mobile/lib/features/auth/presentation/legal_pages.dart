@@ -179,9 +179,9 @@ class BehaviourRulesCard extends StatelessWidget {
 
   static const List<String> rules = [
     'Late seller evidence: 2 behaviour points are deducted at 12 hours, at 48 hours and every 24 hours after that.',
-    'At 4 points your account is restricted until an admin reviews it.',
-    'False payment references: from the third incident an admin may set a penalty.',
-    'If referred accounts are restricted, the referrer is frozen until an admin decides.',
+    'At 4 points your account is restricted until our team reviews it.',
+    'False payment references: from the third incident, a penalty may be applied to your account.',
+    "If referred accounts are restricted for fraudulent activity, the referrer's account may also be frozen in some cases.",
   ];
 
   @override

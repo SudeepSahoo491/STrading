@@ -36,6 +36,8 @@ import 'package:strading/features/sell/application/sell_providers.dart';
 import 'package:strading/features/sell/data/sell_models.dart';
 import 'package:strading/features/sell/data/sell_repository.dart';
 
+import 'fixture_accounts.dart';
+
 const _api = 'http://127.0.0.1:8000';
 const _emulator = 'http://127.0.0.1:9099';
 const _project = 'demo-strading';
@@ -158,12 +160,18 @@ void main() {
     for (var i = 0; i < 200 && container.read(sessionControllerProvider) is SessionChecking; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
+    await createFixtureAccount(
+      api: _api,
+      emulator: _emulator,
+      project: _project,
+      national: national,
+      username: username,
+    );
     final signIn = container.read(signInControllerProvider.notifier);
     await signIn.submitPhone(national);
     final afterPhone = container.read(signInControllerProvider);
     expect(afterPhone.error, isNull, reason: 'sign-in phone step failed');
     await signIn.submitCode(await _latestCode('+91$national'));
-    await signIn.submitUsername(username);
     final session = container.read(sessionControllerProvider) as SignedInSession;
     for (final document in session.account.termsRequired) {
       final accepted = await http.post(

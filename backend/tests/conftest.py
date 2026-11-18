@@ -89,6 +89,9 @@ def make_settings(**overrides: object) -> Settings:
         "storage_bucket_approved": "test-uploads-approved",
         "storage_bucket_previews": "test-product-previews",
         "storage_public_endpoint": "http://127.0.0.1:4443",
+        # D-143: the app never registers in a real environment; fixtures still create accounts
+        # through it (tests/integration/test_app_sign_in_only.py covers the switch off).
+        "app_registration_enabled": True,
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]

@@ -1,9 +1,10 @@
-/// The sign-in flow: phone → code → (new phone) username (UI_SPEC §2; screen spec
-/// §1.2–§1.4). The flow ends only when the backend has issued a session; every
-/// failure maps to a calm, user-safe message and never to a signed-in state.
+/// The sign-in flow: phone → code (UI_SPEC §2; screen spec §1.2–§1.3). The app only signs
+/// in (owner D-143): new members register on the STrading website, so a number with no
+/// account is told so before any code is sent. The flow ends only when the backend has
+/// issued a session; every failure maps to a calm, user-safe message.
 ///
-/// The login nonce, the code session and the sign-up ticket stay inside this
-/// controller; they are never logged, persisted or shown.
+/// The login nonce and the code session stay inside this controller; they are never
+/// logged, persisted or shown.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,11 +13,10 @@ import '../../../core/network/api_failure.dart';
 import '../data/auth_models.dart';
 import '../data/phone_verifier.dart';
 import '../domain/phone_number.dart';
-import '../domain/username.dart';
 import 'auth_providers.dart';
 import 'session_controller.dart';
 
-enum SignInStep { phone, code, username }
+enum SignInStep { phone, code }
 
 /// User-facing texts (UI_SPEC §2; state spec §2, §12).
 abstract final class SignInText {
@@ -28,9 +28,11 @@ abstract final class SignInText {
   static const String wrongCode = 'That code is incorrect. Check it and try again.';
   static const String expiredCode = 'This code has expired. Request a new code.';
   static const String codeNotAccepted = "We couldn't sign you in with this code. Request a new code.";
-  static const String invalidUsername = 'Use 3–30 letters, numbers or _, starting with a letter.';
-  static const String usernameUnavailable = 'This username is not available';
-  static const String ticketExpired = 'Your code expired. Start again';
+
+  /// D-143: the app signs in only; new members register on the website.
+  static const String notRegistered =
+      'No STrading account is registered with this phone number. To join STrading, please '
+      'register on the STrading website first, using the referral link you received.';
 
   /// "Too many attempts, try again in N min" (UI_SPEC §2), rounded up to a minute.
   static String tooManyIn(Duration remaining) {
@@ -97,7 +99,6 @@ class SignInController extends Notifier<SignInState> {
 
   String? _nonce;
   PhoneVerification? _verification;
-  String? _signupTicket;
 
   DateTime _now() => ref.read(clockProvider)();
 
@@ -174,10 +175,9 @@ class SignInController extends Notifier<SignInState> {
       switch (outcome) {
         case SignedIn():
           await _finish(outcome);
-        case RegistrationRequired(:final signupTicket):
-          _verification = null;
-          _signupTicket = signupTicket;
-          state = state.copyWith(step: SignInStep.username, busy: false);
+        case RegistrationRequired():
+          // D-143: the server refuses this already; never offer registration in the app.
+          _restart(SignInText.notRegistered);
       }
     } on PhoneVerificationFailure catch (failure) {
       state = state.copyWith(
@@ -192,45 +192,16 @@ class SignInController extends Notifier<SignInState> {
         },
       );
     } on ApiFailure catch (failure) {
-      _handleApiFailure(failure, unauthenticated: SignInText.codeNotAccepted);
-    }
-  }
-
-  /// "Continue" on the username step: `POST /v1/auth/register` (D-043).
-  Future<void> submitUsername(String value) async {
-    if (state.busy || isRateLimited()) return;
-    final ticket = _signupTicket;
-    if (ticket == null) {
-      _restart(SignInText.ticketExpired);
-      return;
-    }
-    final username = value.trim();
-    if (!Username.isValid(username)) {
-      state = state.copyWith(error: () => SignInText.invalidUsername);
-      return;
-    }
-    state = state.copyWith(busy: true, error: () => null);
-    try {
-      final client = await ref.read(clientInfoProvider.future);
-      final result = await ref
-          .read(authRepositoryProvider)
-          .register(signupTicket: ticket, username: username, client: client);
-      await _finish(result);
-    } on ApiFailure catch (failure) {
-      switch (failure.code) {
-        case 'USERNAME_UNAVAILABLE':
-          state = state.copyWith(busy: false, error: () => SignInText.usernameUnavailable);
-        case 'SIGNUP_TICKET_INVALID':
-          _restart(SignInText.ticketExpired);
-        default:
-          if (failure.kind == ApiFailureKind.validation) {
-            state = state.copyWith(busy: false, error: () => SignInText.invalidUsername);
-          } else {
-            _handleApiFailure(failure, unauthenticated: SignInText.ticketExpired, restartOnUnauthenticated: true);
-          }
+      if (failure.code == notRegisteredCode) {
+        _restart(SignInText.notRegistered);
+      } else {
+        _handleApiFailure(failure, unauthenticated: SignInText.codeNotAccepted);
       }
     }
   }
+
+  /// The server's answer for a number with no account (D-143).
+  static const String notRegisteredCode = 'PHONE_NOT_REGISTERED';
 
   /// The flow is done; a later sign-in starts clean.
   void reset() {
@@ -255,7 +226,10 @@ class SignInController extends Notifier<SignInState> {
         },
       );
     } on ApiFailure catch (failure) {
-      if (failure.kind == ApiFailureKind.validation) {
+      if (failure.code == notRegisteredCode) {
+        // D-143: refused before any SMS; no code was sent.
+        state = state.copyWith(error: () => SignInText.notRegistered);
+      } else if (failure.kind == ApiFailureKind.validation) {
         state = state.copyWith(error: () => SignInText.invalidPhone);
       } else {
         _handleApiFailure(failure, unauthenticated: SignInText.generic, keepBusy: true);
@@ -310,7 +284,6 @@ class SignInController extends Notifier<SignInState> {
   void _clearSecrets() {
     _nonce = null;
     _verification = null;
-    _signupTicket = null;
   }
 }
 

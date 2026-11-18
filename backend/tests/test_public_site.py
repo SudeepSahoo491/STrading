@@ -47,6 +47,7 @@ WEB_AUTH_ROUTES: dict[tuple[str, str], dict[str, object] | None] = {
         "password_confirmation": "Plum7harbour!Kite",
         "referral_confirmation": None,
     },
+    ("POST", "/v1/web/auth/phone-check"): {"phone": "+919876543210"},
     ("POST", "/v1/web/auth/sign-in"): {
         "firebase_id_token": "x.y.z",
         "password": "Plum7harbour!Kite",
@@ -243,8 +244,10 @@ def test_the_website_uses_firebase_phone_authentication_only() -> None:
     assert '"/v1/web/auth/register/verify-phone"' in js
     assert '"/v1/web/auth/sign-in"' in js
     assert '"/v1/web/auth/password/recover"' in js
-    # The browser never sends a phone number of its own to this server.
-    assert not re.search(r'api\("/v1/web/auth/[^"]+",\s*\{[^}]*phone:', js)
+    # D-143: the browser sends a phone number to exactly one route, the account check that
+    # runs before a sign-in or recovery code is sent. Every other route gets only the token.
+    with_phone = re.findall(r'api\("(/v1/web/auth/[^"]+)",\s*\{[^}]*phone:', js)
+    assert with_phone == ["/v1/web/auth/phone-check"]
 
 
 def test_the_browser_never_receives_a_secret_or_an_admin_surface() -> None:
@@ -311,6 +314,7 @@ def test_the_served_files_contain_no_credential_or_internal_detail() -> None:
         "/v1/web/auth/register/verify-phone",
         "/v1/web/auth/referral-preview",
         "/v1/web/auth/register",
+        "/v1/web/auth/phone-check",
         "/v1/web/auth/sign-in",
         "/v1/web/auth/password/recover",
     }

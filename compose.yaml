@@ -87,6 +87,9 @@ services:
     environment:
       STRADING_ENV: local
       STRADING_SERVICE_NAME: api
+      # D-143: only for local fixture accounts (seed script, app end-to-end tests); refused
+      # outside local/test. The app itself never registers.
+      STRADING_APP_REGISTRATION_ENABLED: "true"
       STRADING_LOG_LEVEL: INFO
       # Test doubles, refused by settings outside local/test (D-005, D-045).
       STRADING_FIREBASE_PROJECT_ID: demo-strading

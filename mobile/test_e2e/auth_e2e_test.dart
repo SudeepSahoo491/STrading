@@ -27,6 +27,8 @@ import 'package:strading/features/auth/application/session_controller.dart';
 import 'package:strading/features/auth/application/sign_in_controller.dart';
 import 'package:strading/features/auth/data/phone_verifier.dart';
 
+import 'fixture_accounts.dart';
+
 const _api = 'http://127.0.0.1:8000';
 const _emulator = 'http://127.0.0.1:9099';
 const _project = 'demo-strading';
@@ -149,18 +151,41 @@ void main() {
     }
   });
 
-  test('a new phone registers through the emulator and the real API', () async {
+  test('a number with no account is told to register on the website (D-143)', () async {
     if (!up) return markTestSkipped('local stack not running');
+    final stack = _Stack(store);
+    addTearDown(stack.dispose);
+    await stack.started();
+    final stranger = '8${List.generate(9, (_) => Random.secure().nextInt(10)).join()}';
+    await stack.signIn.submitPhone(stranger);
+    final response = await http.get(Uri.parse('$_emulator/emulator/v1/projects/$_project/verificationCodes'));
+    final codes = (jsonDecode(response.body) as Map<String, Object?>)['verificationCodes']! as List<Object?>;
+    final sent = codes.cast<Map<String, Object?>>().where((c) => c['phoneNumber'] == '+91$stranger').toList();
+    if (sent.isNotEmpty) {
+      // The local stack keeps app registration on for fixtures; the app still never registers.
+      await stack.signIn.submitCode(sent.last['code']! as String);
+    }
+    final flow = stack.container.read(signInControllerProvider);
+    expect(flow.step, SignInStep.phone);
+    expect(flow.error ?? flow.notice, SignInText.notRegistered);
+    expect(stack.session, isA<SignedOut>());
+  });
+
+  test('a member registered on the website signs in through the app and the real API', () async {
+    if (!up) return markTestSkipped('local stack not running');
+    await createFixtureAccount(
+      api: _api,
+      emulator: _emulator,
+      project: _project,
+      national: national,
+      username: username,
+    );
     final stack = _Stack(store);
     addTearDown(stack.dispose);
     await stack.started();
     expect(stack.session, isA<SignedOut>());
 
     await stack.signInWith(national);
-    expect(stack.container.read(signInControllerProvider).step, SignInStep.username);
-    expect(stack.session, isA<SignedOut>(), reason: 'no account before registration');
-
-    await stack.signIn.submitUsername(username);
     final session = stack.session;
     expect(session, isA<SignedInSession>());
     expect((session as SignedInSession).account.username, username);
