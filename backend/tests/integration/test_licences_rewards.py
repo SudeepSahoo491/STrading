@@ -196,7 +196,7 @@ async def test_reward_totals_history_and_balance_history(db_urls: DbUrls) -> Non
         bonus = history["promotional_bonus"]
         assert bonus["state"] == "USABLE"
         assert 80_000 <= bonus["amount"]["amount_paise"] <= 99_900
-        assert "Not cash" in bonus["description"]
+        assert bonus["description"] == "Welcome bonus"  # owner change request #17
 
         seller_balance = (
             await client.get("/v1/balance-history", headers=bearer(seller.access_token))
