@@ -69,6 +69,10 @@ locals {
         }, var.customer_apk_download_url == "" ? {} : {
         # Owner D2 (2026-11-17): the website's download button; the customer APK only.
         STRADING_CUSTOMER_APK_DOWNLOAD_URL = var.customer_apk_download_url
+        }, var.referral_link_base_url == "" ? {} : {
+        # The invite link the app's Team tab copies: <base>/r/<code> opens the website's
+        # registration with the code filled in (owner 2026-11-19).
+        STRADING_REFERRAL_LINK_BASE_URL = var.referral_link_base_url
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "access-token-signing-key", "payment-data-encryption-key", "payment-data-hmac-key"]
     }
@@ -139,7 +143,9 @@ resource "google_cloud_run_v2_service" "svc" {
     max_instance_request_concurrency = each.value.concurrency
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     scaling {
-      min_instance_count = 0
+      # Warm instances where the first request must not wait (the file checker loads ClamAV
+      # for ~25 s, owner 2026-11-19); 0 elsewhere.
+      min_instance_count = lookup(var.min_instances, each.key, 0)
       max_instance_count = var.max_instances[replace(each.key, "-", "_")]
     }
     vpc_access {

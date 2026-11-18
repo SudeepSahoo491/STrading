@@ -38,6 +38,9 @@ CAPACITY_MODEL_KEY: Final = "resale_capacity.model"
 CAPACITY_MODELS: Final = frozenset({"ITEM_BOUND", "POOLED"})
 MAINTENANCE_KEY: Final = "platform.maintenance"  # D-119
 MAINTENANCE_MESSAGE_MAX: Final = 300
+APP_UPDATE_KEY: Final = "app.update"  # owner change request #18, D-146
+_APP_UPDATE_FIELDS: Final = frozenset({"latest_version_code", "minimum_version_code"})
+APP_VERSION_CODE_MAX: Final = 2_100_000_000  # Android's versionCode limit
 
 
 class RuntimeConfigError(ValueError):
@@ -62,10 +65,26 @@ def _validate_maintenance(value: Any) -> None:
         raise RuntimeConfigError("Write the message users will see during maintenance.")
 
 
+def _validate_app_update(value: Any) -> None:
+    """``{"latest_version_code": int, "minimum_version_code": int}``, minimum <= latest."""
+    message = "app.update is {latest_version_code, minimum_version_code}, whole build numbers."
+    if not isinstance(value, dict) or set(value) != _APP_UPDATE_FIELDS:
+        raise RuntimeConfigError(message)
+    latest, minimum = value["latest_version_code"], value["minimum_version_code"]
+    for number in (latest, minimum):
+        if isinstance(number, bool) or not isinstance(number, int):
+            raise RuntimeConfigError(message)
+        if not 1 <= number <= APP_VERSION_CODE_MAX:
+            raise RuntimeConfigError("Build numbers are between 1 and 2100000000.")
+    if minimum > latest:
+        raise RuntimeConfigError("The minimum build cannot be newer than the latest build.")
+
+
 # key -> (config class, validator)
 KNOWN_REMOTE_CONFIGS: Final[dict[str, tuple[str, Callable[[Any], None]]]] = {
     CAPACITY_MODEL_KEY: ("ECONOMIC", _validate_capacity_model),
     MAINTENANCE_KEY: ("PUBLIC_UI", _validate_maintenance),
+    APP_UPDATE_KEY: ("PUBLIC_UI", _validate_app_update),
 }
 
 _FLAGS_CURRENT = text("SELECT value FROM core.feature_flags_current WHERE key = :key")

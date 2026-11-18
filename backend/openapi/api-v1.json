@@ -158,6 +158,31 @@
         "title": "AdditionalEvidenceIn",
         "type": "object"
       },
+      "AppUpdateOut": {
+        "additionalProperties": false,
+        "description": "The customer app's update prompt: Android build numbers (``versionCode``).",
+        "properties": {
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "latest_version_code": {
+            "title": "Latest Version Code",
+            "type": "integer"
+          },
+          "minimum_version_code": {
+            "title": "Minimum Version Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "latest_version_code",
+          "minimum_version_code",
+          "download_url"
+        ],
+        "title": "AppUpdateOut",
+        "type": "object"
+      },
       "AttachmentOut": {
         "additionalProperties": false,
         "properties": {
@@ -4585,6 +4610,16 @@
       "PublicConfigOut": {
         "additionalProperties": false,
         "properties": {
+          "app_update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppUpdateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "maintenance": {
             "$ref": "#/components/schemas/MaintenanceOut"
           }

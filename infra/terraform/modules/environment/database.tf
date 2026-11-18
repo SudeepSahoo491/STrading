@@ -57,6 +57,15 @@ resource "google_sql_database_instance" "pg" {
       name  = "log_min_duration_statement"
       value = "2000"
     }
+    # Room for every service's pool at its maximum instance count (owner 2026-11-19: many
+    # members uploading at once must not stall the file checker).
+    dynamic "database_flags" {
+      for_each = var.db_max_connections == null ? [] : [var.db_max_connections]
+      content {
+        name  = "max_connections"
+        value = tostring(database_flags.value)
+      }
+    }
   }
 
   depends_on = [google_service_networking_connection.psa]

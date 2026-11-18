@@ -12,8 +12,9 @@ android {
     // Application ID chosen by the owner (2026-10-05). It is permanent once an APK
     // is distributed and is tied to release signing and verified App Links.
     namespace = "com.strading.app"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Plugins ask for SDK 36 and NDK 27 (Phase 13 build warnings); the target stays 35.
+    compileSdk = 36
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

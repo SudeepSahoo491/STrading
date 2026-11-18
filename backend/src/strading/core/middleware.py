@@ -33,6 +33,7 @@ from strading.core.ids import new_request_id
 from strading.core.request_context import (
     bind_audit_client,
     bind_request_id,
+    bind_request_outcome,
     reset_request_id,
 )
 
@@ -53,6 +54,7 @@ class RequestContextMiddleware:
         request_id = new_request_id()
         token = bind_request_id(request_id)
         bind_audit_client(None)
+        outcome = bind_request_outcome()
         scope.setdefault("state", {})["request_id"] = request_id
         response_started = False
         status_code = 500
@@ -74,15 +76,16 @@ class RequestContextMiddleware:
             if not response_started:
                 await internal_error_response()(scope, receive, send_with_request_id)
         finally:
-            logger.info(
-                "request_completed",
-                extra={
-                    "method": scope.get("method"),
-                    "path": scope.get("path"),
-                    "status": status_code,
-                    "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
-                },
-            )
+            extra: dict[str, object] = {
+                "method": scope.get("method"),
+                "path": scope.get("path"),
+                "status": status_code,
+                "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
+            }
+            # Which refusal it was (for example TYPE_NOT_ALLOWED), never the message.
+            if status_code >= 400 and "error_code" in outcome:
+                extra["error_code"] = outcome["error_code"]
+            logger.info("request_completed", extra=extra)
             reset_request_id(token)
 
 
