@@ -99,6 +99,8 @@ module "env" {
   # Model B: the smallest suitable tier, upgraded only when measurements show the need.
   # DEV's identical tier over 3 days with acceptance testing: <= 6 connections, CPU <= 53 %,
   # memory ~180 of 614 MiB, disk 11 %. 14 daily backups and 7 days of PITR (approved).
+  # D-146 (owner 2026-11-19): this project is also the production environment, with no added
+  # fixed cost: a bigger tier or warm instances only when the owner asks.
   db_tier             = "db-f1-micro"
   db_disk_gb          = 10
   db_disk_limit_gb    = 20
@@ -106,7 +108,10 @@ module "env" {
   db_pitr_days        = 7
 
   # Small caps keep worst-case database connections near db-f1-micro's ~25 and spend bounded.
-  max_instances                  = { api = 2, admin_api = 1, jobs = 2, media = 1 }
+  # The file checker runs up to 3 copies while files wait (pay per use, nothing when idle;
+  # owner 2026-11-19): a warm copy handles a file in 0.5-4.6 s, a new copy needs ~25 s to load
+  # ClamAV, and waiting files stay safely queued in the database.
+  max_instances                  = { api = 2, admin_api = 1, jobs = 2, media = 3 }
   db_connections_alert_threshold = 18
 
   # Its own address ranges (distinct from DEV's 10.20/10.21, never peered).
@@ -138,7 +143,11 @@ module "env" {
     firebase_auth_domain = var.public_site_firebase_auth_domain
   }
   # Owner D2 (2026-11-17): the website's download button links ONLY the customer APK.
-  customer_apk_download_url = "https://storage.googleapis.com/${google_storage_bucket.customer_apk_downloads.name}/strading-customer-staging-0.1.0.apk"
+  # Owner change request #19: the file is just "STrading.apk" (each new build replaces it; the
+  # bucket keeps earlier builds as non-current versions).
+  customer_apk_download_url = "https://storage.googleapis.com/${google_storage_bucket.customer_apk_downloads.name}/STrading.apk"
+  # The invite link the app copies: the website, which registers with the code filled in.
+  referral_link_base_url = "https://api-1059947366395.asia-south1.run.app"
   # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
   admin_bootstrap_secret_enabled = true # Super Admin bootstrap (D-082 item 7), 2026-11-17

@@ -41,6 +41,7 @@ from strading.api.routes import (
     rewards,
     support,
 )
+from strading.app_update import AppUpdateCache
 from strading.auth.services import build_auth_services
 from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
@@ -125,6 +126,7 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
         closers=(services.close,) if services is not None else (),
     )
     app.state.maintenance_cache = maintenance
+    app.state.app_update_cache = AppUpdateCache()  # change request #18 (D-146)
     app.state.auth_services = services
     app.state.storage_services = storage
     app.state.payment_vault = vault

@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.responses import JSONResponse
 
 from strading.core.ids import new_request_id
-from strading.core.request_context import get_request_id
+from strading.core.request_context import get_request_id, record_error_code
 from strading.domain.money import money_json
 
 
@@ -101,4 +101,5 @@ def error_response(
         request_id=current_request_id(),
     )
     content: dict[str, Any] = body.model_dump(mode="json", exclude_none=True)
+    record_error_code(code)
     return JSONResponse(status_code=status_code, content=content, headers=headers)

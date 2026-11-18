@@ -79,6 +79,8 @@ def _headers(settings: Settings) -> dict[str, str]:
         # Origin only, never the path; also what the browser key's referrer restriction needs.
         "Referrer-Policy": "strict-origin",
         "X-Frame-Options": "DENY",
+        # HTTPS only, remembered for two years (Phase 13 DAST finding).
+        "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
         # reCAPTCHA may open its challenge in a popup.
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
         "Cross-Origin-Resource-Policy": "same-origin",

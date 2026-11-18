@@ -279,3 +279,31 @@ variable "db_connections_alert_threshold" {
   default     = null
   description = "Alert when the database holds more connections than this for 5 minutes (null: no alert)."
 }
+
+variable "min_instances" {
+  description = "Warm instances per service key (api, admin-api, jobs, media); unlisted services scale to zero."
+  type        = map(number)
+  default     = {}
+}
+
+variable "db_max_connections" {
+  description = "PostgreSQL max_connections; null keeps the tier's default."
+  type        = number
+  default     = null
+}
+
+variable "referral_link_base_url" {
+  description = "HTTPS base of the invite links the app offers (<base>/r/<code>, D-069); empty = no invite link."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.referral_link_base_url == "" || can(regex("^https://[A-Za-z0-9.-]+$", var.referral_link_base_url))
+    error_message = "referral_link_base_url is https://<host> with no path."
+  }
+}
+
+variable "play_integrity_quota_alert" {
+  description = "Alert near the 10,000-a-day Play Integrity quota (off until the owner asks; no added cost by default)."
+  type        = bool
+  default     = false
+}

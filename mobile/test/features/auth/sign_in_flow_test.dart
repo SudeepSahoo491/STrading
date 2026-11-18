@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:strading/app/app_info.dart';
 import 'package:strading/features/auth/application/session_controller.dart';
 import 'package:strading/features/auth/application/sign_in_controller.dart';
 import 'package:strading/features/auth/data/phone_verifier.dart';
@@ -113,7 +114,7 @@ void main() {
       expect(verify['nonce'], 'nonce-1');
       final client = verify['client']! as Map<String, Object?>;
       expect(client['platform'], 'ANDROID');
-      expect(client['app_version'], '0.1.0');
+      expect(client['app_version'], kAppVersion);
       expect(client['installation_id'], isA<String>());
       expect(h.store.values['session.access_token'], 'access-1');
       expect(h.store.values['session.refresh_token'], 'refresh-1');
