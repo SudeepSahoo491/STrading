@@ -35,7 +35,7 @@
       </div>
 
       <!-- New customer registration -->
-      <form class="panel" id="panel-register" role="tabpanel" aria-labelledby="tab-register" novalidate>
+      <form class="panel" id="panel-register" method="post" action="/" role="tabpanel" aria-labelledby="tab-register" novalidate>
         <div class="referral" id="referral-box">
           <span class="referral-label">Referral code</span>
           <output class="referral-code" id="referral-code" aria-live="polite">—</output>
@@ -91,7 +91,7 @@
       </form>
 
       <!-- Existing customer sign-in -->
-      <form class="panel" id="panel-login" role="tabpanel" aria-labelledby="tab-login" hidden novalidate>
+      <form class="panel" id="panel-login" method="post" action="/" role="tabpanel" aria-labelledby="tab-login" hidden novalidate>
         <label class="field">
           <span class="label">Phone number</span>
           <span class="phone-row">
@@ -129,7 +129,7 @@
       </div>
 
       <!-- Forgot password: phone-code recovery with a safety hold (owner decision Q-072) -->
-      <form class="panel" id="panel-forgot" hidden novalidate>
+      <form class="panel" id="panel-forgot" method="post" action="/" hidden novalidate>
         <h2>Reset your website password</h2>
         <p>Verify your phone number with an SMS code, then choose a new password.</p>
         <label class="field">
