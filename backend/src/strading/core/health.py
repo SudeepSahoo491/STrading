@@ -79,17 +79,31 @@ def build_readiness_checks(
     return checks, closers
 
 
+def _consume_result(task: asyncio.Future[None]) -> None:
+    """A probe that outlived its time limit finishes in the background; its result is dropped."""
+    if not task.cancelled():
+        task.exception()
+
+
 async def _run_check(check: ReadinessCheck, limit_seconds: float) -> bool:
+    # The probe runs shielded: a time limit only stops *waiting* for it. Cancelling the probe
+    # itself cancelled the Cloud SQL connector's shared, one-time key setup on a cold start,
+    # after which every connection failed with CancelledError (STAGING deploy, 2026-11-19).
+    task = asyncio.ensure_future(check.probe())
+    task.add_done_callback(_consume_result)
     try:
         async with asyncio.timeout(limit_seconds):
-            await check.probe()
+            await asyncio.shield(task)
+    except asyncio.CancelledError:
+        if not task.cancelled():
+            raise  # this request itself was cancelled
+        error_type = "CancelledError"
     except Exception as exc:  # noqa: BLE001 - any failure means "not ready"
-        logger.warning(
-            "readiness_check_failed",
-            extra={"check": check.name, "error_type": type(exc).__name__},
-        )
-        return False
-    return True
+        error_type = type(exc).__name__
+    else:
+        return True
+    logger.warning("readiness_check_failed", extra={"check": check.name, "error_type": error_type})
+    return False
 
 
 async def failed_checks(checks: Sequence[ReadinessCheck], limit_seconds: float) -> list[str]:
