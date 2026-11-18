@@ -4,6 +4,7 @@ import 'package:strading/core/network/api_failure.dart';
 import 'package:strading/core/network/api_paths.dart';
 import 'package:strading/features/my/data/my_models.dart';
 import 'package:strading/features/team/data/team_models.dart';
+import 'package:strading/features/team/presentation/team_page.dart';
 
 import 'team_my_fakes.dart';
 
@@ -11,6 +12,16 @@ Matcher get _protocolFailure => throwsA(isA<ApiFailure>().having((f) => f.kind, 
 
 void main() {
   group('TEAM models', () {
+    test('the Level A commission rate reads as a plain percentage (change request #15)', () {
+      expect(TeamText.commissionRate(250), contains(' 2.5% '));
+      expect(TeamText.commissionRate(125), contains(' 1.25% '));
+      expect(TeamText.commissionRate(205), contains(' 2.05% '));
+      expect(TeamText.commissionRate(1000), contains(' 10% '));
+      expect(TeamText.commissionRate(1010), contains(' 10.1% '));
+      expect(TeamText.commissionRate(250), contains('Level A referrals'));
+      expect(ReferralDashboard.fromJson(dashboard()).commissionRateBps, 250);
+    });
+
     test('the team answer parses verbatim', () {
       final t = Team.fromJson(team(link: 'https://example.test/r/ASHA7K2Q'));
       expect(t.referral.code, 'ASHA7K2Q');

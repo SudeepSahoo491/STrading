@@ -240,6 +240,8 @@ class UploadCardView extends StatelessWidget {
         unawaited(SemanticsService.announce(announcement, TextDirection.ltr));
       }
       final state = flow.state;
+      // Owner request #12: a refusal is shown as a clear error line, not a small caption.
+      final problem = state == EvidenceState.rejected || state == EvidenceState.failed ? flow.statusText : null;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -250,9 +252,10 @@ class UploadCardView extends StatelessWidget {
             fileName: flow.fileName,
             sizeLabel: flow.sizeLabel,
             progress: flow.progress,
-            statusText: flow.statusText,
+            statusText: problem == null ? flow.statusText : null,
             onPick: onPick,
           ),
+          if (problem != null) ...[const SizedBox(height: Space.s2), InlineError(problem)],
           if (state != EvidenceState.empty) const SizedBox(height: Space.s2),
           Wrap(
             alignment: WrapAlignment.end,

@@ -16,8 +16,7 @@ abstract final class BonusRules {
   // ---- OWNER: edit the rules here -------------------------------------------------------
   static const List<String> rules = [
     'Your bonus raises the price you can set when you list a product for sale on STrading.',
-    'The bonus is not cash. It cannot be withdrawn, transferred to another account or used to pay for a purchase.',
-    'Each account receives the welcome bonus once. The amount is decided by STrading when the bonus is given to you.',
+    'The bonus is not cash. It cannot be withdrawn or transferred to another account.',
     'While your account is restricted, the bonus is locked. It becomes usable again when the restriction ends.',
     'You can use the bonus only for products you are allowed to sell under the marketplace rules.',
     'STrading may update these rules. The rules shown here always apply.',

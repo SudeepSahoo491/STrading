@@ -104,9 +104,18 @@ void main() {
 
   group('upload flow', () {
     test('a server rejection reason becomes plain words; internals never show', () {
-      expect(UploadText.rejection('TYPE_NOT_ALLOWED'), "This file type isn't accepted");
-      expect(UploadText.rejection('EXTENSION_MISMATCH'), "The file doesn't match its type");
-      expect(UploadText.rejection('SIZE_EXCEEDED'), 'The file is too large');
+      expect(
+        UploadText.rejection('TYPE_NOT_ALLOWED'),
+        "This file type isn't accepted here. Choose a file of an accepted type.",
+      );
+      expect(
+        UploadText.rejection('EXTENSION_MISMATCH'),
+        "The file's content doesn't match its name or type. Choose another file.",
+      );
+      expect(
+        UploadText.rejection('SIZE_EXCEEDED'),
+        'The file is larger than the limit for this type. Choose a smaller file.',
+      );
       for (final reason in ['EXECUTABLE_CONTENT', 'POLYGLOT', 'ARCHIVE_UNSAFE', 'MALWARE_DETECTED']) {
         expect(UploadText.rejection(reason), "This file can't be accepted for safety reasons");
       }
@@ -136,7 +145,7 @@ void main() {
       expect(grants, 1);
       expect(uploader.puts, hasLength(2));
       expect(flow.state, EvidenceState.processing);
-      expect(flow.statusText, 'Checking file');
+      expect(flow.statusText, 'Checking file. This can take up to a minute.');
       flow.serverStatus('READY');
       expect(flow.statusText, 'Ready');
       flow.dispose();
@@ -154,7 +163,7 @@ void main() {
       );
       expect(await flow.pickAndUpload(), isNull);
       expect(flow.state, EvidenceState.rejected);
-      expect(flow.statusText, 'The file is too large');
+      expect(flow.statusText, UploadText.tooLarge);
     });
   });
 

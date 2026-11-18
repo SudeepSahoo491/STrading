@@ -290,7 +290,7 @@ class _TermsGatePageState extends ConsumerState<TermsGatePage> {
         ),
         const SizedBox(height: Space.s2),
         Text(
-          'Read each document to the end, then accept to buy or sell.',
+          'Read each document to the end, then accept our Terms & Conditions.',
           style: AppType.bodyM.copyWith(color: colors.textSecondary),
         ),
         const SizedBox(height: Space.s5),
@@ -341,7 +341,7 @@ class _DocumentRow extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: '${document.displayName}, version ${document.version}, ${read ? 'read' : 'not read'}',
+      label: '${document.displayName}, ${read ? 'read' : 'not read'}',
       onTap: onOpen,
       excludeSemantics: true,
       child: InkWell(
@@ -355,10 +355,7 @@ class _DocumentRow extends StatelessWidget {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(document.displayName, style: AppType.titleS.copyWith(color: colors.textPrimary)),
-                      Text('Version ${document.version}', style: AppType.bodyS.copyWith(color: colors.textSecondary)),
-                    ],
+                    children: [Text(document.displayName, style: AppType.titleS.copyWith(color: colors.textPrimary))],
                   ),
                 ),
                 const SizedBox(width: Space.s2),

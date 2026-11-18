@@ -48,7 +48,7 @@ class _MilestoneBoxesState extends ConsumerState<MilestoneBoxes> {
       key.settle();
       if (!mounted) return;
       setState(() => _claiming = null);
-      showStSnackbar(context, 'Milestone claimed: ${milestone.reward.display} listing capacity credit');
+      showStSnackbar(context, 'Milestone claimed: ${milestone.reward.display}');
       await ref.read(milestonesProvider.notifier).refresh();
     } on ApiFailure catch (failure) {
       key.settle(failure);

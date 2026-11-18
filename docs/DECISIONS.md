@@ -2886,3 +2886,20 @@ The owner chose option C of `docs/reports/PHASE_12_Q064_KEY_ATTESTATION_STUDY.md
 6. The website and the Super Admin web use Firebase JS 12.19 (reCAPTCHA Enterprise needs 11 or later); their CSPs already allow `www.google.com/recaptcha/` and `www.gstatic.com/recaptcha/`. They are covered by the owner's acceptance test.
 7. Separate from the crash: the earlier "Too many attempts" message was Firebase's SMS throttle (`too-many-requests`) on the owner's number after many STAGING codes that day, not the STrading server.
 
+## D-143 — The customer app only signs in; new members register on the website · Owner decision (2026-11-18, STAGING acceptance, change requests #2, #3, #5)
+1. **Owner decision.** The app has no registration. New members register only on the STrading website, where the referral link is used. A number with no account is told so **before** any code is sent, in the app (sign-in) and on the website (sign-in and "Forgot password").
+2. **Server.** A setting, `app_registration_enabled` (default off), controls it. Off:
+   - `POST /v1/auth/start` refuses a number with no account (or a deleted one) with `404 PHONE_NOT_REGISTERED` after the per-phone and per-IP limits and before any nonce, so the app asks Firebase for no SMS;
+   - `POST /v1/auth/verify` never returns `REGISTRATION_REQUIRED` (same refusal) and `POST /v1/auth/register` is refused, so a website sign-up ticket cannot create an account through the app;
+   - new `POST /v1/web/auth/phone-check` answers `registered: true` or `404 PHONE_NOT_REGISTERED`, limited per IP and per phone (5 per hour); the website calls it before Firebase sends a sign-in or recovery code.
+   Settings validation refuses the switch on outside local and test. The local stack turns it on only to create fixture accounts (seed script, the app's end-to-end tests).
+3. **App.** The username step is removed. On `PHONE_NOT_REGISTERED` (or an older server's `REGISTRATION_REQUIRED`) the app shows: "No STrading account is registered with this phone number. To join STrading, please register on the STrading website first, using the referral link you received." No code is sent.
+4. **Trade-off, accepted by the owner.** Answering "no account" lets someone learn whether a number uses STrading; before D-143 the start step answered the same either way. The exposure is limited by the existing per-phone and per-IP limits, Play Integrity and the hardware key on the app path, and reCAPTCHA on the website. It also stops SMS being sent to numbers with no account.
+
+## D-144 — Pooled resale capacity: STAGING now, production at launch · Owner decision (2026-11-18, change request #13)
+1. **Finding.** STAGING used `resale_capacity.model = ITEM_BOUND` with `FEATURE_FLAG_POOLED_RESALE_CAPACITY` off. Under ITEM_BOUND only a resale purchase's lot bounds a listing, so the owner's claimed welcome bonus (₹877, later ₹1,877) gave a maximum listing price of ₹0.
+2. **Owner decision.** The bonus must count toward the maximum listing price. So must every manual adjustment, private override and bonus. This applies in STAGING now and in production at launch.
+3. **STAGING (done, owner's explicit approval).** An audited one-off job, through the official runtime-config service, set the pooled flag on (version 2), then `resale_capacity.model = POOLED` (version 2). Each change has its audit entry, with the owner's approval as the reason.
+4. **What counts under POOLED** (`listings/capacity.py`): purchase lots + manual adjustments not tied to a lot (bonus credits included) + private overrides − consumption − open reservations, floored at zero for the ceiling.
+5. **Production (Phase 14).** The same two settings are applied before launch. The code still requires a legal-approval reference to switch the flag on in `prod` (D-032); the owner supplies it. The flag cannot be switched off while the model is POOLED.
+

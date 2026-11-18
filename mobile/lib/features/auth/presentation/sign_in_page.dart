@@ -1,9 +1,9 @@
-/// Phone entry, code and username (screen spec §1.2–§1.4; UI_SPEC §2), in Cyprus Clay:
-/// flat headline, inset fields, one elevated primary action in the sticky bar.
+/// Phone entry and code (screen spec §1.2–§1.3; UI_SPEC §2), in Cyprus Clay: flat headline,
+/// inset fields, one elevated primary action in the sticky bar. The app only signs in; new
+/// members register on the STrading website (D-143).
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -12,7 +12,6 @@ import '../application/auth_providers.dart';
 import '../application/session_controller.dart';
 import '../application/sign_in_controller.dart';
 import '../domain/phone_number.dart';
-import '../domain/username.dart';
 import 'auth_widgets.dart';
 
 class SignInPage extends ConsumerStatefulWidget {
@@ -49,7 +48,6 @@ class _SignInPageState extends ConsumerState<SignInPage> {
     final page = switch (step) {
       SignInStep.phone => const _PhoneStep(key: ValueKey('phone')),
       SignInStep.code => const _CodeStep(key: ValueKey('code')),
-      SignInStep.username => const _UsernameStep(key: ValueKey('username')),
     };
     return PopScope(
       canPop: step == SignInStep.phone,
@@ -231,79 +229,6 @@ class _CodeStepState extends ConsumerState<_CodeStep> {
               expand: true,
               loading: state.busy,
               onPressed: limited || _code.length != 6 ? null : _verify,
-            ),
-            if (actionError != null) InlineError(actionError),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _UsernameStep extends ConsumerStatefulWidget {
-  const _UsernameStep({super.key});
-
-  @override
-  ConsumerState<_UsernameStep> createState() => _UsernameStepState();
-}
-
-class _UsernameStepState extends ConsumerState<_UsernameStep> {
-  final TextEditingController _name = TextEditingController();
-  bool _formatError = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _submit() => ref.read(signInControllerProvider.notifier).submitUsername(_name.text);
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(signInControllerProvider);
-    final colors = AppColors.of(context);
-    final now = ref.watch(clockProvider);
-    final limitedUntil = state.rateLimitedUntil;
-    return SecondTicker(
-      active: limitedUntil != null,
-      builder: (context) {
-        final limited = limitedUntil != null && now().isBefore(limitedUntil);
-        final serverError = limited ? SignInText.tooManyIn(limitedUntil.difference(now())) : state.error;
-        final fieldError = _formatError
-            ? SignInText.invalidUsername
-            : (serverError == SignInText.usernameUnavailable || serverError == SignInText.invalidUsername
-                  ? serverError
-                  : null);
-        final actionError = fieldError == null ? serverError : null;
-        return AuthScaffold(
-          content: [
-            const SizedBox(height: Space.s4),
-            Semantics(
-              header: true,
-              child: Text('Choose your username', style: AppType.headlineM.copyWith(color: colors.textPrimary)),
-            ),
-            const SizedBox(height: Space.s6),
-            StTextField(
-              label: 'Username',
-              controller: _name,
-              helper: Username.hint,
-              autofocus: true,
-              enabled: !state.busy,
-              errorText: fieldError,
-              keyboardType: TextInputType.text,
-              textInputAction: TextInputAction.done,
-              inputFormatters: [LengthLimitingTextInputFormatter(30)],
-              onChanged: (value) => setState(() => _formatError = value.isNotEmpty && !Username.isValid(value)),
-              onSubmitted: (_) => _submit(),
-            ),
-          ],
-          actions: [
-            StButton(
-              label: 'Continue',
-              expand: true,
-              loading: state.busy,
-              onPressed: limited || _formatError ? null : _submit,
             ),
             if (actionError != null) InlineError(actionError),
           ],

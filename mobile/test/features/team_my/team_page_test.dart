@@ -56,6 +56,8 @@ void main() {
       expect(find.bySemanticsLabel('Commission today, ₹10.65, platform credit'), findsOneWidget);
       expect(find.bySemanticsLabel('Commission total, ₹311.50, platform credit'), findsOneWidget);
       expect(find.text(commissionLabel), findsOneWidget);
+      // Owner change request #15: the Level A rate is stated once on the Team page.
+      expect(find.text(TeamText.commissionRate(250)), findsOneWidget);
       final text = screenText(tester);
       expect(text, isNot(contains('cash earned')));
       expect(text, isNot(contains('wallet')));

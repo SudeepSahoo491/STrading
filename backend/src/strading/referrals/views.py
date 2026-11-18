@@ -33,6 +33,9 @@ class ReferralDashboardOut(StrictModel):
     commission_pending: MoneyOut
     commission_reversed: MoneyOut
     label: str = COMMISSION_LABEL
+    # Owner change request #15 (2026-11-18): the current Level A commission rate in basis points
+    # (250 = 2.5 %), shown once on the Team page. ``None`` when no rate is published.
+    commission_rate_bps: int | None = None
 
 
 class TeamOut(StrictModel):

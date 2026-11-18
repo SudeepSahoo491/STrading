@@ -101,7 +101,8 @@ async def test_method_1_adjustments_appear_one_by_one_with_the_remaining_value(
         assert income["items"][1]["description"] == "Purchased Capacity source"
         assert income["remaining_label"] == "Remaining selling capacity"
         assert income["remaining_shown"] is True
-        assert "not cash" in income["label"]
+        # Owner change request #17: a neutral note, no listing-limit explanation.
+        assert income["label"] == "Your recorded account activity, newest first."
         # The admin side keeps each Method 1 adjustment with its derived values (§37).
         derived = await one(
             db_urls,

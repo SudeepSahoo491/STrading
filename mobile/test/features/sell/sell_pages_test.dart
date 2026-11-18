@@ -6,6 +6,7 @@ import 'package:strading/core/files/document_picker.dart';
 import 'package:strading/core/files/file_uploader.dart';
 import 'package:strading/core/providers.dart';
 import 'package:strading/design/design.dart';
+import 'package:strading/features/sell/application/upload_flow.dart';
 import 'package:strading/features/sell/presentation/listing_wizard_page.dart';
 import 'package:strading/features/sell/presentation/product_wizard_page.dart';
 import 'package:strading/features/sell/presentation/sell_hub_page.dart';
@@ -231,7 +232,7 @@ void main() {
       });
       expect(uploader.puts.single.uploadId, uploadS);
       expect(bodyOf(h.backend.to('/v1/products/$productS/versions').single), {'upload_id': uploadS});
-      expect(find.text('Checking file'), findsOneWidget);
+      expect(find.text(UploadText.checking), findsOneWidget);
 
       // The server finishes its checks; the next poll shows "Ready".
       await tester.pump(const Duration(seconds: 3));
@@ -281,7 +282,7 @@ void main() {
       await tapText(tester, 'Continue');
       await tapText(tester, 'Continue');
       await tapLabel(tester, RegExp('^Choose the product file'));
-      expect(find.text("This file type isn't accepted"), findsOneWidget);
+      expect(find.text(UploadText.rejection('TYPE_NOT_ALLOWED')), findsOneWidget);
       expect(uploader.puts, isEmpty, reason: 'nothing is sent when the server refuses the type');
 
       await tapText(tester, 'Choose another file');
@@ -810,7 +811,7 @@ void main() {
       expect(bodyOf(grant), {'file_name': 'backwaters.png', 'content_type': 'image/png', 'size_bytes': 2048});
       expect(grant.headers['X-Integrity-Token'], 'stub-pass');
       expect(grant.headers['Idempotency-Key'], isNotNull);
-      expect(find.text("Uploaded. It's checked after you save."), findsOneWidget);
+      expect(find.text("Uploaded. It's checked when you save."), findsOneWidget);
       await tapText(tester, 'Save');
       expect(bodyOf(h.backend.to('/v1/payment-destinations').where((r) => r.method == 'POST').single), {
         'type': 'QR',

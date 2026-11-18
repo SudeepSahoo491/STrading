@@ -12,7 +12,9 @@ import uuid
 from datetime import datetime
 from typing import Final
 
+from pydantic import ValidationError
 from sqlalchemy import ColumnElement, Select, and_, func, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from strading.auth.context import AuthContext
@@ -26,6 +28,7 @@ from strading.db.models.identity import User
 from strading.db.models.referrals import Referral, ReferralCommission, ReferralCommissionEvent
 from strading.db.views import commission_statuses
 from strading.referrals.codes import get_or_create_code, share_link
+from strading.referrals.commissions import COMMISSION_POLICY_KEY, CommissionPolicy
 from strading.referrals.milestones import MilestonesOut, milestones_view
 from strading.referrals.views import (
     CommissionListOut,
@@ -38,6 +41,7 @@ from strading.referrals.views import (
     ReferralDashboardOut,
     TeamOut,
 )
+from strading.runtime_config.service import get_current_policy
 
 _LEVEL_A: Final = "level_a"
 _LEVEL_B: Final = "level_b"
@@ -138,6 +142,7 @@ class ReferralService:
                     .where(ReferralCommission.referrer_user_id == auth.user_id)
                 )
             ).one()
+            rate_bps = await _commission_rate_bps(session)
         transactions, volume, today, total, pending, reversed_ = money
         return ReferralDashboardOut(
             total_direct_referrals=counts[0],
@@ -148,6 +153,7 @@ class ReferralService:
             commission_earned_total=money_out(int(total)),
             commission_pending=money_out(int(pending)),
             commission_reversed=money_out(int(reversed_)),
+            commission_rate_bps=rate_bps,
         )
 
     async def level_a(self, auth: AuthContext, *, cursor: str | None, limit: int) -> LevelAListOut:
@@ -291,3 +297,14 @@ class ReferralService:
             if len(rows) > limit
             else None,
         )
+
+
+async def _commission_rate_bps(session: AsyncSession) -> int | None:
+    """The published Level A commission rate (change request #15), or ``None`` without one."""
+    current = await get_current_policy(session, COMMISSION_POLICY_KEY)
+    if current is None:
+        return None
+    try:
+        return CommissionPolicy.model_validate(current[1]).rate_bps
+    except ValidationError:
+        return None
