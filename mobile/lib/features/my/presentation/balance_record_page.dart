@@ -34,7 +34,6 @@ class _BalanceRecordPageState extends ConsumerState<BalanceRecordPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
     final state = ref.watch(balanceRecordProvider(_query));
     final notifier = ref.read(balanceRecordProvider(_query).notifier);
     final meta = state.meta;
@@ -82,10 +81,7 @@ class _BalanceRecordPageState extends ConsumerState<BalanceRecordPage> {
             remainingLabel: meta != null && meta.remainingShown ? meta.remainingLabel : null,
           ),
         ),
-        if (meta?.label != null) ...[
-          const SizedBox(height: Space.s4),
-          NoteText(meta!.label!, style: AppType.caption.copyWith(color: colors.textTertiary)),
-        ],
+        // Owner change request #17: no explanatory note under the Records list.
       ],
     );
   }

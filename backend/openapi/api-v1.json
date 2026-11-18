@@ -389,7 +389,7 @@
             "type": "array"
           },
           "label": {
-            "default": "Selling capacity is the most you can set when listing. It is not cash, cannot be withdrawn or transferred, and is not an investment.",
+            "default": "Your recorded account activity, newest first.",
             "title": "Label",
             "type": "string"
           },

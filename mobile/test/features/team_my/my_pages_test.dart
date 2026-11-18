@@ -96,7 +96,7 @@ void main() {
         GoRouter.of(tester.element(find.byType(StNavBar))).go(Routes.myRewards);
         await settle(tester);
         await scrollTo(tester, find.textContaining('Promotional bonus ₹467'));
-        expect(find.bySemanticsLabel('Promotional bonus ₹467, listing capacity credit. $words'), findsOneWidget);
+        expect(find.bySemanticsLabel('Promotional bonus ₹467. $words'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         harness.dispose();
       }
@@ -299,7 +299,9 @@ void main() {
       expect(find.text('+₹2,129.00'), findsOneWidget);
       expect(find.text('4 Oct 2026, 12:59:50 pm'), findsOneWidget);
       expect(find.text('Remaining selling capacity: ₹2,129.00'), findsOneWidget);
-      expect(find.text(balanceFooter), findsOneWidget);
+      // Owner change request #17: no explanatory note under the Records list.
+      expect(find.text(balanceFooter), findsNothing);
+      expect(find.textContaining('most you can set'), findsNothing);
       // Neutral ink, never green or red; no card around the rows (a record, not a wallet).
       expect(tester.widget<Text>(find.text('+₹2,129.00')).style!.color, Palette.darkGray);
       expect(find.ancestor(of: find.byType(BalanceRecordRow), matching: find.byType(StCard)), findsNothing);

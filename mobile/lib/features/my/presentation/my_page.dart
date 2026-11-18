@@ -406,7 +406,7 @@ class BonusLine extends StatelessWidget {
     };
     return Semantics(
       container: true,
-      label: 'Promotional bonus ${bonus.amount.display}, listing capacity credit. $stateText',
+      label: 'Promotional bonus ${bonus.amount.display}. $stateText',
       excludeSemantics: true,
       child: CustomPaint(
         painter: DashedOutlinePainter(color: colors.borderStrong, radius: Radii.md),

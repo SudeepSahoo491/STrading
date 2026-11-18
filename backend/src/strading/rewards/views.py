@@ -18,9 +18,8 @@ REWARD_LABEL: Final = (
     "Rewards are platform credits. They are not cash, cannot be withdrawn or transferred, "
     "and are not an investment."
 )
-PROMOTION_DESCRIPTION: Final = (
-    "Promotional bonus. Adds to the price you can set when listing. Not cash."
-)
+# Owner change request #17 (2026-11-18): the Records list names the entry only.
+PROMOTION_DESCRIPTION: Final = "Welcome bonus"
 
 
 class RewardTotalsOut(StrictModel):
@@ -125,7 +124,5 @@ class BalanceRecordOut(StrictModel):
     remaining_label: str
     items: list[BalanceRecordEventOut]
     next_cursor: str | None
-    label: str = (
-        "Selling capacity is the most you can set when listing. It is not cash, cannot be "
-        "withdrawn or transferred, and is not an investment."
-    )
+    # Owner change request #17: the app shows no note under the Records list; kept neutral.
+    label: str = "Your recorded account activity, newest first."

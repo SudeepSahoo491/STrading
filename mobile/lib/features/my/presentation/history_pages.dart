@@ -149,7 +149,7 @@ class RewardHistoryPage extends ConsumerWidget {
         ),
         const SizedBox(height: Space.s2),
         NoteText(
-          'Promotional bonus and milestone credits raise your listing limit; they are not part of Total Reward.',
+          'Promotional bonus and milestone credits are not part of Total Reward.',
           style: AppType.caption.copyWith(color: colors.textTertiary),
         ),
       ],
