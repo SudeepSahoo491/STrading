@@ -10,8 +10,9 @@ plugins {
 android {
     // The Super Admin app (D-083 item 4, D-105): its own application ID, never the consumer app's.
     namespace = "com.strading.superadmin"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Plugins ask for SDK 36 and NDK 27 (Phase 13 build warnings); the target stays 35.
+    compileSdk = 36
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

@@ -105,6 +105,36 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Change request #18 (D-146): the installed build number and the website download of
+        // a newer build. Only an https address of an .apk file is opened, in the browser;
+        // Android itself asks the member to confirm the install.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "versionCode" -> {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    @Suppress("DEPRECATION")
+                    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+                    result.success(code)
+                }
+                "openDownload" -> {
+                    val url = call.argument<String>("url")
+                    val uri = url?.let { Uri.parse(it) }
+                    if (uri == null || uri.scheme != "https" || uri.host.isNullOrEmpty() ||
+                        uri.query != null || !(uri.path ?: "").endsWith(".apk")
+                    ) {
+                        result.error("INVALID", "not an https .apk address", null)
+                    } else {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -195,6 +225,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val CHANNEL = "com.strading.app/platform_security"
         const val FILES_CHANNEL = "com.strading.app/files"
+        const val UPDATE_CHANNEL = "com.strading.app/app_update"
         const val PICK_REQUEST = 4101
     }
 }

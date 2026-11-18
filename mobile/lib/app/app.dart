@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../design/design.dart';
+import '../features/app_update/app_update.dart';
 import '../features/auth/application/auth_route_guard.dart';
 import '../features/auth/application/session_controller.dart';
 import '../features/owned/application/owned_providers.dart';
@@ -16,9 +17,12 @@ import '../features/shared/account_scope.dart';
 import 'router.dart';
 
 class StradingApp extends StatelessWidget {
-  const StradingApp({required this.router, super.key});
+  const StradingApp({required this.router, this.builder, super.key});
 
   final GoRouter router;
+
+  /// Wraps every screen (the real app: the update prompt, change request #18).
+  final TransitionBuilder? builder;
 
   @override
   Widget build(BuildContext context) {
@@ -28,9 +32,12 @@ class StradingApp extends StatelessWidget {
       theme: StradingTheme.light(),
       themeMode: ThemeMode.light,
       routerConfig: router,
+      builder: builder,
     );
   }
 }
+
+Widget _withUpdatePrompt(BuildContext context, Widget? child) => AppUpdateGate(child: child ?? const SizedBox.shrink());
 
 /// The app with session-driven routing: the router is created once and follows the
 /// session state through [SessionRouteGuard].
@@ -72,7 +79,9 @@ class _StradingRootState extends ConsumerState<StradingRoot> {
   }
 
   @override
-  Widget build(BuildContext context) => _OpeningFade(child: StradingApp(router: _router));
+  Widget build(BuildContext context) => _OpeningFade(
+    child: StradingApp(router: _router, builder: _withUpdatePrompt),
+  );
 }
 
 /// Fades the opening screen away once the session state leaves [SessionChecking], so the first

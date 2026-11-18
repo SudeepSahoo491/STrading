@@ -3,8 +3,10 @@
 
 locals {
   topics = {
-    outbox-events   = { target = "jobs", ack_seconds = 300 }
-    upload-received = { target = "media", ack_seconds = 600 }
+    outbox-events = { target = "jobs", ack_seconds = 300, attempts = 5 }
+    # More attempts: during an upload burst every busy instance answers 429, which counts as an
+    # attempt; the work itself waits safely in the database and is claimed by a running loop.
+    upload-received = { target = "media", ack_seconds = 600, attempts = 20 }
   }
 }
 
@@ -39,7 +41,7 @@ resource "google_pubsub_subscription" "push" {
   }
   dead_letter_policy {
     dead_letter_topic     = google_pubsub_topic.dead[each.key].id
-    max_delivery_attempts = 5
+    max_delivery_attempts = each.value.attempts
   }
   # The deterministic service URL, exactly what the worker expects as the token audience
   # (STRADING_PUSH_AUDIENCE) and what Cloud Scheduler uses.

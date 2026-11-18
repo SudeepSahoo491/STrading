@@ -84,3 +84,21 @@ def test_request_context_is_cleared_after_the_request(client: TestClient) -> Non
     client.get("/health/live")
 
     assert get_request_id() is None
+
+
+def test_access_log_names_the_error_code_of_a_refused_request(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Phase 13: a 4xx line says which refusal it was (the code, never the message)."""
+    with caplog.at_level(logging.INFO, logger="strading.request"):
+        client.get("/does-not-exist")
+        client.post("/__test__/echo")
+        client.get("/health/live")
+
+    lines = [r for r in caplog.records if r.getMessage() == "request_completed"][-3:]
+    assert lines[0].status == 404  # type: ignore[attr-defined]
+    assert lines[0].error_code == "NOT_FOUND"  # type: ignore[attr-defined]
+    assert lines[1].status == 422  # type: ignore[attr-defined]
+    assert lines[1].error_code == "VALIDATION_ERROR"  # type: ignore[attr-defined]
+    assert lines[2].status == 200  # type: ignore[attr-defined]
+    assert not hasattr(lines[2], "error_code")

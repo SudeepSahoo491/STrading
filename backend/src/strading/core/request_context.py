@@ -31,6 +31,26 @@ def get_request_id() -> str | None:
     return _request_id.get()
 
 
+# The error code a refused request answered with, for the access-log line (Phase 13: a 4xx
+# must say which refusal it was). A mutable holder per request, so the middleware sees it
+# even when the handler ran in a copied context.
+_outcome: ContextVar[dict[str, str] | None] = ContextVar("request_outcome", default=None)
+
+
+def bind_request_outcome() -> dict[str, str]:
+    """Start a fresh holder for this request; the middleware reads it when the request ends."""
+    holder: dict[str, str] = {}
+    _outcome.set(holder)
+    return holder
+
+
+def record_error_code(code: str) -> None:
+    """Remember the envelope's error code for this request's access-log line."""
+    holder = _outcome.get()
+    if holder is not None:
+        holder["error_code"] = str(code)
+
+
 def bind_request_id(request_id: str) -> Token[str | None]:
     """Bind the ID for the current request; returns a token for ``reset_request_id``."""
     return _request_id.set(request_id)

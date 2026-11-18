@@ -57,7 +57,7 @@ resource "google_monitoring_alert_policy" "logs" {
 
 resource "google_monitoring_alert_policy" "dead_letters" {
   project      = var.project_id
-  display_name = "[${var.env}] Dead-lettered wake-ups (work failed 5 times)"
+  display_name = "[${var.env}] Dead-lettered wake-ups (work failed on every attempt)"
   combiner     = "OR"
   conditions {
     display_name = "Undelivered dead letters"
@@ -223,4 +223,28 @@ resource "google_billing_budget" "monthly" {
     disable_default_iam_recipients   = false
   }
   depends_on = [google_project_service.api]
+}
+
+# Play Integrity off Google Play allows 10,000 verdict decodes a day (Phase 13). Warn when an
+# hour's use would exhaust that pace (400 an hour = 9,600 a day), before sign-ins start failing.
+resource "google_monitoring_alert_policy" "play_integrity_quota" {
+  count        = var.env != "dev" && var.play_integrity_quota_alert ? 1 : 0
+  project      = var.project_id
+  display_name = "[${var.env}] Play Integrity use near the daily quota"
+  combiner     = "OR"
+  conditions {
+    display_name = "More than 400 Play Integrity calls in an hour"
+    condition_threshold {
+      filter          = "resource.type=\"consumed_api\" AND resource.labels.service=\"playintegrity.googleapis.com\" AND metric.type=\"serviceruntime.googleapis.com/api/request_count\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 400
+      duration        = "0s"
+      aggregations {
+        alignment_period     = "3600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+  notification_channels = local.channel
 }
