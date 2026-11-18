@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from strading.api.main import create_api_app
 from strading.core.config import Settings
-from strading.core.health import ReadinessCheck, build_readiness_checks
+from strading.core.health import ReadinessCheck, build_readiness_checks, failed_checks
 from strading.db.engine import Database
 from tests.conftest import make_settings
 
@@ -132,3 +132,25 @@ def test_ready_skips_the_hop_check_when_no_proxy_is_configured() -> None:
     """Local and test (hops 0): the socket peer is the client; no header is needed."""
     with TestClient(create_api_app(make_settings())) as client:
         assert client.get("/health/ready").status_code == 200
+
+
+@pytest.mark.anyio
+async def test_a_slow_probe_is_not_cancelled_by_the_time_limit() -> None:
+    """2026-11-19: cancelling the probe broke the Cloud SQL connector's shared key setup."""
+
+    finished = asyncio.Event()
+
+    async def slow_setup() -> None:
+        await asyncio.sleep(0.2)
+        finished.set()
+
+    assert await failed_checks([ReadinessCheck("database", slow_setup)], 0.05) == ["database"]
+    await asyncio.wait_for(finished.wait(), timeout=2)  # it completed in the background
+
+
+@pytest.mark.anyio
+async def test_a_probe_that_was_cancelled_elsewhere_means_not_ready() -> None:
+    async def cancelled() -> None:
+        raise asyncio.CancelledError
+
+    assert await failed_checks([ReadinessCheck("database", cancelled)], 1.0) == ["database"]
