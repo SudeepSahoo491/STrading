@@ -644,7 +644,8 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 
 ---
 
-## Phase 13 — Security assurance and legal gates — not started
+## Phase 13 — Security assurance and legal gates — COMPLETE for engineering (2026-11-19); lawyer review and professional penetration test held by the owner
+**Phase 13 status:** dependency, container and static scanning in CI; DAST (ZAP baseline: 0 failures, 2 warnings fixed); API fuzzing over every consumer endpoint in CI; a live load test (3,684 requests, 0 errors); the 28-threat review; the privacy review; account deletion decided (owner only, D-146); the Phase 12 carry-overs done. Report: `docs/reports/PHASE_13_SECURITY_ASSURANCE_REPORT.md`. Held by the owner: counsel review (Q-001, Q-002, Q-009, C-017) and a professional penetration test (§81).
 **Scope:** DAST, API fuzzing, dependency and container scanning, load and concurrency testing on staging, a threat-model review (all 28 threats, SECURITY_MODEL.md), a **professional penetration test** (§81), privacy review (§66) and account-deletion flow (Q-022).
 **Added by Phase 12 (2026-11-16):**
 - D-139 device integrity: penetration-test the device-key enrolment and proof of possession (replay, clock skew, key substitution, chain forgery with a leaked attestation key, Frida/hooking on a genuine device); widen the physical-device compatibility matrix to at least three popular Indian-market models.
@@ -658,7 +659,8 @@ It can start in parallel after P3 using a mocked API from the OpenAPI schema, bu
 
 ---
 
-## Phase 14 — Production readiness — not started
+## Phase 14 — Production readiness — server side COMPLETE and live (2026-11-19); the owner publishes the customer app build 3
+**Phase 14 status (D-146):** no separate production project: `strading-staging-uniqueid` is the live environment, with no added fixed cost. Released develop `50d159b` = main `e3d06b1` (update prompt #18, `STrading.apk` #19, invite links, upload bursts, readiness fix); live deploy verified. The checklist below was verified on the live environment (report §2). Last step: the owner builds and publishes build 3. Report: `docs/reports/PHASE_14_PRODUCTION_READINESS_REPORT.md`. The original plan text below is kept as history.
 Prod environment, production secrets set by the owner, monitoring and on-call alerts, DR plan tested, the admin team onboarded through invitations, and staffing for the payment review queue (D-060, D-064 item 4). Launch requires the owner's explicit go-ahead.
 **Added by Phase 12 (2026-11-16) — the production release (the owner moved it here):**
 - **No production cloud project exists yet** (only `strading-dev-uniqueid` and `strading-staging-uniqueid`). Create `envs/prod` from the STAGING module (Model B or with the edge load balancer, which sets `STRADING_TRUSTED_PROXY_HOPS=2` automatically, D-138), a PROD Firebase/Identity Platform configuration, PROD secrets seeded fresh, PROD IAP with its own Web and Android OAuth clients, budget alerts, and the PROD WIF deploy path promoting the STAGING-accepted digests unchanged.
