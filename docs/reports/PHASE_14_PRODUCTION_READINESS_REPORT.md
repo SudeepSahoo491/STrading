@@ -1,0 +1,64 @@
+# Phase 14 report — Production readiness
+
+**Status: server side COMPLETE and live (2026-11-19).** The last step is the owner's: build and
+publish the customer app 0.1.1 (build 3) with the keystore password (§5). Written for the owner.
+Decisions: D-146 (owner, 2026-11-19).
+
+## 1. The production environment
+
+By the owner's decision there is **no separate production project**: `strading-staging-uniqueid`
+(Google Cloud, Mumbai) is the live environment. Its Terraform name stays `staging`, because a
+rename would rebuild every resource; no member ever sees it. The owner also decided on **no added
+fixed cost**. A dedicated-core database and an always-warm file checker (about ₹9,000 a month)
+were measured, costed and declined.
+
+## 2. Production checklist
+
+| Item | Result |
+|---|---|
+| Phone sign-in without a browser page (D-142) | reCAPTCHA Enterprise `ENFORCE` with SMS bot score; verified on the owner's phone |
+| Super Admin behind IAP, phone app in the programmatic clients | Done (owner's script); Super Admin phone app signs in |
+| Device security (D-139) | Hardware key attestation and proof of possession; Play Integrity mode `play` with the release certificate only |
+| Certificate pinning (D-140) | In the release builds |
+| Pooled resale capacity (D-144) | Flag on, model `POOLED` (owner's approval) |
+| Legal documents and consent | Terms & Conditions and Privacy Policy 1.0 (owner-approved) published; every capability needs both |
+| Upload policies (D-064 item 8) | `payment_evidence`, `payment_qr`, `additional_evidence`, codecs (MP4, MKV) and the V1 allow-list published |
+| Reserved usernames (Q-039) | Published and enforced |
+| Phone custody (Q-042) | KMS envelope encryption; the consumer API can only encrypt |
+| Runtime images | OCR (Tesseract), FFmpeg/ffprobe, fpcalc and ClamAV checked at build time in CI; the media pipeline end-to-end test passes in CI on every change |
+| Malware scanner | Signatures from the private mirror every 6 hours; daily EICAR self-test passing |
+| Backups and restore | 14 daily backups, 7 days of point-in-time recovery; weekly export; restore drill passed 2026-11-15 |
+| Rollback | Every release keeps tagged earlier versions; rollback drill passed 2026-11-18 |
+| Monitoring | E-mail alerts: failures, dead letters, scanner, database, uptime, 5xx, unexpected permission changes, monthly budget (₹6,000, warnings only) |
+| Upload bursts (owner) | Up to 3 file checkers while files wait (pay per use); waiting files stay queued in the database; 20 delivery attempts |
+| Invite links | The Team tab copies `<website>/r/<code>`; the website registers with the code filled in |
+| First member | The owner registers at the website's main address without a referral |
+| App updates (#18) | `app.update` on the server; the app shows "Update required" or "Update available" with the website download |
+| Download name (#19) | `STrading.apk` |
+| Account deletion | Owner only, with the owner's tool (D-146) |
+
+## 3. Release
+
+| Component | Version |
+|---|---|
+| Server | develop `50d159b` = main `e3d06b1` (PRs #54, #56; releases #55, #57), deployed through DEV to the live environment (§5) |
+| Customer app | 0.1.1 (build 3): built and published by the owner (`docs/OWNER_RELEASE_STEPS.md` in the owner's checkout) |
+| Super Admin app | Build 1 unchanged (still works); a rebuild with SDK 36 is optional |
+
+## 4. Not included (owner's decisions or outside professionals)
+
+- A lawyer's review of the legal texts, and a professional penetration test (Phase 13 report §4).
+- Change request #4: SMS without the Android app code (own SMS provider and DLT registration).
+- A custom domain, a load balancer with Cloud Armor, a dedicated database tier and a warm file
+  checker: possible later on the owner's request, each with a cost.
+
+## 5. Release record
+
+| Step | Result |
+|---|---|
+| CI on the final code (develop `50d159b`) | Green: lint and types, every unit and integration test (including the new API fuzz test), security, Semgrep, secret scan, container build, media pipeline end to end, admin web; both apps analyze and test (customer 574 tests). DEV deployed. |
+| First live deploy (source `84189e1`, run 44409607164) | **Stopped safely** by the candidate check: the new API version answered 500 on readiness and never served anyone; the live version stayed. Cause: a latent Phase 12 bug: on a cold start the readiness time limit cancelled the Cloud SQL connector's one-time key setup, after which every connection failed. Fixed in PR #56: the probe runs shielded. |
+| Live deploy (source `50d159b`, run 44425103932) | **Success.** api `api-00026-jiv`, admin-api `admin-api-00024-doz`, jobs-worker `jobs-worker-00017-gaz`, media-processor `media-processor-00017-fun` at 100 %; all 8 rollback tags kept. |
+| Live checks | Health 200; website 200 with HSTS; the website's download link is `…/STrading.apk` (reachable); invite links configured; `/v1/config/public` answers `app_update: null` until build 3 is published. |
+| Infrastructure (Terraform, applied 2026-11-19) | 0 added, 6 changed, 0 destroyed: invite links, `STrading.apk`, file checker up to 3, 20 upload wake-up attempts. No added fixed cost. |
+| Owner's last step | Build 0.1.1 (build 3), then `publish-customer-apk.ps1` (uploads, verifies, switches on the update prompt), then the phone check. Steps: `docs/OWNER_RELEASE_STEPS.md` in the owner's checkout. |
