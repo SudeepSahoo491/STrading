@@ -1,8 +1,7 @@
 # Phase 14 report — Production readiness
 
-**Status: server side COMPLETE and live (2026-11-19).** The last step is the owner's: build and
-publish the customer app 0.1.1 (build 3) with the keystore password (§5). Written for the owner.
-Decisions: D-146 (owner, 2026-11-19).
+**Status: COMPLETE (2026-11-19).** The server is live and the owner published the customer app
+0.1.1 (build 3) with the update prompt switched on. Written for the owner. Decisions: D-146.
 
 ## 1. The production environment
 
@@ -42,8 +41,8 @@ were measured, costed and declined.
 | Component | Version |
 |---|---|
 | Server | develop `50d159b` = main `e3d06b1` (PRs #54, #56; releases #55, #57), deployed through DEV to the live environment (§5) |
-| Customer app | 0.1.1 (build 3): built and published by the owner (`docs/OWNER_RELEASE_STEPS.md` in the owner's checkout) |
-| Super Admin app | Build 1 unchanged (still works); a rebuild with SDK 36 is optional |
+| Customer app | 0.1.1 (build 3), SHA-256 `10D271DF2E6C145699FACE70E0C3D2E4EE76AFEEA559D01C984853F20BDA20AF`, release key `D3E2…5CAA`; built and published by the owner on 2026-11-19 (`app.update` latest 3, minimum 3). Members install it from the website; later builds reach them through the update prompt. |
+| Super Admin app | 0.1.0, rebuilt 2026-11-19 with SDK 36, SHA-256 `5E9616D7E56EF0CFDDE87A5FFC8F80542699074F8B4B07BC81C715011EA6FAEC` (owner's local copy; build 1 on the phone still works) |
 
 ## 4. Not included (owner's decisions or outside professionals)
 
@@ -62,3 +61,4 @@ were measured, costed and declined.
 | Live checks | Health 200; website 200 with HSTS; the website's download link is `…/STrading.apk` (reachable); invite links configured; `/v1/config/public` answers `app_update: null` until build 3 is published. |
 | Infrastructure (Terraform, applied 2026-11-19) | 0 added, 6 changed, 0 destroyed: invite links, `STrading.apk`, file checker up to 3, 20 upload wake-up attempts. No added fixed cost. |
 | Owner's last step | Build 0.1.1 (build 3), then `publish-customer-apk.ps1` (uploads, verifies, switches on the update prompt), then the phone check. Steps: `docs/OWNER_RELEASE_STEPS.md` in the owner's checkout. |
+| App published (owner, 2026-11-19 08:43 IST) | `STrading.apk` build 3 on the website; `/v1/config/public` answers `app_update` latest 3, minimum 3. The owner accepted the release; members install it themselves from the website. |
