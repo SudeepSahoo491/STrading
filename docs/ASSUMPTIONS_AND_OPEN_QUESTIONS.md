@@ -341,7 +341,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - §36: an admin can open the backend "after the Super admin will verify admin's UID and password".
 - **Proposal (D-012):** an invitation plus approval flow in which the Super Admin never learns admin passwords. Confirm.
 
-**Q-022 🟢 Account deletion and data retention.**
+**Q-022 ✅ RESOLVED (owner, 2026-11-19, D-146): no deletion in the app; only the owner removes an account with the owner's tool; financial and audit records stay, append-only. Account deletion and data retention.**
 - The PDF lists `account_deletion_requests` and `consent_records` tables and a data-retention policy, but defines no flow.
 - Play policy requires in-app account deletion. Audit, financial and fraud history must be kept.
 - What is retained, for how long, and what is anonymized?
@@ -453,7 +453,7 @@ The owner's values and the engineering defaults above are V1 policy choices, not
   2. **Fraud or ban:** if a recipient is later banned for fraud, is the credit reversed (an exact compensating entry by an audited admin decision), or kept? The slot is never returned to the pool either way (the count only goes down, D-070).
 - Until answered, P7 builds nothing that allocates the promotion.
 
-**Q-053 🟢 (before the account-deletion flow is built) The promotional bonus when an account is deleted.** *(found while recording D-073)*
+**Q-053 ✅ RESOLVED (D-146, 2026-11-19): a removed account can never sign in again, so its bonus cannot be used. The promotional bonus when an account is deleted.** *(found while recording D-073)*
 - D-073 covers freezes, blocks and permanent bans. It does not say what happens to a bonus when the user deletes their account (`DELETION_PENDING`, then `DELETED`). *Suggestion:* lock at `DELETION_PENDING` (the request can still be withdrawn) and revoke at `DELETED`; the grant record and its slot stay. This needs no answer for P7, which builds no deletion flow.
 
 ---
