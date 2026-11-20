@@ -41,7 +41,7 @@ RUN uv sync --frozen --no-dev --no-editable --extra media
 # (compose, whose context is ./backend) are unchanged. The admin API serves it only when
 # STRADING_ADMIN_WEB_DIST_DIR is set (cloud: the Super Admin's one-time bootstrap, D-083).
 FROM scratch AS admin-web-src
-FROM node:24.19.0-alpine3.24 AS admin-web-build
+FROM node:26.13.1-alpine3.24 AS admin-web-build
 WORKDIR /web
 COPY --from=admin-web-src / ./
 RUN if [ -f package.json ]; then npm ci --no-audit --no-fund && npm run build; else mkdir -p dist; fi
