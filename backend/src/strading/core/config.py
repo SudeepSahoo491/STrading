@@ -208,6 +208,11 @@ class Settings(BaseSettings):
     public_site_firebase_app_id: str | None = Field(
         default=None, pattern=r"^[0-9]:[0-9]{1,20}:web:[0-9a-f]{1,40}$"
     )
+    # The website's branded origins served by Firebase Hosting (owner 2026-11-22, e.g.
+    # ``https://staging.firsttracker.in``): only they may call the website's own /v1/web/*
+    # routes from the browser (CORS, no cookies). Referral links never come from a request's
+    # Host header: they use ``referral_link_base_url``.
+    public_site_cors_origins: list[str] = Field(default_factory=list)
     # A website Firebase ID token must come from a sign-in at most this old (replay window).
     web_phone_token_max_age_seconds: int = Field(default=300, ge=60, le=900)
     web_sign_in_limit_per_phone_per_hour: int = Field(default=10, ge=1, le=100)
@@ -301,6 +306,11 @@ class Settings(BaseSettings):
                 raise ValueError("STRADING_ADMIN_ALLOWED_ORIGINS must list plain origins.")
             if self.env in _HARDENED_ENVIRONMENTS and not origin.startswith("https://"):
                 raise ValueError("The admin web origin must use HTTPS in staging and prod.")
+        for origin in self.public_site_cors_origins:
+            if not re.fullmatch(_ORIGIN_PATTERN, origin):
+                raise ValueError("STRADING_PUBLIC_SITE_CORS_ORIGINS must list plain origins.")
+            if self.env in _HARDENED_ENVIRONMENTS and not origin.startswith("https://"):
+                raise ValueError("The website origin must use HTTPS in staging and prod.")
         if self.env not in _EMULATOR_ENVIRONMENTS:
             self._enforce_cloud_rules()
         return self

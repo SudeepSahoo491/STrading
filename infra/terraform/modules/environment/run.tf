@@ -73,6 +73,9 @@ locals {
         # The invite link the app's Team tab copies: <base>/r/<code> opens the website's
         # registration with the code filled in (owner 2026-11-19).
         STRADING_REFERRAL_LINK_BASE_URL = var.referral_link_base_url
+        }, length(local.website_hosting_hosts) == 0 ? {} : {
+        # The branded website (Firebase Hosting) calls the website routes cross-origin.
+        STRADING_PUBLIC_SITE_CORS_ORIGINS = jsonencode([for h in local.website_hosting_hosts : "https://${h}"])
       })
       secrets = ["phone-encryption-key", "phone-hmac-key", "access-token-signing-key", "payment-data-encryption-key", "payment-data-hmac-key"]
     }

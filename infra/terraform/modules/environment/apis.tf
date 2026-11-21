@@ -23,6 +23,7 @@ locals {
     # D-142: Firebase phone sign-in checks the app invisibly with reCAPTCHA Enterprise (SMS defense),
     # so apps installed outside the Play Store never see a browser reCAPTCHA page.
     "recaptchaenterprise.googleapis.com",
+    "firebasehosting.googleapis.com", # the branded customer website (owner 2026-11-22)
     "run.googleapis.com",
     "secretmanager.googleapis.com",
     "servicenetworking.googleapis.com",

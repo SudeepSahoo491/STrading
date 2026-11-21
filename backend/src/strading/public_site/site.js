@@ -14,11 +14,18 @@ const CODE_RE = /^[0-9]{6}$/;
 const REF_RE = /^\/r\/(REF-[0-9A-HJKMNP-TV-Z]{12})\/?$/i;
 const RESEND_SECONDS = 60;
 
+// The API origin: empty when this server serves the page; the branded Firebase Hosting copy
+// names the API (owner 2026-11-22). Only a plain https origin is ever used.
+const API_BASE = (() => {
+  const value = document.querySelector('meta[name="strading-api"]')?.content || "";
+  return /^https:\/\/[a-z0-9.-]+$/.test(value) ? value : "";
+})();
+
 // ---- small helpers --------------------------------------------------------------------------
 async function api(path, body) {
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(API_BASE + path, {
       method: body === undefined ? "GET" : "POST",
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
