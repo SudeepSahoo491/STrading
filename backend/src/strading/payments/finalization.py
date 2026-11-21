@@ -480,6 +480,18 @@ async def finalize(
         ),
         actor=actor,
     )
+    if lot_public_id is None and purchase_reward > 0:
+        # D-147 (owner 2026-11-22): a purchase without a resale right creates no lot (D-049
+        # item 7), but its purchase reward (never its price) still raises the buyer's selling
+        # capacity, once per order; a database guard ties it to the reward entry above.
+        await capacity.credit_capacity(
+            session,
+            user_id=order.buyer_user_id,
+            source="PURCHASE_REWARD",
+            source_ref=order.id,
+            amount_paise=purchase_reward,
+            reason=f"Purchase reward for order {order.public_id}",
+        )
     # P8 (owner D-076 item 3): +0.1 behaviour recovery for the buyer's completed purchase and
     # for the seller, whose evidence was accepted and is verified by this completion; capped per
     # UTC day and at 10.0. A missing recovery policy blocks finalization (fail closed).

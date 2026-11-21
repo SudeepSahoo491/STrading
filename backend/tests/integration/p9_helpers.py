@@ -138,11 +138,15 @@ async def open_ticket(
     return data
 
 
-async def purchase(env: P6Env, *, price: int = PRICE) -> tuple[Account, Account, str, Any]:
+async def purchase(
+    env: P6Env, *, price: int = PRICE, licence_type: str = "PERSONAL_RESALE"
+) -> tuple[Account, Account, str, Any]:
     """A seller, a buyer and their COMPLETED order."""
     seller = await env.member(f"sel{secrets.token_hex(3)}")
     buyer = await env.member(f"buy{secrets.token_hex(3)}")
-    order_id, order_uuid = await completed_purchase(env, seller, buyer, price=price)
+    order_id, order_uuid = await completed_purchase(
+        env, seller, buyer, price=price, licence_type=licence_type
+    )
     return seller, buyer, order_id, order_uuid
 
 
