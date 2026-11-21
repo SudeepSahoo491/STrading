@@ -19,8 +19,9 @@ from pydantic import ValidationError
 from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, require_staff_role
 from strading.core.errors import AppError
 from strading.db.models.orders import Order
-from strading.media.ocr import OcrWord, extract
+from strading.media.ocr import OcrExtraction, to_extraction
 from strading.media.registry import V1_FORMATS
+from strading.media.upi_receipt import TextLine, read_receipt
 from strading.notifications.templates import (
     ALERT_TEMPLATES,
     SYSTEM_TEMPLATES,
@@ -279,8 +280,16 @@ def test_the_commission_policy_has_no_waiting_period() -> None:
 # ---- payment evidence from many apps (D-080 item 4) ---------------------------------------------
 
 
-def _words(lines: list[str]) -> list[OcrWord]:
-    return [OcrWord(token, 95, 1, 1, n) for n, line in enumerate(lines) for token in line.split()]
+def _words(lines: list[str]) -> list[TextLine]:
+    """One OCR line per text line, stacked down the left side of a phone-sized screen."""
+    return [
+        TextLine(line, 0.95, 20, 120 + 60 * n, 20 + 14 * len(line), 150 + 60 * n)
+        for n, line in enumerate(lines)
+    ]
+
+
+def extract(lines: list[TextLine]) -> OcrExtraction:
+    return to_extraction(read_receipt(lines, 600, 1400))
 
 
 @pytest.mark.parametrize(

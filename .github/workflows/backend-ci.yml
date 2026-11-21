@@ -51,13 +51,14 @@ jobs:
       STRADING_REQUIRE_MEDIA_TOOLS: "1"
     steps:
       - uses: actions/checkout@v7
-      - name: Media tools for fingerprint and OCR tests (ffmpeg, fpcalc, tesseract)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools tesseract-ocr
+      - name: Media tools for fingerprint and OCR tests (ffmpeg, fpcalc; PP-OCRv6 runtime libraries)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools libgl1 libglib2.0-0t64 libgomp1
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
-      - run: uv sync --frozen
+      # The "ocr" extra (PaddleOCR PP-OCRv6 Medium): the OCR engine tests run, never skip.
+      - run: uv sync --frozen --extra ocr
       - run: uv run pytest --cov --cov-report=term-missing
       - run: uv run python -m strading.tools.export_openapi --check
 

@@ -212,7 +212,9 @@ def _largest_cluster(mask: np.ndarray[Any, Any]) -> int:
 def _block_means(values: np.ndarray[Any, Any], block: int) -> np.ndarray[Any, Any]:
     rows, cols = values.shape[0] // block, values.shape[1] // block
     trimmed = values[: rows * block, : cols * block]
-    return trimmed.reshape(rows, block, cols, block).mean(axis=(1, 3))
+    # Typing only (numpy 2.3's stubs type .mean as Any); the computation is unchanged.
+    means: np.ndarray[Any, Any] = trimmed.reshape(rows, block, cols, block).mean(axis=(1, 3))
+    return means
 
 
 def ela_cluster(image: PILImage.Image, quality: int | None) -> int | None:
