@@ -138,6 +138,12 @@ def format_inr(amount_paise: int) -> str:
     return f"-₹{text[1:]}" if text.startswith("-") else f"₹{text}"
 
 
+def format_inr_with_paise(amount_paise: int) -> str:
+    """Rupees always with paise (reward messages, owner 2026-11-22): ``₹5.00``, ``₹11.26``."""
+    text = _format_minor(amount_paise, always_decimals=True)
+    return f"-₹{text[1:]}" if text.startswith("-") else f"₹{text}"
+
+
 def format_reward_points(amount_paise: int) -> str:
     """Reward points with two decimals (D-040): 4840 paise → ``"48.40"``."""
     return _format_minor(

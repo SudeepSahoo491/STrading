@@ -170,11 +170,17 @@ async def referred_member(env: P6Env, referrer: Account, name: str) -> Account:
 
 
 async def completed_purchase(
-    env: P6Env, seller: Account, buyer: Account, *, price: int, utr: str | None = None
+    env: P6Env,
+    seller: Account,
+    buyer: Account,
+    *,
+    price: int,
+    utr: str | None = None,
+    licence_type: str = "PERSONAL_RESALE",
 ) -> tuple[str, uuid.UUID]:
     """A published listing, an order and both parties' matching evidence → ``COMPLETED``."""
     utr = utr or f"4{secrets.randbelow(10**11):011d}"
-    listing = await listing_for_sale(env, seller, price=price)
+    listing = await listing_for_sale(env, seller, price=price, licence_type=licence_type)
     order_id = str((await create_order(env, buyer, listing))["order_id"])
     await submit_evidence(env, buyer, order_id, "BUYER", amount_paise=price, utr=utr)
     await submit_evidence(env, seller, order_id, "SELLER", amount_paise=price, utr=utr)
