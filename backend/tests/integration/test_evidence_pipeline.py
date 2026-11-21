@@ -3,12 +3,14 @@ storage emulator: signed upload → claim → ``MediaProcessor`` (type, size, sc
 perceptual hash, integrity, OCR) → acceptance → matching.
 
 The scanner is a stub here (the real ClamAV runs in the P4 tests and the media E2E job); OCR
-uses the real Tesseract wherever it is installed (CI sets ``STRADING_REQUIRE_MEDIA_TOOLS=1``),
+uses the real PP-OCRv6 Medium engine wherever PaddleOCR is installed (the media image; with
+``STRADING_REQUIRE_MEDIA_TOOLS=1`` it is required),
 and a deterministic stand-in otherwise, so the pipeline and its grants are always exercised.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import secrets
 from collections.abc import AsyncIterator
@@ -23,6 +25,7 @@ import pytest
 from strading.media.clamav import ScanResult
 from strading.media.errors import Rejection
 from strading.media.objects import ObjectStore
+from strading.media.ocr import ENGINE as OCR_ENGINE
 from strading.media.ocr import EvidenceOcrService, OcrExtraction
 from strading.media.tools import ToolRunner
 from strading.media.worker import process_pending
@@ -64,7 +67,7 @@ class StubScanner:
 
 
 class StandInOcr(EvidenceOcrService):
-    """Used only where Tesseract is not installed: reads what the generator drew."""
+    """Used only where PaddleOCR is not installed: reads what the generator drew."""
 
     def __init__(self) -> None:
         super().__init__(ToolRunner(timeout_seconds=5))
@@ -83,10 +86,10 @@ class StandInOcr(EvidenceOcrService):
 
 
 def _ocr_service() -> EvidenceOcrService | None:
-    if ToolRunner.available("tesseract"):
+    if importlib.util.find_spec("paddleocr") is not None:
         return None  # the processor's real EvidenceOcrService
     if REQUIRE_TOOLS:
-        pytest.fail("tesseract is required (STRADING_REQUIRE_MEDIA_TOOLS=1).")
+        pytest.fail("PaddleOCR is required (STRADING_REQUIRE_MEDIA_TOOLS=1).")
     return StandInOcr()
 
 
@@ -168,7 +171,7 @@ async def test_a_screenshot_goes_through_the_whole_pipeline(
         )
         assert len(stored) == 1
         status, hashed, phashed, engine, ocr_status, utr, amount, integrity = stored[0]
-        assert (status, hashed, phashed, engine) == ("CLEAN", True, True, "tesseract")
+        assert (status, hashed, phashed, engine) == ("CLEAN", True, True, OCR_ENGINE)
         assert (ocr_status, utr, amount) == ("READ", UTR, PRICE)
         assert integrity == "CLEAN"
         await run_jobs(db_urls)

@@ -31,9 +31,15 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
-# ---- build for the worker: the same lock plus the "media" extra (Pillow, NumPy) ---------
+# ---- build for the worker: the same lock plus the "media" extra (Pillow, NumPy) and the
+# "ocr" extra (PaddleOCR PP-OCRv6 Medium, owner 2026-11-22). The two OCR models are fetched here
+# and checked against their pinned SHA-256 values; the running worker never downloads a model.
 FROM builder AS media-builder
-RUN uv sync --frozen --no-dev --no-editable --extra media
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0t64 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN uv sync --frozen --no-dev --no-editable --extra media --extra ocr
+RUN /app/.venv/bin/python -m strading.tools.fetch_ocr_models /app/ocr-models
 
 # ---- the admin web (P10, D-087), built only when the source is passed in -------------------
 # `docker build --build-context admin-web-src=../admin-web .` builds it; without that context the
@@ -54,17 +60,24 @@ ENV PATH="/app/.venv/bin:${PATH}"
 
 # ---- media-processor worker (compose profile "media") -----------------------------------
 FROM app-base AS media
-# ffmpeg/ffprobe (video frames), fpcalc (Chromaprint audio fingerprints), tesseract (payment
-# screenshot OCR, P6 D-060; English data included). prlimit (util-linux) is part of the base
-# system and bounds each parser run (D-047 item 6). clamd and freshclam (Debian security-
-# maintained) run inside this container in the cloud, with signatures copied from the private
-# mirror bucket (D-127, F7); locally compose still uses the separate ClamAV container.
+# ffmpeg/ffprobe (video frames), fpcalc (Chromaprint audio fingerprints); payment screenshot OCR
+# is PaddleOCR PP-OCRv6 Medium in the Python environment (owner 2026-11-22, replacing tesseract),
+# which needs libgl1, libglib2.0 and libgomp1. prlimit (util-linux) is part of the base system and
+# bounds each parser run (D-047 item 6). clamd and freshclam (Debian security-maintained) run
+# inside this container in the cloud, with signatures copied from the private mirror bucket
+# (D-127, F7); locally compose still uses the separate ClamAV container.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools tesseract-ocr \
-       clamav-daemon clamav-freshclam \
+    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools \
+       libgl1 libglib2.0-0t64 libgomp1 clamav-daemon clamav-freshclam \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/media-work && chown app:app /app/media-work && chmod 700 /app/media-work
 COPY --from=media-builder /app/.venv /app/.venv
+COPY --from=media-builder /app/ocr-models /app/ocr-models
+# The baked, pinned models (checked again at load); PaddleX keeps its own files in the work
+# directory and never looks online for a newer model.
+ENV STRADING_OCR_MODEL_DIR=/app/ocr-models \
+    PADDLE_PDX_CACHE_HOME=/app/media-work/paddlex \
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
 USER app
 CMD ["python", "-m", "strading.media.worker"]
 
