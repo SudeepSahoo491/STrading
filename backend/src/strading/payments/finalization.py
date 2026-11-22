@@ -480,10 +480,21 @@ async def finalize(
         ),
         actor=actor,
     )
+    if lot_public_id is None:
+        # D-150 (owner 2026-11-22): a purchase without a resale right creates no lot (D-049
+        # item 7), but its price still raises the buyer's selling capacity, once per order; a
+        # database guard ties it to the completed order's own amount.
+        await capacity.credit_capacity(
+            session,
+            user_id=order.buyer_user_id,
+            source="PURCHASE_PRICE",
+            source_ref=order.id,
+            amount_paise=order.amount_paise,
+            reason=f"Purchase of order {order.public_id}",
+        )
     if lot_public_id is None and purchase_reward > 0:
-        # D-147 (owner 2026-11-22): a purchase without a resale right creates no lot (D-049
-        # item 7), but its purchase reward (never its price) still raises the buyer's selling
-        # capacity, once per order; a database guard ties it to the reward entry above.
+        # D-147 (owner 2026-11-22): so does its purchase reward, as its own credit, once per
+        # order; a database guard ties it to the reward entry above.
         await capacity.credit_capacity(
             session,
             user_id=order.buyer_user_id,
