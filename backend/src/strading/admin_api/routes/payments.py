@@ -66,6 +66,7 @@ from strading.db.models.orders import (
 )
 from strading.db.models.products import Product, ProductFile
 from strading.db.models.rewards import Settlement
+from strading.domain.money import money_json
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome
 from strading.orders.policies import SELLER_TIMEOUTS_KEY, SellerTimeoutPolicy, required
 from strading.payments import review
@@ -323,7 +324,8 @@ def _ocr(row: EvidenceOcrResult | None) -> dict[str, Any] | None:
         "status": row.status,
         "engine": row.engine,
         "utr": row.utr_value,
-        "amount_paise": row.amount_paise,
+        # The money shape, as every other amount, so the apps show "₹111", never raw paise.
+        "amount": None if row.amount_paise is None else money_json(row.amount_paise),
         "provider": row.provider,
         "transaction_date": None if row.txn_date is None else row.txn_date.isoformat(),
         "transaction_time": None if row.txn_time is None else row.txn_time.isoformat(),

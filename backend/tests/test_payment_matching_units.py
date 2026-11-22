@@ -78,9 +78,9 @@ def test_everything_consistent_matches() -> None:
     assert result.result == "MATCHED"
     assert all(check.outcome == "PASS" for check in result.checks)
     assert result.review_reasons == []
-    # The 16 D-060 controls (OCR and signals split per side/kind) and the four screenshot-field
-    # checks of D-080 item 4 (status, payee, date, payer).
-    assert len(result.checks) == 22
+    # The 16 D-060 controls (OCR and signals split per side/kind), the four screenshot-field
+    # checks of D-080 item 4 (status, payee, date, payer) and D-151's SCREENSHOT_SHOWS_UTR.
+    assert len(result.checks) == 23
 
 
 def test_a_utr_mismatch_is_a_mismatch() -> None:
@@ -136,15 +136,17 @@ def test_amounts_must_match_each_other_and_the_order() -> None:
 @pytest.mark.parametrize(
     ("ocr", "expected", "reason"),
     [
-        (None, "INCONCLUSIVE", "OCR_UNREADABLE"),
-        (_ocr(status="UNREADABLE", utr=None, amount_paise=None), "INCONCLUSIVE", "OCR_UNREADABLE"),
-        (_ocr(status="FAILED"), "INCONCLUSIVE", "OCR_UNREADABLE"),
-        (_ocr(utr=None, utr_confidence=None), "INCONCLUSIVE", "OCR_UTR_UNREADABLE"),
-        (_ocr(utr_confidence=30), "INCONCLUSIVE", "OCR_UTR_UNREADABLE"),
-        (_ocr(amount_confidence=10), "INCONCLUSIVE", "OCR_AMOUNT_UNREADABLE"),
+        # D-151: one screenshot's gaps and the buyer's screenshot amount are NOTEs (the other
+        # screenshot still shows the UTR); a contradicting screenshot UTR is a FAIL.
+        (None, "NOTE", "OCR_UNREADABLE"),
+        (_ocr(status="UNREADABLE", utr=None, amount_paise=None), "NOTE", "OCR_UNREADABLE"),
+        (_ocr(status="FAILED"), "NOTE", "OCR_UNREADABLE"),
+        (_ocr(utr=None, utr_confidence=None), "NOTE", "OCR_UTR_UNREADABLE"),
+        (_ocr(utr_confidence=30), "NOTE", "OCR_UTR_UNREADABLE"),
+        (_ocr(amount_confidence=10), "NOTE", "OCR_AMOUNT_UNREADABLE"),
         (_ocr(utr="412345678999"), "FAIL", "OCR_UTR_MISMATCH"),
-        (_ocr(amount_paise=212_000), "FAIL", "OCR_AMOUNT_MISMATCH"),
-        (_ocr(route="BANK"), "FAIL", "OCR_ROUTE_MISMATCH"),
+        (_ocr(amount_paise=212_000), "NOTE", "OCR_AMOUNT_MISMATCH"),
+        (_ocr(route="BANK"), "NOTE", "OCR_ROUTE_MISMATCH"),
         (_ocr(route="BANK", route_confidence=20), "PASS", None),  # not confident: not compared
         (_ocr(route=None, route_confidence=None), "PASS", None),
     ],
@@ -152,7 +154,7 @@ def test_amounts_must_match_each_other_and_the_order() -> None:
 def test_ocr_consistency(ocr: OcrFacts | None, expected: str, reason: str | None) -> None:
     result_facts = facts(buyer=_side("BUYER", ocr=ocr))
     assert outcome(result_facts, "OCR_CONSISTENT_BUYER") == (expected, reason)
-    assert match(result_facts).result != "MATCHED" or expected == "PASS"
+    assert (match(result_facts).result == "MATCHED") == (expected in {"PASS", "NOTE"})
 
 
 def test_a_qr_payment_reads_as_upi() -> None:
@@ -238,9 +240,60 @@ def test_integrity_signals(integrity: IntegrityFacts | None, expected: str) -> N
 
 
 def test_a_fail_outranks_an_inconclusive() -> None:
-    result_facts = facts(utr_used_elsewhere=True, buyer=_side("BUYER", ocr=None))
+    unread = {"buyer": _side("BUYER", ocr=None), "seller": _side("SELLER", ocr=None)}
+    result_facts = facts(utr_used_elsewhere=True, **unread)
     assert match(result_facts).result == "MISMATCHED"
-    assert match(facts(buyer=_side("BUYER", ocr=None))).result == "INCONCLUSIVE"
+    # D-151: no screenshot shows the UTR at all: uncertain, never completed.
+    assert match(facts(**unread)).result == "INCONCLUSIVE"
+    assert outcome(facts(**unread), "SCREENSHOT_SHOWS_UTR") == (
+        "INCONCLUSIVE",
+        "OCR_UTR_UNREADABLE",
+    )
+
+
+# ---- D-151 (owner, 2026-11-23): UTR, amount, date and time first -------------------------------
+def test_one_readable_screenshot_with_the_utr_is_enough() -> None:
+    result = match(facts(seller=_side("SELLER", ocr=None, amount_paise=None)))
+    assert result.result == "MATCHED"
+    assert "OCR_UNREADABLE" in result.notes
+    assert "SELLER_AMOUNT_UNREADABLE" in result.notes
+    assert result.review_reasons == []
+
+
+def test_the_buyers_screenshot_amount_never_blocks_the_typed_amount() -> None:
+    misread = _side("BUYER", ocr=_ocr(amount_paise=AMOUNT * 100))  # e.g. "111.00" read as 11100
+    result = match(facts(buyer=misread))
+    assert result.result == "MATCHED"
+    assert result.notes == ["OCR_AMOUNT_MISMATCH"]
+
+
+@pytest.mark.parametrize("seller_reads", [AMOUNT - 10_000, AMOUNT + 10_000])
+def test_the_sellers_screenshot_amount_still_protects_the_seller(seller_reads: int) -> None:
+    # The buyer typed the full price, but the seller's own screenshot shows another amount.
+    result = match(
+        facts(
+            seller=_side("SELLER", amount_paise=seller_reads, ocr=_ocr(amount_paise=seller_reads))
+        )
+    )
+    assert result.result == "MISMATCHED"
+    assert "SELLER_AMOUNT_EQUALS_ORDER" in {c.code for c in result.checks if c.outcome == "FAIL"}
+
+
+def test_a_typed_amount_below_the_order_still_never_completes() -> None:
+    low = AMOUNT - 100_000
+    result = match(facts(buyer=_side("BUYER", amount_paise=low, ocr=_ocr(amount_paise=low))))
+    assert result.result == "MISMATCHED"
+
+
+def test_a_reciprocal_trade_is_recorded_but_never_blocks() -> None:
+    result = match(facts(signals=[SignalFact("RECIPROCAL_TRADE", blocking=False)]))
+    assert result.result == "MATCHED"
+    assert outcome(
+        facts(signals=[SignalFact("RECIPROCAL_TRADE", blocking=False)]), "NO_CIRCULAR_TRADING"
+    ) == ("NOTE", "RECIPROCAL_TRADE")
+    assert match(facts(signals=[SignalFact("REPEATED_PAIR", blocking=False)])).result == "MATCHED"
+    circular = facts(signals=[SignalFact("CIRCULAR_TRADE", blocking=True)])
+    assert match(circular).result == "MISMATCHED"  # A -> B -> C -> A still blocks
 
 
 def test_the_ocr_date_is_never_compared() -> None:

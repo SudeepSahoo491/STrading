@@ -64,6 +64,8 @@ class ErrorCode(StrEnum):
     # P6: orders, manual payment and evidence (§14–§18; D-055 to D-062).
     PAYMENT_ROUTE_UNAVAILABLE = "PAYMENT_ROUTE_UNAVAILABLE"
     CANCEL_LIMIT_REACHED = "CANCEL_LIMIT_REACHED"
+    # D-151: the same two accounts may place at most 2 orders a day between them.
+    PAIR_DAILY_LIMIT_REACHED = "PAIR_DAILY_LIMIT_REACHED"
     EVIDENCE_WINDOW_CLOSED = "EVIDENCE_WINDOW_CLOSED"
     DESTINATION_LIMIT_REACHED = "DESTINATION_LIMIT_REACHED"
     DESTINATION_IN_USE = "DESTINATION_IN_USE"
@@ -130,6 +132,10 @@ _CATALOGUE: dict[ErrorCode, tuple[int, str]] = {
     ErrorCode.CANCEL_LIMIT_REACHED: (
         429,
         "You cannot cancel more orders right now. Please try again later.",
+    ),
+    ErrorCode.PAIR_DAILY_LIMIT_REACHED: (
+        409,
+        "You can trade with this member at most 2 times a day. Please try again tomorrow.",
     ),
     ErrorCode.EVIDENCE_WINDOW_CLOSED: (
         409,

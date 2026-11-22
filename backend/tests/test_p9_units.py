@@ -404,7 +404,10 @@ def test_names_conflict_only_when_they_share_nothing(a: str, b: str, conflict: b
 def test_a_upi_id_is_checked_against_the_masked_instruction() -> None:
     assert vpa_matches_masked("rahul.sharma@okaxis", "ra***@okaxis")
     assert not vpa_matches_masked("rahul.sharma@ybl", "ra***@okaxis")
-    assert not vpa_matches_masked("priya@okaxis", "ra***@okaxis")
+    # D-151: apps mask from the left ("••••busi@okaxis") and OCR may drop the mask, so the
+    # visible end of the same UPI ID agrees; only the handle is comparable.
+    assert vpa_matches_masked("busi@okaxis", "su***@okaxis")
+    assert vpa_matches_masked("priya@okaxis", "ra***@okaxis")
 
 
 def test_a_failed_or_pending_screenshot_never_completes() -> None:
@@ -449,7 +452,9 @@ def test_the_payee_must_agree_with_the_frozen_instruction() -> None:
         (_ocr(payee_name="PRIYA NAIR", payee_name_confidence=90), "OCR_PAYEE_NAME_MISMATCH"),
     ):
         checked = facts(instruction=instruction, buyer=_side("BUYER", ocr=wrong))
-        assert outcome(checked, "PAYEE_MATCHES_INSTRUCTION") == ("FAIL", reason)
+        # D-151: recorded for staff, never blocking (the UTR, amount, date and time decide).
+        assert outcome(checked, "PAYEE_MATCHES_INSTRUCTION") == ("NOTE", reason)
+        assert match(checked).result == "MATCHED"
     # A value read without enough confidence is not trusted either way.
     unsure = _ocr(payee_vpa="someone@ybl", payee_identifier_confidence=10)
     assert (
@@ -497,9 +502,9 @@ def test_both_screenshots_must_name_the_same_payer() -> None:
     other = _side("SELLER", ocr=_ocr(payer_name="PRIYA NAIR", payer_name_confidence=90))
     assert outcome(facts(buyer=buyer, seller=same), "PAYER_CONSISTENT") == ("PASS", None)
     assert outcome(facts(buyer=buyer, seller=other), "PAYER_CONSISTENT") == (
-        "FAIL",
+        "NOTE",
         "OCR_PAYER_NAME_MISMATCH",
-    )
+    )  # D-151: recorded, never blocking
 
 
 def test_ocr_reference_confusions_are_folded_on_both_sides() -> None:

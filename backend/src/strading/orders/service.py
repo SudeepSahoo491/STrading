@@ -26,7 +26,7 @@ import base64
 import binascii
 import logging
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Final
 
 from sqlalchemy import func, or_, select, text, tuple_
@@ -100,6 +100,39 @@ from strading.storage.services import StorageServices
 logger = logging.getLogger(__name__)
 
 _HOUR: Final = 3600
+# D-151 (owner, 2026-11-23): the same two accounts may place at most this many orders a day
+# between them, in either direction (Indian calendar day); a cancelled, expired or rejected order
+# does not count. Occasional trades between them are never blocked at verification.
+PAIR_DAILY_ORDER_LIMIT: Final = 2
+_IST: Final = timezone(timedelta(hours=5, minutes=30))
+_PAIR_ORDERS_TODAY = text(
+    """
+    SELECT count(*) FROM core.orders
+    WHERE ((buyer_user_id = :a AND seller_user_id = :b)
+           OR (buyer_user_id = :b AND seller_user_id = :a))
+      AND created_at >= :since
+      AND status NOT IN ('CANCELLED', 'EXPIRED', 'REJECTED')
+    """
+)
+
+
+async def _check_pair_daily_limit(
+    session: AsyncSession, buyer: uuid.UUID, seller: uuid.UUID, now: datetime
+) -> None:
+    """Refuse a third order between the same two accounts on one day (D-151). A transaction
+    advisory lock on the pair serializes concurrent Buy taps, so two cannot both pass."""
+    first, second = sorted((buyer, seller), key=str)
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:pair, 151))"),
+        {"pair": f"order-pair:{first}:{second}"},
+    )
+    local = now.astimezone(_IST)
+    since = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    count: int = (
+        await session.execute(_PAIR_ORDERS_TODAY, {"a": buyer, "b": seller, "since": since})
+    ).scalar_one()
+    if count >= PAIR_DAILY_ORDER_LIMIT:
+        raise AppError(ErrorCode.PAIR_DAILY_LIMIT_REACHED)
 
 
 def user_actor(auth: AuthContext) -> Actor:
@@ -276,6 +309,7 @@ class OrderService:
             raise AppError(ErrorCode.NOT_FOUND)
         if listing.seller_user_id == auth.user_id:
             raise AppError(ErrorCode.LISTING_UNAVAILABLE)
+        await _check_pair_daily_limit(session, auth.user_id, listing.seller_user_id, now)
         try:
             await BillingRouter().route(session)  # V1: always manual external payment (§90)
         except ExternalProviderUnavailableError as exc:
