@@ -71,8 +71,12 @@ WITH ev AS (
     JOIN core.products p ON p.id = o.product_id
     WHERE l.user_id = :u AND l.reward_value_paise > 0
     UNION ALL
-    SELECT a.created_at, COALESCE(ro.public_id || '#2', a.public_id || '#1'),
+    SELECT a.created_at,
+           COALESCE(ro.public_id || CASE a.source_type WHEN 'PURCHASE_PRICE' THEN '#1'
+                                                       ELSE '#2' END,
+                    a.public_id || '#1'),
            CASE a.source_type
+               WHEN 'PURCHASE_PRICE' THEN 'BUY'
                WHEN 'PURCHASE_REWARD' THEN 'PURCHASE_REWARD'
                WHEN 'SELLER_SALE_REWARD' THEN 'SALE_REWARD'
                WHEN 'SELLER_SALE_REWARD_REVERSAL' THEN 'SALE_REWARD_REVERSED'
@@ -88,6 +92,7 @@ WITH ev AS (
                          ELSE 'CAPACITY_CORRECTION' END
            END,
            CASE a.source_type
+               WHEN 'PURCHASE_PRICE' THEN 'BUY'
                WHEN 'PURCHASE_REWARD' THEN 'REWARD'
                WHEN 'SELLER_SALE_REWARD' THEN 'REWARD'
                WHEN 'PROMOTIONAL_BONUS' THEN 'REWARD'
@@ -96,8 +101,10 @@ WITH ev AS (
            END,
            a.amount_paise, COALESCE(ro.public_id, a.public_id), rp.title
     FROM ledger.resale_capacity_adjustments a
-    -- D-147: a purchase reward without a lot names its order and product, like a lot's reward.
-    LEFT JOIN core.orders ro ON a.source_type = 'PURCHASE_REWARD' AND ro.id = a.source_ref
+    -- D-147, D-150: a purchase without a lot names its order and product in its price and
+    -- reward rows, exactly like a lot's two rows.
+    LEFT JOIN core.orders ro ON a.source_type IN ('PURCHASE_PRICE', 'PURCHASE_REWARD')
+                            AND ro.id = a.source_ref
     LEFT JOIN core.products rp ON rp.id = ro.product_id
     WHERE a.user_id = :u
     UNION ALL

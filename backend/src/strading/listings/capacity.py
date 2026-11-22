@@ -422,6 +422,7 @@ async def position(session: AsyncSession, user_id: uuid.UUID) -> CapacityPositio
 
 AdjustmentSource = Literal[
     "SELLER_OVERPAYMENT",
+    "PURCHASE_PRICE",
     "PURCHASE_REWARD",
     "SELLER_SALE_REWARD",
     "SELLER_SALE_REWARD_REVERSAL",
@@ -448,7 +449,11 @@ PromotionSource = Literal[
 # D-147 (owner 2026-11-22): a completed purchase without a resale right still adds its purchase
 # REWARD (never its price) as a credit; a refund reverses it only through a staff capacity
 # correction, as for a lot (D-078 item 2), so it has no automatic reversal.
-CreditSource = Literal["SELLER_SALE_REWARD", "REFERRAL_COMMISSION", "PURCHASE_REWARD"]
+# D-150 (owner 2026-11-22, amending D-147): such a purchase also adds its PRICE, as a separate
+# ``PURCHASE_PRICE`` credit, so the buyer gains price + reward exactly as a lot would give.
+CreditSource = Literal[
+    "SELLER_SALE_REWARD", "REFERRAL_COMMISSION", "PURCHASE_PRICE", "PURCHASE_REWARD"
+]
 _REVERSAL_OF: Final[dict[str, AdjustmentSource]] = {
     "SELLER_SALE_REWARD": "SELLER_SALE_REWARD_REVERSAL",
     "REFERRAL_COMMISSION": "REFERRAL_COMMISSION_REVERSAL",
