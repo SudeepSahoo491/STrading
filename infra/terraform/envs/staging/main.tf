@@ -148,11 +148,12 @@ module "env" {
   customer_apk_download_url = "https://storage.googleapis.com/${google_storage_bucket.customer_apk_downloads.name}/STrading.apk"
   # The invite link the app copies: the website, which registers with the code filled in.
   referral_link_base_url = "https://api-1059947366395.asia-south1.run.app"
-  # The branded website (owner 2026-11-22): Firebase Hosting site + staging.firsttracker.in. The
-  # referral links move to the branded domain only once it is verified and has its certificate.
+  # The branded website (owner 2026-11-22): Firebase Hosting site + strading.firsttracker.in (the
+  # owner's chosen name, replacing staging.firsttracker.in the same day). The referral links move
+  # to the branded domain only once it is verified and has its certificate.
   website_hosting = {
     site_id       = "strading-staging-web"
-    custom_domain = "staging.firsttracker.in"
+    custom_domain = "strading.firsttracker.in"
   }
   # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
