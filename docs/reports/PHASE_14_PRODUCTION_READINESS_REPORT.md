@@ -24,7 +24,7 @@ were measured, costed and declined.
 | Upload policies (D-064 item 8) | `payment_evidence`, `payment_qr`, `additional_evidence`, codecs (MP4, MKV) and the V1 allow-list published |
 | Reserved usernames (Q-039) | Published and enforced |
 | Phone custody (Q-042) | KMS envelope encryption; the consumer API can only encrypt |
-| Runtime images | OCR (Tesseract), FFmpeg/ffprobe, fpcalc and ClamAV checked at build time in CI; the media pipeline end-to-end test passes in CI on every change |
+| Runtime images | OCR (PaddleOCR PP-OCRv6 Medium, models baked in and SHA-256-checked; Tesseract until 2026-11-22, D-148), FFmpeg/ffprobe, fpcalc and ClamAV checked at build time in CI; the media pipeline end-to-end test passes in CI on every change |
 | Malware scanner | Signatures from the private mirror every 6 hours; daily EICAR self-test passing |
 | Backups and restore | 14 daily backups, 7 days of point-in-time recovery; weekly export; restore drill passed 2026-11-15 |
 | Rollback | Every release keeps tagged earlier versions; rollback drill passed 2026-11-18 |
@@ -48,7 +48,7 @@ were measured, costed and declined.
 
 - A lawyer's review of the legal texts, and a professional penetration test (Phase 13 report §4).
 - Change request #4: SMS without the Android app code (own SMS provider and DLT registration).
-- A custom domain, a load balancer with Cloud Armor, a dedicated database tier and a warm file
+- A load balancer with Cloud Armor, a dedicated database tier and a warm file
   checker: possible later on the owner's request, each with a cost.
 
 ## 5. Release record
@@ -62,3 +62,20 @@ were measured, costed and declined.
 | Infrastructure (Terraform, applied 2026-11-19) | 0 added, 6 changed, 0 destroyed: invite links, `STrading.apk`, file checker up to 3, 20 upload wake-up attempts. No added fixed cost. |
 | Owner's last step | Build 0.1.1 (build 3), then `publish-customer-apk.ps1` (uploads, verifies, switches on the update prompt), then the phone check. Steps: `docs/OWNER_RELEASE_STEPS.md` in the owner's checkout. |
 | App published (owner, 2026-11-19 08:43 IST) | `STrading.apk` build 3 on the website; `/v1/config/public` answers `app_update` latest 3, minimum 3. The owner accepted the release; members install it themselves from the website. |
+
+## 6. Release of 2026-11-22 (owner requests after testing)
+
+| Change | What it does |
+|---|---|
+| OCR (D-148, PR #65) | PaddleOCR PP-OCRv6 Medium replaces Tesseract for payment screenshots, with a dedicated receipt reader (direction, masked UPI IDs, no digit corrections; anything unclear goes to review). Owner's reference set: 252/252 fields, 9/9 buyer/seller pairs, also inside the built image with networking off. About 7–10 s per screenshot. |
+| Buyer reward capacity (D-147, PR #64) | Every completed purchase raises the buyer's selling capacity by the purchase reward (not the price) and shows it as its own Balance Record row. Migration `0032` credited earlier purchases the same way (audited). Message Box: "Purchase reward added: ₹11.26", "Sale reward added: ₹5.00". |
+| Branded website (D-149, PRs #66, #67) | The website on Firebase Hosting (`strading-staging-web`) for `staging.firsttracker.in`; the page calls the API directly; the API answers cross-origin only on `/v1/web/*` and only for the two website addresses. `firsttracker.in` itself is untouched. |
+
+| Step | Result |
+|---|---|
+| CI on the final code (develop `7708ae6`) | Green: every backend job (lint and types, tests with the real PP-OCRv6 engine, security, Semgrep, secret scan, container build, media pipeline end to end, admin web) and DEV deployed; both apps green. The first run (`f53216f`) failed only Bandit and Semgrep on the website publishing tool; fixed in PR #67. |
+| Infrastructure (Terraform, applied 2026-11-22) | 3 added (Firebase Hosting API, Hosting site, custom domain), 5 changed (API CORS origins, Firebase authorised domains, revision names), 0 destroyed. No added fixed cost. |
+| Website publish | Release `sites/strading-staging-web/releases/1795322622276000`; `https://strading-staging-web.web.app` serves `/`, `/r/<code>` and the assets with the same security headers. |
+| Live deploy (source `7708ae6`, release PR #68, run 44997948168) | **Success.** api `api-00029-rec`, admin-api `admin-api-00027-wov`, jobs-worker `jobs-worker-00020-sub`, media-processor `media-processor-00020-yec` at 100 %; all earlier rollback tags kept. |
+| Live checks | Health 200. CORS: the website's preflight 204, another origin refused. Migration `0032`: the tested buyer's Balance Record shows "Purchase reward" +₹11.26 for `ORD-HC13D1HDW88T`, remaining ₹875.26; the seller's rows unchanged (read-only check). The file checker starts cleanly; OCR runs on the next payment screenshot. |
+| Waiting for the owner | The Hostinger record `staging` CNAME `strading-staging-web.web.app`; then the invite links move to `https://staging.firsttracker.in`. |
