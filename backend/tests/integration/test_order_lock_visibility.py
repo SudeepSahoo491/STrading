@@ -129,8 +129,10 @@ async def test_a_seller_types_no_amount_and_ocr_supplies_it(db_urls: DbUrls) -> 
         assert sale["message"] == "Payment verified. Your sale is complete."
 
 
-async def test_an_unreadable_seller_amount_holds_the_order(db_urls: DbUrls) -> None:
-    """D-111: with no confident amount nothing completes, and nothing is rejected."""
+async def test_an_unreadable_seller_amount_does_not_block_the_utr(db_urls: DbUrls) -> None:
+    """D-151 (owner, superseding D-111's hold): the UTR both parties typed and the screenshots
+    show, the buyer's typed amount and the date decide; an unreadable seller amount is only a
+    note, so the order completes."""
     async with p6_env(db_urls) as env:
         seller = await env.member("blursel")
         buyer = await env.member("blurbuy")
@@ -149,11 +151,10 @@ async def test_an_unreadable_seller_amount_holds_the_order(db_urls: DbUrls) -> N
             sha256="b" * 64,
         )
         await run_jobs(env.db_urls)
-        held = (await env.api.get(f"/v1/orders/{order_id}", buyer)).json()["data"]
-        assert held["status"] == "VERIFYING"
-        assert held["next_action"] == "REQUEST_HELP"
+        done = (await env.api.get(f"/v1/orders/{order_id}", buyer)).json()["data"]
+        assert done["status"] == "COMPLETED"
         owned = await env.api.get("/v1/owned-items", buyer)
-        assert owned.json()["data"]["items"] == []
+        assert len(owned.json()["data"]["items"]) == 1
 
 
 async def _match_with_screenshot_amount(

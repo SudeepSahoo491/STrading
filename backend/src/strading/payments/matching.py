@@ -51,6 +51,18 @@ report the same UTR and the same amount, every other control passes (so the scre
 with the typed values and with each other), and only the amount differs from the order amount,
 ``amount_only_mismatch`` is true: the verification service then opens an admin review case by
 itself. It still never adds, deducts or completes anything automatically.
+
+**UTR, amount, date and time first (owner, D-151, 2026-11-23).** The decisive facts are the UTR
+both parties typed (and at least one screenshot shows, with none contradicting it), the amount
+the buyer typed against the order, and the transaction date and time, together with the
+security controls (reuse, integrity, self-trade, related accounts, a failed transaction, account
+standing, deadlines). Everything else a screenshot shows is a ``NOTE``: recorded for staff,
+never blocking — the payee's and payer's names and UPI IDs (apps mask UPI IDs from the left, and
+OCR may drop the mask), the amount on the buyer's screenshot, an unreadable seller amount, the
+route an app names, and the non-blocking pair signals (``REPEATED_PAIR`` and
+``RECIPROCAL_TRADE``; the same two accounts are instead limited to 2 orders a day at Buy).
+**One protection stays (owner):** when the seller's own screenshot shows an amount, it must
+equal the order amount, so a buyer who pays less but types the full price is still held.
 """
 
 from __future__ import annotations
@@ -61,7 +73,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Final, Literal
 
-Outcome = Literal["PASS", "FAIL", "INCONCLUSIVE"]
+# NOTE (D-151): a difference recorded for staff that never blocks completion.
+Outcome = Literal["PASS", "FAIL", "INCONCLUSIVE", "NOTE"]
+_PASSING: Final = frozenset({"PASS", "NOTE"})
 MatchResultCode = Literal["MATCHED", "MISMATCHED", "INCONCLUSIVE"]
 # Indian apps show Indian Standard Time (A-001); a fixed offset needs no time-zone database.
 IST: Final = timezone(timedelta(hours=5, minutes=30))
@@ -183,7 +197,14 @@ class MatchResult:
 
     @property
     def review_reasons(self) -> list[str]:
-        return [check.reason or check.code for check in self.checks if check.outcome != "PASS"]
+        return [
+            check.reason or check.code for check in self.checks if check.outcome not in _PASSING
+        ]
+
+    @property
+    def notes(self) -> list[str]:
+        """D-151: differences recorded for staff that did not block."""
+        return [check.reason or check.code for check in self.checks if check.outcome == "NOTE"]
 
     def as_json(self) -> list[dict[str, str | None]]:
         return [
@@ -212,6 +233,10 @@ def _amount_vs_order(
     label: str, amount: int | None, order_amount: int, tolerance: int = 0
 ) -> Check:
     if amount is None:
+        # D-151: the seller types no amount; an unreadable seller screenshot amount is a NOTE
+        # (the buyer's typed amount and the UTR decide). The buyer's amount is always typed.
+        if label == "SELLER_AMOUNT_EQUALS_ORDER":
+            return Check(label, "NOTE", "SELLER_AMOUNT_UNREADABLE")
         return Check(label, "INCONCLUSIVE", "AMOUNT_UNREADABLE")
     if _within_tolerance(amount, order_amount, tolerance):
         return Check(label, "PASS")
@@ -219,14 +244,25 @@ def _amount_vs_order(
     return Check(label, "FAIL", reason)
 
 
+def _confident_utr(ocr: OcrFacts | None, minimum: int) -> bool:
+    return (
+        ocr is not None
+        and ocr.status not in {"UNREADABLE", "FAILED"}
+        and ocr.utr is not None
+        and (ocr.utr_confidence or 0) >= minimum
+    )
+
+
 def _ocr_check(side: SideEvidence, minimum: int, tolerance: int = 0) -> Check:  # noqa: PLR0911 - ordered checks
+    """D-151: a screenshot UTR that contradicts the typed UTR is a contradiction (FAIL); every
+    other difference or gap on one screenshot is a NOTE (the UTR on the screenshots as a whole is
+    ``SCREENSHOT_SHOWS_UTR``; the seller's amount is ``SELLER_AMOUNT_EQUALS_ORDER``)."""
     label = f"OCR_CONSISTENT_{side.role}"
     ocr = side.ocr
     if ocr is None or ocr.status in {"UNREADABLE", "FAILED"}:
-        return Check(label, "INCONCLUSIVE", "OCR_UNREADABLE")
-    confident_utr = ocr.utr is not None and (ocr.utr_confidence or 0) >= minimum
+        return Check(label, "NOTE", "OCR_UNREADABLE")
+    confident_utr = _confident_utr(ocr, minimum)
     confident_amount = ocr.amount_paise is not None and (ocr.amount_confidence or 0) >= minimum
-    # A confidently read value that contradicts the typed one is a contradiction (FAIL).
     if confident_utr and _fold(ocr.utr) != _fold(side.utr):
         return Check(label, "FAIL", "OCR_UTR_MISMATCH")
     if (
@@ -234,16 +270,26 @@ def _ocr_check(side: SideEvidence, minimum: int, tolerance: int = 0) -> Check:  
         and side.amount_paise is not None
         and not _within_tolerance(ocr.amount_paise or 0, side.amount_paise, tolerance)
     ):
-        return Check(label, "FAIL", "OCR_AMOUNT_MISMATCH")
+        # The buyer's typed amount decides for the buyer; the seller's own screenshot is the
+        # seller's protection (owner, D-151), so a seller-side difference stays a contradiction.
+        return Check(label, "FAIL" if side.role == "SELLER" else "NOTE", "OCR_AMOUNT_MISMATCH")
     confident_route = ocr.route is not None and (ocr.route_confidence or 0) >= minimum
     if confident_route and _family(ocr.route) != _family(side.route):
-        return Check(label, "FAIL", "OCR_ROUTE_MISMATCH")
-    # The UTR and the amount are required fields: both must be read confidently (D-060).
+        return Check(label, "NOTE", "OCR_ROUTE_MISMATCH")
     if not confident_utr:
-        return Check(label, "INCONCLUSIVE", "OCR_UTR_UNREADABLE")
+        return Check(label, "NOTE", "OCR_UTR_UNREADABLE")
     if not confident_amount:
-        return Check(label, "INCONCLUSIVE", "OCR_AMOUNT_UNREADABLE")
+        return Check(label, "NOTE", "OCR_AMOUNT_UNREADABLE")
     return Check(label, "PASS")
+
+
+def _utr_on_screenshot(facts: MatchFacts) -> Check:
+    """D-151: at least one screenshot shows the typed UTR (none contradicts it: that is
+    ``OCR_CONSISTENT_*``)."""
+    minimum = facts.ocr_min_confidence
+    if any(_confident_utr(side.ocr, minimum) for side in (facts.buyer, facts.seller)):
+        return Check("SCREENSHOT_SHOWS_UTR", "PASS")
+    return Check("SCREENSHOT_SHOWS_UTR", "INCONCLUSIVE", "OCR_UTR_UNREADABLE")
 
 
 def _fold(reference: str | None) -> str:
@@ -272,11 +318,12 @@ def names_conflict(a: str, b: str) -> bool:
 
 
 def vpa_matches_masked(vpa: str, masked: str) -> bool:
-    """``rahul.sharma@okaxis`` agrees with the masked ``ra***@okaxis``."""
-    local, _, handle = vpa.lower().partition("@")
-    masked_local, _, masked_handle = masked.lower().partition("@")
-    prefix = masked_local.split("*", 1)[0]
-    return handle == masked_handle and local.startswith(prefix)
+    """``rahul.sharma@okaxis`` agrees with the masked ``ra***@okaxis``. Payment apps mask
+    UPI IDs from the LEFT (``••••busi@okaxis``) and OCR may drop the mask, so a screenshot's
+    local part can be just the end of the ID: only the handle is comparable (D-151)."""
+    _, _, handle = vpa.lower().partition("@")
+    _, _, masked_handle = masked.lower().partition("@")
+    return handle == masked_handle
 
 
 def _status_check(facts: MatchFacts) -> Check:
@@ -308,27 +355,27 @@ def _payee_check(facts: MatchFacts) -> Check:
             and given.vpa_masked
             and not vpa_matches_masked(ocr.payee_vpa, given.vpa_masked)
         ):
-            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_UPI_MISMATCH")
+            return Check("PAYEE_MATCHES_INSTRUCTION", "NOTE", "OCR_PAYEE_UPI_MISMATCH")
         if (
             identified
             and ocr.payee_account_last4
             and given.account_last4
             and ocr.payee_account_last4 != given.account_last4
         ):
-            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_ACCOUNT_MISMATCH")
+            return Check("PAYEE_MATCHES_INSTRUCTION", "NOTE", "OCR_PAYEE_ACCOUNT_MISMATCH")
         if (
             identified
             and ocr.payee_ifsc
             and given.ifsc
             and ocr.payee_ifsc.upper() != given.ifsc.upper()
         ):
-            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_IFSC_MISMATCH")
+            return Check("PAYEE_MATCHES_INSTRUCTION", "NOTE", "OCR_PAYEE_IFSC_MISMATCH")
         if (
             _confident(ocr.payee_name, ocr.payee_name_confidence, minimum)
             and given.beneficiary_name
             and names_conflict(str(ocr.payee_name), given.beneficiary_name)
         ):
-            return Check("PAYEE_MATCHES_INSTRUCTION", "FAIL", "OCR_PAYEE_NAME_MISMATCH")
+            return Check("PAYEE_MATCHES_INSTRUCTION", "NOTE", "OCR_PAYEE_NAME_MISMATCH")
     return Check("PAYEE_MATCHES_INSTRUCTION", "PASS")
 
 
@@ -381,7 +428,7 @@ def _payer_check(facts: MatchFacts) -> Check:
         and _confident(seller.payer_name, seller.payer_name_confidence, minimum)
         and names_conflict(str(buyer.payer_name), str(seller.payer_name))
     ):
-        return Check("PAYER_CONSISTENT", "FAIL", "OCR_PAYER_NAME_MISMATCH")
+        return Check("PAYER_CONSISTENT", "NOTE", "OCR_PAYER_NAME_MISMATCH")
     identified = (buyer.payer_identifier_confidence or 0) >= minimum and (
         seller.payer_identifier_confidence or 0
     ) >= minimum
@@ -391,14 +438,14 @@ def _payer_check(facts: MatchFacts) -> Check:
         and seller.payer_vpa
         and buyer.payer_vpa.lower() != seller.payer_vpa.lower()
     ):
-        return Check("PAYER_CONSISTENT", "FAIL", "OCR_PAYER_UPI_MISMATCH")
+        return Check("PAYER_CONSISTENT", "NOTE", "OCR_PAYER_UPI_MISMATCH")
     if (
         identified
         and buyer.payer_account_last4
         and seller.payer_account_last4
         and buyer.payer_account_last4 != seller.payer_account_last4
     ):
-        return Check("PAYER_CONSISTENT", "FAIL", "OCR_PAYER_ACCOUNT_MISMATCH")
+        return Check("PAYER_CONSISTENT", "NOTE", "OCR_PAYER_ACCOUNT_MISMATCH")
     return Check("PAYER_CONSISTENT", "PASS")
 
 
@@ -419,9 +466,13 @@ def _integrity_check(facts: MatchFacts) -> Check:
 
 
 def _signal_check(label: str, codes: frozenset[str], signals: Sequence[SignalFact]) -> Check:
-    hits = sorted({s.code for s in signals if s.code in codes})
+    hits = sorted({s.code for s in signals if s.code in codes and s.blocking})
     if hits:
         return Check(label, "FAIL", hits[0])
+    # D-151: a non-blocking signal of the group (RECIPROCAL_TRADE) is recorded, never blocking.
+    notes = sorted({s.code for s in signals if s.code in codes})
+    if notes:
+        return Check(label, "NOTE", notes[0])
     return Check(label, "PASS")
 
 
@@ -434,8 +485,10 @@ def _other_blocking(signals: Sequence[SignalFact]) -> Check:
 
 
 def _amounts_agree(buyer: int | None, seller: int | None, tolerance: int) -> Check:
-    if buyer is None or seller is None:
+    if buyer is None:
         return Check("AMOUNTS_MATCH", "INCONCLUSIVE", "AMOUNT_UNREADABLE")
+    if seller is None:  # D-151: the seller's screenshot showed no amount; the UTR decides
+        return Check("AMOUNTS_MATCH", "NOTE", "SELLER_AMOUNT_UNREADABLE")
     if abs(buyer - seller) <= tolerance:
         return Check("AMOUNTS_MATCH", "PASS")
     return Check("AMOUNTS_MATCH", "FAIL", "AMOUNTS_MATCH_FAILED")
@@ -456,6 +509,7 @@ def match(facts: MatchFacts) -> MatchResult:
         ),
         _ocr_check(buyer, facts.ocr_min_confidence, tolerance),
         _ocr_check(seller, facts.ocr_min_confidence, tolerance),
+        _utr_on_screenshot(facts),
         Check("ROUTE_MATCHES_INSTRUCTION", "PASS")
         if buyer.route == seller.route == facts.instruction_route
         else Check("ROUTE_MATCHES_INSTRUCTION", "FAIL", "ROUTE_MISMATCH"),
@@ -509,6 +563,10 @@ def amount_only_mismatch(result: MatchResult) -> bool:
     ):
         return False
     return (
-        all(check.outcome == "PASS" for check in result.checks if check.code not in AMOUNT_VS_ORDER)
+        all(
+            check.outcome in _PASSING
+            for check in result.checks
+            if check.code not in AMOUNT_VS_ORDER
+        )
         and {"UTR_MATCH", "AMOUNTS_MATCH"} <= by_code.keys()
     )
