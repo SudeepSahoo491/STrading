@@ -103,3 +103,17 @@ def test_the_api_served_page_still_calls_its_own_server() -> None:
     script = resources.files("strading.public_site").joinpath("site.js").read_text("utf-8")
     assert "fetch(API_BASE + path" in script
     assert r"/^https:\/\/[a-z0-9.-]+$/" in script  # only a plain https origin is ever used
+
+
+def test_the_publisher_calls_only_firebase_hosting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(hosting_site.TOKEN_ENV, "test-token")
+    for url in (
+        "http://firebasehosting.googleapis.com/v1beta1/x",
+        "https://evil.example/x",
+        "https://firebasehosting.googleapis.com:8443/x",
+    ):
+        with pytest.raises(SystemExit, match="Refusing"):
+            hosting_site._call("GET", url, "t", "p")
+    monkeypatch.delenv(hosting_site.TOKEN_ENV)
+    with pytest.raises(SystemExit, match="STRADING_HOSTING_TOKEN"):
+        hosting_site._token()

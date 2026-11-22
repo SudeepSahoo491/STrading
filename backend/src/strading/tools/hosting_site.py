@@ -11,7 +11,8 @@ security headers as the API-served page, with the API added to ``connect-src``. 
 (invite links) serves the page, which reads the code from its own address.
 
 Upload uses the Firebase Hosting REST API (create a version, upload the gzipped files, finalize,
-release) with the caller's gcloud access token. Nothing secret is published: the page holds only
+release) with the operator's short-lived token in STRADING_HOSTING_TOKEN (only the two Firebase
+Hosting hosts are ever called). Nothing secret is published: the page holds only
 public Firebase web identifiers, fetched from the API at run time.
 """
 
@@ -20,13 +21,15 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import http.client
 import json
+import os
 import re
-import subprocess  # nosec B404 - runs gcloud for the operator's own access token
+import ssl
 import sys
-import urllib.request
 from importlib import resources
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 from strading.api.routes.public_site import (
     _GOOGLE_CONNECT,
@@ -37,6 +40,11 @@ from strading.api.routes.public_site import (
 )
 
 HOSTING: Final = "https://firebasehosting.googleapis.com/v1beta1"
+# The REST API and its file-upload host; nothing else is ever called.
+ALLOWED_HOSTS: Final = frozenset(
+    {"firebasehosting.googleapis.com", "upload-firebasehosting.googleapis.com"}
+)
+TOKEN_ENV: Final = "STRADING_HOSTING_TOKEN"  # noqa: S105 - a variable name, not a value
 ASSETS: Final = ("site.css", "site.js", "app-icon.png")
 _ORIGIN = re.compile(r"^https://[a-z0-9.-]+$")
 
@@ -95,28 +103,40 @@ def config(api: str, auth_domain: str) -> dict[str, Any]:
 
 
 def _token() -> str:
-    result = subprocess.run(
-        ["gcloud", "auth", "print-access-token"],  # noqa: S607 - the operator's gcloud
-        capture_output=True,
-        text=True,
-        check=True,
-        shell=sys.platform == "win32",  # gcloud is a .cmd on Windows
-    )
-    return result.stdout.strip()
+    """The operator's short-lived token: ``STRADING_HOSTING_TOKEN=$(gcloud auth
+    print-access-token)``. Never stored, never logged."""
+    token = os.environ.get(TOKEN_ENV, "").strip()
+    if not token:
+        raise SystemExit(f"Set {TOKEN_ENV} to the output of: gcloud auth print-access-token")
+    return token
 
 
 def _call(
     method: str, url: str, token: str, project: str, body: Any = None, raw: bytes | None = None
 ) -> Any:
+    """One HTTPS call to Firebase Hosting; any other scheme or host is refused."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS or parts.port is not None:
+        raise SystemExit(f"Refusing a call outside Firebase Hosting: {parts.hostname}")
+    path = parts.path + (f"?{parts.query}" if parts.query else "")
     data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
-    request = urllib.request.Request(url, data=data, method=method)  # noqa: S310 - fixed https host
-    request.add_header("Authorization", f"Bearer {token}")
-    request.add_header("x-goog-user-project", project)
-    request.add_header(
-        "Content-Type", "application/octet-stream" if raw is not None else "application/json"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "x-goog-user-project": project,
+        "Content-Type": "application/octet-stream" if raw is not None else "application/json",
+    }
+    # Certificates and host names are verified (an explicit default TLS context).
+    connection = http.client.HTTPSConnection(  # nosemgrep
+        parts.hostname, timeout=60, context=ssl.create_default_context()
     )
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - fixed https host  # nosec B310
+    try:
+        connection.request(method, path, body=data, headers=headers)
+        response = connection.getresponse()
         text = response.read().decode() or "{}"
+    finally:
+        connection.close()
+    if response.status >= 300:
+        raise SystemExit(f"Firebase Hosting answered {response.status} for {method} {parts.path}")
     return json.loads(text)
 
 
