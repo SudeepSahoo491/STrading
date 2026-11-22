@@ -9,7 +9,7 @@
 # The API image contains no media tools: ffmpeg, Chromaprint and Pillow live only in the
 # worker image, which has its own database login and service account (D-047 item 11).
 
-FROM python:3.12.14-slim AS base
+FROM python:3.15.2-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 # Debian security updates at build time (D-127): the deploy gate refuses an image with a fixable
