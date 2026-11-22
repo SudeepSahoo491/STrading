@@ -30,6 +30,13 @@ media = [
     "pillow>=13.0",
 ]
 
+ocr = [
+    # PaddleOCR PP-OCRv6 Medium for payment screenshots (owner, 2026-11-22). Exact pins: the
+    # model files are pinned by SHA-256 in strading.media.ocr.
+    "paddleocr==3.7.0",
+    "paddlepaddle==3.3.1",
+]
+
 [dependency-groups]
 dev = [
   "pytest>=8.3",
@@ -93,7 +100,7 @@ plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*", "docker.*", "google.cloud.*", "defusedxml.*", "pyasn1.*"]
+module = ["testcontainers.*", "docker.*", "google.cloud.*", "defusedxml.*", "pyasn1.*", "paddleocr.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

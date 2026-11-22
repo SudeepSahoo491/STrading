@@ -44,7 +44,12 @@ TargetType = Literal[
 ]
 # Templates whose body names the user's own claimed amount (owner D-124). ``{amount}`` is
 # filled from the event, never pushed.
-AMOUNT_TEMPLATES: Final = frozenset({"PROMOTION_BONUS_CLAIMED"})
+AMOUNT_TEMPLATES: Final = frozenset(
+    {"PROMOTION_BONUS_CLAIMED", "PURCHASE_REWARD_ADDED", "SALE_REWARD_ADDED"}
+)
+# Reward messages name the exact ledger amount with its paise (owner, 2026-11-22: "Purchase
+# reward added: ₹11.26", "Sale reward added: ₹5.00"), in the title and the body.
+EXACT_AMOUNT_TEMPLATES: Final = frozenset({"PURCHASE_REWARD_ADDED", "SALE_REWARD_ADDED"})
 
 # A staff reply inside the user's own support ticket (owner, C-8 amended for V1, D-102): it
 # belongs to that ticket's conversation, so it is not a Message Box row and is not counted
@@ -164,10 +169,10 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
     ),
     # ---- rewards (owner D-078: reward messages go to the Message Box) ----
     "PURCHASE_REWARD_ADDED": Template(
-        "REWARD", "Purchase reward added", "A purchase reward was added to your rewards."
+        "REWARD", "Purchase reward added: {amount}", "Purchase reward added: {amount}"
     ),
     "SALE_REWARD_ADDED": Template(
-        "REWARD", "Sale reward added", "A sale reward was added to your rewards."
+        "REWARD", "Sale reward added: {amount}", "Sale reward added: {amount}"
     ),
     "REWARD_ADJUSTED": Template(
         "REWARD",

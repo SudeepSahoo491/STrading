@@ -44,8 +44,13 @@ from strading.db.models.referrals import ReferralCommission
 from strading.db.models.refunds import RefundCase
 from strading.db.models.rewards import RewardLedgerEntry
 from strading.db.models.support import SupportTicket
-from strading.domain.money import money_json
-from strading.notifications.templates import AMOUNT_TEMPLATES, SYSTEM_TEMPLATES, TEMPLATE_VERSION
+from strading.domain.money import format_inr_with_paise, money_json
+from strading.notifications.templates import (
+    AMOUNT_TEMPLATES,
+    EXACT_AMOUNT_TEMPLATES,
+    SYSTEM_TEMPLATES,
+    TEMPLATE_VERSION,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -293,11 +298,16 @@ async def insert_notification(
     """Insert one system notification (and its push delivery when pushable). Returns its ID, or
     ``None`` when this recipient already has the notification for this source."""
     template = SYSTEM_TEMPLATES[planned.template]
-    body = template.body
+    title, body = template.title, template.body
     if planned.template in AMOUNT_TEMPLATES:
         if planned.amount_paise is None:
             return None
-        body = body.format(amount=money_json(planned.amount_paise)["display"])
+        amount = (
+            format_inr_with_paise(planned.amount_paise)
+            if planned.template in EXACT_AMOUNT_TEMPLATES
+            else money_json(planned.amount_paise)["display"]
+        )
+        title, body = title.format(amount=amount), body.format(amount=amount)
     notification_id = uuid7()
     inserted = (
         await session.execute(
@@ -310,7 +320,7 @@ async def insert_notification(
                 kind="SYSTEM",
                 template_code=planned.template,
                 template_version=TEMPLATE_VERSION,
-                title=template.title,
+                title=title,
                 body=f"{body}\n\nReason: {planned.note}" if planned.note else body,
                 target_type=planned.target_type,
                 target_public_id=planned.target_public_id,
@@ -422,6 +432,7 @@ async def _project_rewards(session: AsyncSession, since: datetime, batch: int) -
                 RewardLedgerEntry.user_id,
                 RewardLedgerEntry.entry_type,
                 RewardLedgerEntry.status,
+                RewardLedgerEntry.amount_paise,
             )
             .where(RewardLedgerEntry.created_at >= since, ~projected)
             .order_by(RewardLedgerEntry.created_at, RewardLedgerEntry.id)
@@ -431,9 +442,11 @@ async def _project_rewards(session: AsyncSession, since: datetime, batch: int) -
     created = 0
     for row in rows:
         template = _REWARD_TEMPLATES.get(row.entry_type, "REWARD_ADJUSTED")
+        # The recipient's own ledger amount (never the other party's, never remaining capacity).
+        amount = row.amount_paise if template in AMOUNT_TEMPLATES else None
         if await insert_notification(
             session,
-            planned=Planned(row.user_id, template),
+            planned=Planned(row.user_id, template, amount_paise=amount),
             source_type="REWARD_ENTRY",
             source_ref=str(row.id),
         ):

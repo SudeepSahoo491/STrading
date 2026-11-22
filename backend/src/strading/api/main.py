@@ -41,6 +41,7 @@ from strading.api.routes import (
     rewards,
     support,
 )
+from strading.api.web_cors import WebCorsMiddleware
 from strading.app_update import AppUpdateCache
 from strading.auth.services import build_auth_services
 from strading.core.app_factory import create_app
@@ -91,7 +92,11 @@ def create_api_app(settings: Settings | None = None) -> FastAPI:
     app = create_app(
         settings,
         title=API_TITLE,
-        middleware=(Middleware(MaintenanceMiddleware, cache=maintenance),),
+        middleware=(
+            Middleware(MaintenanceMiddleware, cache=maintenance),
+            # Outside maintenance: a website preflight is answered before anything else runs.
+            Middleware(WebCorsMiddleware, origins=settings.public_site_cors_origins),
+        ),
         routers=(
             public_config.router,
             auth.router,

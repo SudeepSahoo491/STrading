@@ -307,3 +307,16 @@ variable "play_integrity_quota_alert" {
   type        = bool
   default     = false
 }
+
+variable "website_hosting" {
+  description = "The customer website on Firebase Hosting under a branded domain (owner 2026-11-22): the Hosting site ID and the custom domain. null = not used."
+  type = object({
+    site_id       = string
+    custom_domain = string
+  })
+  default = null
+  validation {
+    condition     = var.website_hosting == null || can(regex("^[a-z0-9-]{6,30}$", var.website_hosting.site_id))
+    error_message = "website_hosting.site_id is 6-30 lower-case letters, digits or hyphens."
+  }
+}
