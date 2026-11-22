@@ -33,7 +33,7 @@ jobs:
     runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Media tools for fingerprint and OCR tests (ffmpeg, fpcalc; PP-OCRv6 runtime libraries)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools libgl1 libglib2.0-0t64 libgomp1
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -66,7 +66,7 @@ jobs:
     runs-on: ${{ vars.STRADING_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","strading-ephemeral"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -110,7 +110,7 @@ jobs:
       COMPOSE_PROJECT_NAME: strading-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
