@@ -254,10 +254,18 @@ async def test_a_personal_no_resale_purchase_creates_no_capacity_lot(db_urls: Db
             {"utr": "499999999999", "ocr": OcrStub(utr="499999999999", amount_paise=PRICE)},
             "UTR_MATCH_FAILED",
         ),
-        ({}, {"ocr": OcrStub(status="UNREADABLE", utr=None, amount_paise=None)}, "OCR_UNREADABLE"),
-        ({"ocr": OcrStub(utr_confidence=20, amount_paise=PRICE)}, {}, "OCR_UTR_UNREADABLE"),
+        # D-151: one readable screenshot with the UTR is enough; the buyer's screenshot amount
+        # never blocks the typed amount; the seller's own screenshot amount still protects.
+        ({}, {"ocr": OcrStub(status="UNREADABLE", utr=None, amount_paise=None)}, None),
+        ({"ocr": OcrStub(utr_confidence=20, amount_paise=PRICE)}, {}, None),
+        (
+            {"ocr": OcrStub(utr_confidence=20, amount_paise=PRICE)},
+            {"ocr": OcrStub(utr_confidence=20, amount_paise=PRICE)},
+            "OCR_UTR_UNREADABLE",
+        ),
         ({"ocr": OcrStub(utr="412345678999", amount_paise=PRICE)}, {}, "OCR_UTR_MISMATCH"),
-        ({"ocr": OcrStub(amount_paise=PRICE - 100)}, {}, "OCR_AMOUNT_MISMATCH"),
+        ({"ocr": OcrStub(amount_paise=PRICE - 100)}, {}, None),
+        ({}, {"ocr": OcrStub(amount_paise=PRICE - 100)}, "OCR_AMOUNT_MISMATCH"),
         ({"integrity": ("SUSPICIOUS", 60)}, {}, "INTEGRITY_SUSPICIOUS_BUYER"),
         ({}, {"integrity": ("INCONCLUSIVE", 20)}, "INTEGRITY_UNCERTAIN_SELLER"),
         ({"route": "BANK", "ocr": OcrStub(route="BANK", amount_paise=PRICE)}, {}, "ROUTE_MISMATCH"),
@@ -392,7 +400,9 @@ async def test_related_accounts_go_to_review(db_urls: DbUrls) -> None:
         assert signal == [("SHARED_DEVICE", True)]
 
 
-async def test_reciprocal_trading_goes_to_review(db_urls: DbUrls) -> None:
+async def test_reciprocal_trading_is_recorded_but_completes(db_urls: DbUrls) -> None:
+    """D-151 (owner, 2026-11-23): an occasional trade back between the same two accounts is not
+    blocked; the signal is recorded for staff (the daily pair limit applies at Buy)."""
     async with p6_env(db_urls) as env:
         alice = await env.member("alicerec")
         bob = await env.member("bobrec")
@@ -407,12 +417,51 @@ async def test_reciprocal_trading_goes_to_review(db_urls: DbUrls) -> None:
             bob,
             alice,
             second,
-            buyer_kwargs={"utr": "512345678901"},
-            seller_kwargs={"utr": "512345678901"},
+            buyer_kwargs={"utr": "598765432109"},
+            seller_kwargs={"utr": "598765432109"},
         )
         row = await order_row(env, second)
-        await _assert_held(env, row["id"])
-        assert "RECIPROCAL_TRADE" in await _held_reasons(env, row["id"])
+        assert row["status"] == "COMPLETED", await _held_reasons(env, row["id"])
+        signal = await execute(
+            db_urls.migrator,
+            "SELECT signal_code, blocking FROM core.fraud_signals WHERE order_id = :o "
+            "AND signal_code = 'RECIPROCAL_TRADE'",
+            {"o": row["id"]},
+        )
+        assert signal == [("RECIPROCAL_TRADE", False)]
+
+
+async def test_the_same_two_accounts_place_at_most_two_orders_a_day(db_urls: DbUrls) -> None:
+    """D-151: a third order between the same two accounts on one day is refused at Buy, in
+    either direction; a cancelled order does not count; other members are not affected."""
+    async with p6_env(db_urls) as env:
+        alice = await env.member("alicepair")
+        bob = await env.member("bobpair")
+        carol = await env.member("carolpair")
+        first = str((await create_order(env, bob, await listing_for_sale(env, alice)))["order_id"])
+        cancelled = await env.api.cancel(bob, first)
+        assert cancelled.status_code == 200, cancelled.text  # does not count
+        await create_order(env, bob, await listing_for_sale(env, alice))
+        await create_order(env, alice, await listing_for_sale(env, bob))  # the other direction
+        third = await env.api.order(bob, await listing_for_sale(env, alice))
+        assert third.status_code == 409, third.text
+        assert third.json()["error"]["code"] == "PAIR_DAILY_LIMIT_REACHED"
+        assert "2 times a day" in third.json()["error"]["message"]
+        reverse = await env.api.order(alice, await listing_for_sale(env, bob))
+        assert reverse.json()["error"]["code"] == "PAIR_DAILY_LIMIT_REACHED"
+        # Another member still buys from alice.
+        await create_order(env, carol, await listing_for_sale(env, alice))
+
+
+async def test_concurrent_buys_between_one_pair_respect_the_daily_limit(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        alice = await env.member("aliceconc")
+        bob = await env.member("bobconc")
+        await create_order(env, bob, await listing_for_sale(env, alice))
+        listings = [await listing_for_sale(env, alice) for _ in range(3)]
+        responses = await asyncio.gather(*(env.api.order(bob, item) for item in listings))
+        codes = sorted(r.status_code for r in responses)
+        assert codes == [201, 409, 409], [r.text for r in responses]
 
 
 # ---- concurrency ----------------------------------------------------------------------------

@@ -15,13 +15,18 @@ SELF_TRADE                     MEDIUM    yes       the buyer created the product
 SELF_TRADE_REPURCHASE          HIGH      yes       the buyer held a licence of this product before
 SHARED_DEVICE                  HIGH      yes       buyer and seller used the same device (§41)
 SHARED_PAYOUT_DESTINATION      HIGH      yes       they saved the same bank account or UPI ID (§40)
-RECIPROCAL_TRADE               HIGH      yes       the seller bought from this buyer (A↔B, §42)
+RECIPROCAL_TRADE               HIGH      no (*)    the seller bought from this buyer (A↔B, §42)
 CIRCULAR_TRADE                 HIGH      yes       A → B → C → A in the window (§42)
-REPEATED_PAIR                  MEDIUM    yes       the same buyer and seller traded repeatedly
+REPEATED_PAIR                  MEDIUM    no (*)    the same buyer and seller traded repeatedly
 NEAR_DUPLICATE_UTR             MEDIUM    yes       the UTR differs by one character from another
 SHARED_NETWORK                 LOW       no        the same coarse network (common under CGNAT)
 REPETITIVE_AMOUNTS             LOW       no        many sales of the same amount in a short time
 =============================  ========  ========  =============================================
+
+(*) D-151 (owner, 2026-11-23): an occasional trade between the same two accounts is not blocked;
+instead the same two accounts may place at most 2 orders a day between them, in either
+direction (refused at Buy, ``orders.service.PAIR_DAILY_ORDER_LIMIT``). The signal is still
+recorded for staff.
 
 Thresholds and windows come from the versioned ``fraud.signals`` policy (engineering
 defaults). The full fraud engine with cases and scoring is P8.
@@ -187,10 +192,10 @@ class FraudSignalService:
             await session.execute(_PAIR_COUNT, {**pair, "since": since_pair, "order": order.id})
         ).scalar_one()
         if repeated >= p.repeated_pair_threshold:
-            add("REPEATED_PAIR", "MEDIUM", blocking=True, completed_orders=int(repeated))
+            add("REPEATED_PAIR", "MEDIUM", blocking=False, completed_orders=int(repeated))
         since_reciprocal = now - timedelta(days=p.reciprocal_window_days)
         if (await session.execute(_RECIPROCAL, {**pair, "since": since_reciprocal})).first():
-            add("RECIPROCAL_TRADE", "HIGH", blocking=True)
+            add("RECIPROCAL_TRADE", "HIGH", blocking=False)
         since_circular = now - timedelta(days=p.circular_window_days)
         if (await session.execute(_CIRCULAR, {**pair, "since": since_circular})).first():
             add("CIRCULAR_TRADE", "HIGH", blocking=True)

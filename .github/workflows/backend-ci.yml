@@ -234,9 +234,21 @@ jobs:
       - name: Push and resolve digests
         run: |
           gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
-          for image in backend media; do docker push --quiet "$REGISTRY/$image:$GITHUB_SHA"; done
-          echo "BACKEND=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/backend:$GITHUB_SHA")" >> "$GITHUB_ENV"
-          echo "MEDIA=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/media:$GITHUB_SHA")" >> "$GITHUB_ENV"
+          for image in backend media; do
+            ref="$REGISTRY/$image:$GITHUB_SHA"
+            var=$(echo "$image" | tr '[:lower:]' '[:upper:]')
+            # Tags are immutable: on a rerun after an interrupted push, this commit's image that
+            # already reached the registry is used as it is (same source commit).
+            pushed=$(gcloud artifacts docker images describe "$ref" \
+              --format='value(image_summary.fully_qualified_digest)' 2>/dev/null || true)
+            if [ -n "$pushed" ]; then
+              echo "$ref already in the registry: $pushed"
+              echo "$var=$pushed" >> "$GITHUB_ENV"
+            else
+              docker push --quiet "$ref"
+              echo "$var=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_ENV"
+            fi
+          done
           echo "TAG=c-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
       - name: Migrate (forward-only, before any traffic moves)
         run: |
