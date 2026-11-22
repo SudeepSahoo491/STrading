@@ -146,13 +146,15 @@ module "env" {
   # Owner change request #19: the file is just "STrading.apk" (each new build replaces it; the
   # bucket keeps earlier builds as non-current versions).
   customer_apk_download_url = "https://storage.googleapis.com/${google_storage_bucket.customer_apk_downloads.name}/STrading.apk"
-  # The invite link the app copies: the website, which registers with the code filled in.
-  referral_link_base_url = "https://api-1059947366395.asia-south1.run.app"
-  # The branded website (owner 2026-11-22): Firebase Hosting site + staging.firsttracker.in. The
-  # referral links move to the branded domain only once it is verified and has its certificate.
+  # The invite link the app copies: the website on the branded domain, which registers with the
+  # code filled in (moved from the run.app address on 2026-11-22, once the domain was verified and
+  # had its certificate; the run.app website keeps working for older links).
+  referral_link_base_url = "https://strading.firsttracker.in"
+  # The branded website (owner 2026-11-22): Firebase Hosting site + strading.firsttracker.in (the
+  # owner's chosen name, replacing staging.firsttracker.in the same day).
   website_hosting = {
     site_id       = "strading-staging-web"
-    custom_domain = "staging.firsttracker.in"
+    custom_domain = "strading.firsttracker.in"
   }
   # Off until approved: the public edge, the bootstrap-token secret.
   edge                           = null
