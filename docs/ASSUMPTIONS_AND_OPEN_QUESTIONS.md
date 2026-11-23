@@ -541,8 +541,9 @@ The owner's values and the engineering defaults above are V1 policy choices, not
 - D-043 requires a permanent username at sign-up, so the website form asks for one.
 - The owner's field list did not name it; the owner may decide otherwise.
 
-**Q-075 🟡 (website; waiting for the owner's Telegram link) The Telegram link and the customer APK download.**
-- **D-136:** a premium Telegram button with a soft glow, visibly **disabled**: no link, no handler, and no "available soon" wording. It is enabled only when the owner supplies the real link.
+**Q-075 🟡 (website; Telegram resolved by D-152, the APK download still open) The Telegram link and the customer APK download.**
+- **D-136:** a premium Telegram button with a soft glow, visibly **disabled** until the owner supplies the real link.
+- **D-152 (owner, 2026-11-23):** the owner supplied the link `https://t.me/+nNQZxunrKCE0Y2Zl`; the button is enabled and opens it in a new tab.
 - `STRADING_CUSTOMER_APK_DOWNLOAD_URL` stays unset until a signed customer APK exists (D-089).
 
 **Q-076 🟡 (continuity proven by tests; device checks at first app sign-in still a follow-up) One account across the website and the app.**

@@ -186,7 +186,7 @@ def test_the_page_has_the_required_content() -> None:
         assert promise not in html.lower(), promise
     assert 'src="/site/app-icon.png"' in html
     assert "Join Our Community" in html
-    assert "t.me/" not in html  # no invented Telegram link
+    assert html.count("t.me/") == 1  # only the owner's Telegram link (Q-075)
     assert "telegram.me" not in html.lower()
     assert 'id="reg-password"' in html
     assert 'id="tab-register"' in html
@@ -320,9 +320,9 @@ def test_the_served_files_contain_no_credential_or_internal_detail() -> None:
     }
 
 
-def test_the_telegram_button_is_disabled_until_the_owner_publishes_a_link() -> None:
-    """Q-075 (owner, 2026-11-15): a premium Telegram button, visibly disabled, with no link, no
-    handler and no "available soon" wording until the real community link exists."""
+def test_the_telegram_button_opens_the_owners_community_link() -> None:
+    """Q-075 (owner, 2026-11-23): the Telegram button opens exactly the owner's community link in
+    a new tab, without passing the page (or an invite code in /r/<code>) to Telegram."""
     html = _file("index.html")
     js = _file("site.js")
     section = html[
@@ -330,13 +330,18 @@ def test_the_telegram_button_is_disabled_until_the_owner_publishes_a_link() -> N
             "</section>", html.index('<section class="telegram"')
         )
     ]
-    assert '<button class="tg-button" id="tg-button" type="button" disabled' in section
-    assert "href=" not in section
+    assert (
+        '<a class="tg-button" id="tg-button" href="https://t.me/+nNQZxunrKCE0Y2Zl" '
+        'target="_blank" rel="noopener noreferrer"'
+    ) in section
+    assert section.count("href=") == 1
+    assert "disabled" not in section
     assert "onclick" not in section.lower()
     assert "soon" not in section.lower()
     assert "available soon" not in html.lower()
-    assert "tg-button" not in js  # no click handler or navigation is ever attached
+    assert "tg-button" not in js  # plain link; no script handler
     assert "telegram" not in js.lower()
     css = _file("site.css")
-    assert "cursor: not-allowed" in css
-    assert "pointer-events: none" in css
+    tg_rule = css[css.index(".tg-button {") : css.index("}", css.index(".tg-button {"))]
+    assert "pointer-events: none" not in tg_rule
+    assert "cursor: pointer" in tg_rule
