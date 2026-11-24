@@ -311,3 +311,105 @@ async def test_a_staff_cancellation_stops_the_timer(db_urls: DbUrls) -> None:
             )
             == "REJECTED"
         )
+
+
+# ---- D-153 (owner): SUPER_ADMIN decides an order whose seller window closed ---------------------
+
+
+async def test_super_admin_completes_an_order_after_the_window_closed(db_urls: DbUrls) -> None:
+    from strading.auth.staff import StaffPrincipal  # noqa: PLC0415
+    from strading.payments import review  # noqa: PLC0415
+    from tests.integration.db_helpers import database  # noqa: PLC0415
+
+    async with p6_env(db_urls) as env:
+        seller, buyer, order_id, row = await _awaiting_seller(env)
+        seller_id = await user_id(db_urls, seller.public_id)
+        buyer_id = await user_id(db_urls, buyer.public_id)
+        await _clock_back(env, row["id"], 65)
+        await run_jobs(db_urls)
+        assert await _cases(env, row["id"]) == [("OPEN", ["SELLER_EVIDENCE_WINDOW_CLOSED"])]
+        async with database(db_urls.admin) as admin, admin.transaction() as session:
+            outcome = await review.approve_payment(
+                session,
+                StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
+                order_public_id=order_id,
+                amount_received_paise=PRICE,
+                reason="Buyer paid; seller never answered",
+            )
+        assert outcome.seller_bonus_paise == 0
+        assert (await order_row(env, order_id))["status"] == "COMPLETED"
+        assert await _cases(env, row["id"]) == [
+            ("RESOLVED_VERIFIED", ["SELLER_EVIDENCE_WINDOW_CLOSED"])
+        ]
+        settlement = await scalar(
+            env, "SELECT status FROM ledger.settlements WHERE order_id = :o", {"o": row["id"]}
+        )
+        assert settlement == "COMPLETED"
+        licences = await scalar(
+            env,
+            "SELECT count(*) FROM core.licenses "
+            "WHERE original_order_id = :o AND grantee_user_id = :b",
+            {"o": row["id"], "b": buyer_id},
+        )
+        assert licences == 1
+        # The buyer gets the purchase reward; the seller no sale reward and no recovery.
+        entries = await execute(
+            db_urls.migrator,
+            "SELECT user_id, entry_type FROM ledger.reward_ledger WHERE source_order_id = :o",
+            {"o": row["id"]},
+        )
+        assert [(r[0], r[1]) for r in entries] == [(buyer_id, "PURCHASE_REWARD")]
+        rules = [event[0] for event in await _events(env, seller_id)]
+        assert "RECOVERY_SALE" not in rules
+        assert rules[:2] == ["SELLER_EVIDENCE_12H", "SELLER_EVIDENCE_48H"]  # penalties kept
+        audit = await scalar(
+            env,
+            "SELECT after_snapshot->>'seller_evidence_waived' FROM audit.audit_logs "
+            "WHERE action = 'payment.approved_by_staff' AND resource_id = :o",
+            {"o": order_id},
+        )
+        assert audit == "true"
+
+
+async def test_before_the_window_closes_an_order_cannot_be_approved(db_urls: DbUrls) -> None:
+    from strading.auth.staff import StaffPrincipal  # noqa: PLC0415
+    from strading.core.errors import AppError  # noqa: PLC0415
+    from strading.payments import review  # noqa: PLC0415
+    from tests.integration.db_helpers import database  # noqa: PLC0415
+
+    async with p6_env(db_urls) as env:
+        _, _, order_id, row = await _awaiting_seller(env)
+        await _clock_back(env, row["id"], 20)  # late window still open
+        await run_jobs(db_urls)
+        with pytest.raises(AppError):
+            async with database(db_urls.admin) as admin, admin.transaction() as session:
+                await review.approve_payment(
+                    session,
+                    StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
+                    order_public_id=order_id,
+                    amount_received_paise=PRICE,
+                    reason="Too early",
+                )
+        assert (await order_row(env, order_id))["status"] == "AWAITING_SELLER_EVIDENCE"
+
+
+async def test_super_admin_can_reject_an_order_after_the_window_closed(db_urls: DbUrls) -> None:
+    from strading.auth.staff import StaffPrincipal  # noqa: PLC0415
+    from strading.payments import review  # noqa: PLC0415
+    from tests.integration.db_helpers import database  # noqa: PLC0415
+
+    async with p6_env(db_urls) as env:
+        _, _, order_id, row = await _awaiting_seller(env)
+        await _clock_back(env, row["id"], 65)
+        await run_jobs(db_urls)
+        async with database(db_urls.admin) as admin, admin.transaction() as session:
+            await review.reject_payment(
+                session,
+                StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
+                order_public_id=order_id,
+                reason="No payment proof",
+            )
+        assert (await order_row(env, order_id))["status"] == "REJECTED"
+        assert await _cases(env, row["id"]) == [
+            ("RESOLVED_REJECTED", ["SELLER_EVIDENCE_WINDOW_CLOSED"])
+        ]

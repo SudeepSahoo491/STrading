@@ -58,14 +58,15 @@ REMAINING_LABEL: Final = "Remaining selling capacity"
 _EVENTS = """
 WITH ev AS (
     SELECT l.created_at AS at, o.public_id || '#1' AS k, 'BUY' AS type, 'BUY' AS category,
-           l.principal_value_paise AS amount, o.public_id AS ref, p.title AS title
+           l.principal_value_paise AS amount, o.public_id AS ref, p.title AS title,
+           CAST(NULL AS text) AS note
     FROM ledger.resale_capacity_lots l
     JOIN core.orders o ON o.id = l.source_order_id
     JOIN core.products p ON p.id = o.product_id
     WHERE l.user_id = :u
     UNION ALL
     SELECT l.created_at, o.public_id || '#2', 'PURCHASE_REWARD', 'REWARD',
-           l.reward_value_paise, o.public_id, p.title
+           l.reward_value_paise, o.public_id, p.title, NULL
     FROM ledger.resale_capacity_lots l
     JOIN core.orders o ON o.id = l.source_order_id
     JOIN core.products p ON p.id = o.product_id
@@ -99,7 +100,7 @@ WITH ev AS (
                WHEN 'REFERRAL_COMMISSION' THEN 'COMMISSION'
                ELSE 'SYSTEM'
            END,
-           a.amount_paise, COALESCE(ro.public_id, a.public_id), rp.title
+           a.amount_paise, COALESCE(ro.public_id, a.public_id), rp.title, a.user_note
     FROM ledger.resale_capacity_adjustments a
     -- D-147, D-150: a purchase without a lot names its order and product in its price and
     -- reward rows, exactly like a lot's two rows.
@@ -109,14 +110,14 @@ WITH ev AS (
     WHERE a.user_id = :u
     UNION ALL
     SELECT r.created_at, li.public_id || '#1', 'LISTED', 'SELL', -r.reserved_paise,
-           li.public_id, p.title
+           li.public_id, p.title, NULL
     FROM ledger.resale_capacity_reservations r
     JOIN core.listings li ON li.id = r.listing_id
     JOIN core.products p ON p.id = li.product_id
     WHERE r.user_id = :u
     UNION ALL
     SELECT c.created_at, li.public_id || '#2', 'LISTING_RETURNED', 'SYSTEM', r.reserved_paise,
-           li.public_id, p.title
+           li.public_id, p.title, NULL
     FROM ledger.resale_capacity_reservation_closures c
     JOIN ledger.resale_capacity_reservations r ON r.id = c.reservation_id
     JOIN core.listings li ON li.id = r.listing_id
@@ -129,7 +130,7 @@ WITH ev AS (
            r.reserved_paise - COALESCE((SELECT SUM(x.consumed_amount_paise)
                                         FROM ledger.resale_capacity_consumptions x
                                         WHERE x.reservation_id = r.id), 0),
-           li.public_id, p.title
+           li.public_id, p.title, NULL
     FROM ledger.resale_capacity_reservation_closures c
     JOIN ledger.resale_capacity_reservations r ON r.id = c.reservation_id
     JOIN core.listings li ON li.id = r.listing_id
@@ -139,7 +140,7 @@ WITH ev AS (
     SELECT ev.*, SUM(amount) OVER (ORDER BY at, k ROWS UNBOUNDED PRECEDING) AS remaining
     FROM ev WHERE amount <> 0
 )
-SELECT at, k, type, category, amount, ref, title, remaining FROM running
+SELECT at, k, type, category, amount, ref, title, note, remaining FROM running
 WHERE (CASE WHEN amount > 0 THEN 'INCOME' ELSE 'EXPENSE' END) = :side
   AND (:category = 'ALL' OR category = :category)
   AND (CAST(:after_at AS timestamptz) IS NULL
@@ -169,7 +170,9 @@ _DESCRIPTIONS: Final[dict[str, str]] = {
 }
 
 
-def _describe(kind: str, title: str | None) -> str:
+def _describe(kind: str, title: str | None, note: str | None = None) -> str:
+    if note:  # D-153: SUPER_ADMIN's message for this balance update
+        return f"Update from STrading: {note}"
     return _DESCRIPTIONS.get(kind, "Selling-capacity entry").format(title=title or "your item")
 
 
@@ -237,7 +240,7 @@ async def balance_record_for(
                 event_id=row.k,
                 type=row.type,
                 category=row.category,
-                description=_describe(row.type, row.title),
+                description=_describe(row.type, row.title, row.note),
                 reference=row.ref,
                 amount=money_out(int(row.amount)),
                 signed_amount=_signed(int(row.amount)),

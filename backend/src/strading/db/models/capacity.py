@@ -170,6 +170,11 @@ class CapacityAdjustment(Base):
         CheckConstraint("amount_paise <> 0", name="amount_not_zero"),
         CheckConstraint("adjustment_kind IN ('DELTA', 'SET_TO_TARGET')", name="kind"),
         CheckConstraint("char_length(btrim(reason)) BETWEEN 1 AND 2000", name="reason_present"),
+        # D-153: SUPER_ADMIN's optional message for the user, shown in the Balance Record.
+        CheckConstraint(
+            "user_note IS NULL OR length(btrim(user_note)) BETWEEN 1 AND 500",
+            name="user_note_length",
+        ),
         CheckConstraint("actor_type IN ('ADMIN', 'SYSTEM')", name="actor_type"),
         CheckConstraint(
             "(actor_type = 'ADMIN') = (admin_id IS NOT NULL)", name="admin_iff_admin_actor"
@@ -202,6 +207,7 @@ class CapacityAdjustment(Base):
     amount_paise: Mapped[int] = mapped_column(BigInteger)
     adjustment_kind: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str] = mapped_column(Text)
+    user_note: Mapped[str | None] = mapped_column(Text)  # D-153
     actor_type: Mapped[str] = mapped_column(String(16), server_default="ADMIN")
     admin_id: Mapped[str | None] = mapped_column(String(32))
     source_type: Mapped[str | None] = mapped_column(String(32))

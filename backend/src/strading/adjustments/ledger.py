@@ -27,7 +27,7 @@ async def record_adjustment(  # noqa: PLR0913 - the §37 fields, all keyword-onl
     user_id: uuid.UUID,
     adjustment_type: str,
     amount_paise: int | None,
-    case_ref: str,
+    case_ref: str | None,
     reason: str,
     staff_id: str,
     old: dict[str, Any],

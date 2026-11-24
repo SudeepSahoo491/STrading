@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:strading_super_admin/core/session.dart';
@@ -587,8 +588,14 @@ void main() {
       await tester.tap(find.text('Look up'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Amount (₹)'), '1000');
-      await tester.enterText(find.widgetWithText(TextField, 'Case or ticket ID'), 'TKT-12345678');
-      await tester.enterText(find.widgetWithText(TextField, 'Reason'), 'Correction.');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Case or ticket ID (optional)'),
+        'TKT-12345678',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Message for the user (optional)'),
+        'Correction.',
+      );
       await tester.tap(find.text('Review adjustment'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Result: ₹3,154'), findsOneWidget);
@@ -599,6 +606,8 @@ void main() {
       final body = jsonDecode(posts.single.body) as Map<String, dynamic>;
       expect(body['kind'], 'DELTA');
       expect(body['amount_paise'], 100000);
+      expect(body['case_id'], 'TKT-12345678');
+      expect(body['reason'], 'Correction.');
       expect(posts.single.headers['Idempotency-Key'], isNotEmpty);
       expect(find.text('Recorded by the server'), findsOneWidget);
     });
@@ -884,6 +893,42 @@ void main() {
       );
       expect(find.byType(DataTable), findsNothing);
       expect(find.text('USR-AAAAAAAAAAAA'), findsOneWidget);
+    });
+
+    testWidgets('a public ID has a copy button that copies it (D-153)', (tester) async {
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final session = await signedIn(
+        api({
+          '/v1/admin/users': {
+            'items': [_user],
+          },
+        }),
+      );
+      await pumpPage(
+        tester,
+        ScreenPage(spec: screenById('users'), services: AppServices(session)),
+        size: phone,
+      );
+      await tester.tap(find.byTooltip('Copy USR-AAAAAAAAAAAA'));
+      await tester.pump();
+      expect(copied, ['USR-AAAAAAAAAAAA']);
+      expect(find.text('Copied USR-AAAAAAAAAAAA'), findsOneWidget);
+      expect(isCopyableId('ORD-BHQE382SD265'), isTrue);
+      expect(isCopyableId('ACTIVE'), isFalse);
     });
 
     testWidgets('a wide layout uses a table', (tester) async {

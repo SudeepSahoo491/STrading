@@ -98,6 +98,7 @@ def test_every_revision_is_reversible(empty_database_url: str) -> None:
         "0031_device_keys",
         "0032_purchase_reward_capacity",
         "0033_purchase_price_capacity",
+        "0034_adjustment_user_note",
     ]
     for revision in revisions:
         command.upgrade(config, revision)

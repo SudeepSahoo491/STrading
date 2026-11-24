@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from strading.adjustments.ledger import record_adjustment
 from strading.audit.writer import record_audit
 from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
+from strading.core.envelope import money_out
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import uuid7
 from strading.db.models.evidence import Payment, PaymentEvidenceSubmission
@@ -613,7 +614,12 @@ async def settle_obligation(
         raise AppError(ErrorCode.NOT_FOUND)
     before = await obligation_balance(session, user_id)
     if before + amount > 0:
-        raise AppError(ErrorCode.CONFLICT_STATE, "A settlement covers at most what is owed.")
+        owed = money_out(max(-before, 0)).display
+        raise AppError(
+            ErrorCode.CONFLICT_STATE,
+            f"This user owes {owed} on refunds, so a settlement can be at most {owed}. To change "
+            "a user's balance, use Record an Adjustment.",
+        )
     entry = await insert_with_public_id(
         session,
         "OBL",

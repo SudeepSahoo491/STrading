@@ -1335,7 +1335,9 @@ final List<ScreenSpec> screens = [
     'Record an Adjustment',
     capability: 'adjustments.read',
     group: _control,
-    note: 'Method 1. Selling capacity is a listing limit, not cash.',
+    note:
+        'Method 1. Selling capacity is a listing limit, not cash. A message, if you write one, '
+        'is shown to the user with this change.',
     lists: [
       ListSpec(
         'Adjustments',
@@ -1362,8 +1364,9 @@ final List<ScreenSpec> screens = [
             required: true,
           ),
           FieldSpec('amount_paise', 'Amount (₹)', kind: FieldKind.signedMoney, required: true),
-          FieldSpec('case_id', 'Case or ticket ID', required: true),
-          reason,
+          // D-153 (owner): both optional; the message is shown to the user in their history.
+          FieldSpec('case_id', 'Case or ticket ID (optional)'),
+          FieldSpec('reason', 'Message for the user (optional)', kind: FieldKind.multiline),
         ],
       ),
       ActionSpec(
