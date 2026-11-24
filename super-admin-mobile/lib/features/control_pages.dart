@@ -317,12 +317,11 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
     final amount = parseRupees(_amount.text);
     final reference = _case.text.trim();
     final reason = _reason.text.trim();
+    // D-153 (owner): the case ID and the message are optional.
     final String? problem = amount == null || (_kind == 'DELTA' && amount == 0)
         ? 'Enter an amount like 1250.50.'
-        : reference.length < 8
-        ? 'Enter the case or ticket ID.'
-        : reason.isEmpty
-        ? 'Enter a reason.'
+        : reference.isNotEmpty && reference.length < 8
+        ? 'Check the case or ticket ID, or leave it empty.'
         : null;
     if (problem != null) {
       setState(() => _error = problem);
@@ -341,8 +340,8 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
           'Recorded capacity now: ${displayValue(capacity['recorded_total'])}\n'
           '${_kind == 'DELTA' ? 'Change' : 'Set to'}: ${formatPaise(signed)}\n'
           'Result: ${formatPaise(result)}\n'
-          'Case: $reference\n\n'
-          'Reason: $reason\n\n'
+          'Case: ${reference.isEmpty ? 'none' : reference}\n\n'
+          '${reason.isEmpty ? 'No message: the user sees only the amount.' : 'Message for the user: $reason'}\n\n'
           'This is permanent history. The user sees it in their Balance Record.',
     );
     if (!yes) return;
@@ -350,8 +349,8 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
       'user_id': target['user_id'],
       'kind': _kind,
       'amount_paise': signed,
-      'case_id': reference,
-      'reason': reason,
+      if (reference.isNotEmpty) 'case_id': reference,
+      if (reason.isNotEmpty) 'reason': reason,
     };
     setState(() {
       _busy = true;
@@ -447,20 +446,20 @@ class _AdjustmentFormState extends State<_AdjustmentForm> {
               const SizedBox(height: Space.md),
               TextField(
                 controller: _case,
-                decoration: const InputDecoration(labelText: 'Case or ticket ID'),
+                decoration: const InputDecoration(labelText: 'Case or ticket ID (optional)'),
               ),
               const SizedBox(height: Space.md),
               TextField(
                 controller: _reason,
                 minLines: 2,
                 maxLines: 4,
-                maxLength: 2000,
-                decoration: const InputDecoration(labelText: 'Reason'),
+                maxLength: 500,
+                decoration: const InputDecoration(labelText: 'Message for the user (optional)'),
               ),
               Text(
                 'Selling capacity is a listing limit, never cash. A recorded adjustment appears '
-                'in the user\'s Balance Record. To make a private change, open the user and '
-                'select their selling capacity.',
+                'in the user\'s Balance Record, with your message if you write one. To make a '
+                'private change, open the user and select their selling capacity.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: Space.md),

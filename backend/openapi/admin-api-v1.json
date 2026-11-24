@@ -328,10 +328,16 @@
             "type": "integer"
           },
           "case_id": {
-            "maxLength": 20,
-            "minLength": 8,
-            "title": "Case Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
           },
           "kind": {
             "enum": [
@@ -342,10 +348,16 @@
             "type": "string"
           },
           "reason": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "user_id": {
             "maxLength": 20,
@@ -357,9 +369,7 @@
         "required": [
           "user_id",
           "kind",
-          "amount_paise",
-          "case_id",
-          "reason"
+          "amount_paise"
         ],
         "title": "AdjustmentIn",
         "type": "object"
@@ -415,8 +425,15 @@
             ]
           },
           "case_ref": {
-            "title": "Case Ref",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Ref"
           },
           "created_at": {
             "format": "date-time",

@@ -37,8 +37,9 @@ function NormalAdjustments() {
     <section className="panel">
       <h2>Normal Balance/Capacity Adjustments (Method 1)</h2>
       <p className="small">
-        Each adjustment is recorded with its case and reason, appears in this history and in the
-        user's Balance Record. Hiding only removes it from these admin views.
+        Each adjustment is recorded, appears in this history and in the user's Balance Record.
+        The case ID and the message are optional; a message is shown to the user with that row
+        (D-153). Hiding only removes it from these admin views.
       </p>
       <ActionForm
         label="Record an adjustment"
@@ -48,8 +49,8 @@ function NormalAdjustments() {
           { name: "user_id", label: "User ID", required: true },
           { name: "kind", label: "Kind", type: "select", options: ["DELTA", "SET_TO_TARGET"], required: true },
           { name: "amount_paise", label: "Amount (paise; signed for DELTA)", type: "number", required: true },
-          { name: "case_id", label: "Case or ticket ID", required: true },
-          REASON,
+          { name: "case_id", label: "Case or ticket ID (optional)" },
+          { name: "reason", label: "Message for the user (optional)", type: "textarea" },
         ]}
         onDone={() => setTick((n) => n + 1)}
       />
