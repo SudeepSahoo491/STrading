@@ -314,7 +314,6 @@ async def test_a_staff_cancellation_stops_the_timer(db_urls: DbUrls) -> None:
 
 
 # ---- D-153 (owner): SUPER_ADMIN decides an order whose seller window closed ---------------------
-SUPER = ("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"}))
 
 
 async def test_super_admin_completes_an_order_after_the_window_closed(db_urls: DbUrls) -> None:
@@ -332,7 +331,7 @@ async def test_super_admin_completes_an_order_after_the_window_closed(db_urls: D
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             outcome = await review.approve_payment(
                 session,
-                StaffPrincipal(*SUPER),
+                StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
                 order_public_id=order_id,
                 amount_received_paise=PRICE,
                 reason="Buyer paid; seller never answered",
@@ -386,7 +385,7 @@ async def test_before_the_window_closes_an_order_cannot_be_approved(db_urls: DbU
             async with database(db_urls.admin) as admin, admin.transaction() as session:
                 await review.approve_payment(
                     session,
-                    StaffPrincipal(*SUPER),
+                    StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
                     order_public_id=order_id,
                     amount_received_paise=PRICE,
                     reason="Too early",
@@ -406,7 +405,7 @@ async def test_super_admin_can_reject_an_order_after_the_window_closed(db_urls: 
         async with database(db_urls.admin) as admin, admin.transaction() as session:
             await review.reject_payment(
                 session,
-                StaffPrincipal(*SUPER),
+                StaffPrincipal("ADM-SUPER0000001", frozenset({"SUPER_ADMIN"})),
                 order_public_id=order_id,
                 reason="No payment proof",
             )
