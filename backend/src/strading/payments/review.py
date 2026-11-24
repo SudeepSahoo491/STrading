@@ -32,7 +32,12 @@ from strading.audit.writer import record_audit
 from strading.auth.staff import SUPER_ADMIN_ONLY, StaffPrincipal, StaffRole, require_staff_role
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
-from strading.db.models.evidence import PaymentReviewCase, TransactionVerificationRecord
+from strading.db.models.evidence import (
+    PaymentEvidenceSubmission,
+    PaymentReviewCase,
+    PaymentVerificationEvent,
+    TransactionVerificationRecord,
+)
 from strading.db.models.orders import Order, OrderCancellation
 from strading.listings.capacity import CapacityError
 from strading.ops.outbox import enqueue_event
@@ -46,7 +51,11 @@ from strading.payments.finalization import (
     FinalizationRequest,
     finalize,
 )
-from strading.payments.verification import open_review_case, request_review
+from strading.payments.verification import (
+    SELLER_WINDOW_CLOSED,
+    open_review_case,
+    request_review,
+)
 
 # D-062 item 4 (Q-038): who may decide; support agents may only request evidence.
 DECISION_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
@@ -85,6 +94,43 @@ async def _close_case(session: AsyncSession, order_id: uuid.UUID, status: str, r
     )
 
 
+async def _seller_window_closed_without_evidence(session: AsyncSession, order: Order) -> bool:
+    """D-153 (owner): the seller's late window closed (D-119) and the seller never sent evidence
+    that was accepted, while the order still waits for it."""
+    if order.status != "AWAITING_SELLER_EVIDENCE":
+        return False
+    closed = await session.execute(
+        select(PaymentVerificationEvent.id).where(
+            PaymentVerificationEvent.order_id == order.id,
+            PaymentVerificationEvent.event_type == SELLER_WINDOW_CLOSED,
+        )
+    )
+    if closed.first() is None:
+        return False
+    seller = await session.execute(
+        select(PaymentEvidenceSubmission.id).where(
+            PaymentEvidenceSubmission.order_id == order.id,
+            PaymentEvidenceSubmission.role == "SELLER",
+            PaymentEvidenceSubmission.status == "ACCEPTED",
+        )
+    )
+    return seller.first() is None
+
+
+async def _bring_closed_window_to_review(
+    session: AsyncSession, order: Order, staff: StaffPrincipal
+) -> bool:
+    """D-153: SUPER_ADMIN decides an order whose seller window closed without evidence. The order
+    moves through the D-055 table (``VERIFYING`` then ``UNDER_REVIEW``; the frozen settlement
+    stays frozen) so the usual decisions apply. Returns whether it did."""
+    if not await _seller_window_closed_without_evidence(session, order):
+        return False
+    for target in ("VERIFYING", "UNDER_REVIEW"):
+        await move_order(session, order, target, actor=staff.actor, reason="SELLER_WINDOW_CLOSED")
+        await session.refresh(order)
+    return True
+
+
 async def approve_payment(
     session: AsyncSession,
     principal: object,
@@ -96,8 +142,17 @@ async def approve_payment(
     staff: StaffPrincipal = require_staff_role(principal, DECISION_ROLES)
     reason = _reason(reason)
     order = await _order(session, order_public_id)
+    # D-153 (owner, amends D-059): after the seller's window closed without evidence, SUPER_ADMIN
+    # may still complete the order; the seller then gets no sale reward and no recovery.
+    waived = await _bring_closed_window_to_review(session, order, staff)
     if order.status != "UNDER_REVIEW":
-        raise AppError(ErrorCode.CONFLICT_STATE, "Only an order under review can be approved.")
+        if order.status == "FROZEN":
+            raise AppError(ErrorCode.CONFLICT_STATE, "Unfreeze the order before approving it.")
+        raise AppError(
+            ErrorCode.CONFLICT_STATE,
+            "This order can be approved only when it is under review or after the seller's "
+            "evidence window has closed.",
+        )
     if amount_received_paise < order.amount_paise:
         # D-058 item e: an underpayment is never verified; request evidence or reject.
         raise AppError(
@@ -114,6 +169,7 @@ async def approve_payment(
                     amount_received_paise=amount_received_paise,
                     staff_id=staff.staff_id,
                     adapter="MANUAL_REVIEW",
+                    seller_evidence_waived=waived,
                 ),
             )
     except FinalizationBlockedError as blocked:
@@ -128,7 +184,7 @@ async def approve_payment(
         action="payment.approved_by_staff",
         resource_type="order",
         resource_id=order.public_id,
-        after={"amount_received_paise": amount_received_paise},
+        after={"amount_received_paise": amount_received_paise, "seller_evidence_waived": waived},
         reason=reason,
     )
     return outcome
@@ -140,6 +196,7 @@ async def reject_payment(
     staff: StaffPrincipal = require_staff_role(principal, DECISION_ROLES)
     reason = _reason(reason)
     order = await _order(session, order_public_id)
+    await _bring_closed_window_to_review(session, order, staff)  # D-153
     if order.status not in {"UNDER_REVIEW", "FROZEN"}:
         raise AppError(ErrorCode.CONFLICT_STATE, "Only an order under review can be rejected.")
     await session.execute(

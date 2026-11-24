@@ -36,6 +36,8 @@ from strading.support.uploads import public_id
 
 ADJUSTMENT_ROLES: Final[frozenset[StaffRole]] = SUPER_ADMIN_ONLY  # D-080
 _CASE_PREFIXES: Final = ("CASE", "TKT", "RFD")
+USER_NOTE_MAX: Final = 500
+DEFAULT_REASON: Final = "Balance updated by SUPER_ADMIN (no message)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,16 +48,17 @@ class CapacityChange:
     new_total_paise: int
 
 
-async def write_capacity_adjustment(
+async def write_capacity_adjustment(  # noqa: PLR0913 - the §37 fields, keyword-only
     session: AsyncSession,
     staff: StaffPrincipal,
     *,
     user_id: uuid.UUID,
     amount_paise: int,
-    case_ref: str,
+    case_ref: str | None,
     reason: str,
     kind: str = "DELTA",
     lot_id: uuid.UUID | None = None,
+    user_note: str | None = None,
     refund_case_id: uuid.UUID | None = None,
     order_id: uuid.UUID | None = None,
 ) -> CapacityChange:
@@ -76,6 +79,7 @@ async def write_capacity_adjustment(
             amount_paise=amount_paise,
             adjustment_kind=kind,
             reason=reason,
+            user_note=user_note,
             actor_type="ADMIN",
             admin_id=staff.staff_id,
             old_derived_paise=old_total,
@@ -118,20 +122,27 @@ async def adjust_capacity(
     user_public_id: str,
     kind: Literal["DELTA", "SET_TO_TARGET"],
     amount_paise: int,
-    case_ref: str,
-    reason: str,
+    case_ref: str | None = None,
+    reason: str | None = None,
 ) -> str:
     """A standalone staff correction of a user's resale capacity (§35: for example after a
     verified payment failure or pricing dispute). ``amount_paise`` is the delta for ``DELTA``
     and the target total for ``SET_TO_TARGET``. Returns the §37 adjustment's public ID."""
     staff = require_staff_role(principal, ADJUSTMENT_ROLES)
-    reason = reason.strip()
-    if not reason or len(reason) > 2000:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "An adjustment needs a reason.")
-    prefix = case_ref.split("-", 1)[0]
-    if prefix not in _CASE_PREFIXES:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "An adjustment names its case or ticket.")
-    case_ref = public_id(case_ref, prefix)
+    # D-153 (owner): the case and the message are optional. A message is shown to the user with
+    # this row in their Balance Record; without one the row shows only the amount.
+    note = (reason or "").strip() or None
+    if note is not None and len(note) > USER_NOTE_MAX:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR, f"The message can be at most {USER_NOTE_MAX} characters."
+        )
+    reason = note or DEFAULT_REASON
+    case_ref = (case_ref or "").strip() or None
+    if case_ref is not None:
+        prefix = case_ref.split("-", 1)[0]
+        if prefix not in _CASE_PREFIXES:
+            raise AppError(ErrorCode.VALIDATION_ERROR, "An adjustment names its case or ticket.")
+        case_ref = public_id(case_ref, prefix)
     user_id = (
         await session.execute(
             select(User.id).where(User.public_id == public_id(user_public_id, "USR"))
@@ -151,5 +162,6 @@ async def adjust_capacity(
         kind=kind,
         case_ref=case_ref,
         reason=reason,
+        user_note=note,
     )
     return change.adjustment_public_id

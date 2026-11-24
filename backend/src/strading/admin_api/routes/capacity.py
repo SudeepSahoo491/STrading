@@ -68,7 +68,7 @@ class AdjustmentOut(StrictModel):
     adjustment_type: str
     kind: str
     amount: MoneyOut | None
-    case_ref: str
+    case_ref: str | None
     reason: str
     staff_id: str
     old_derived: dict[str, Any]
@@ -86,8 +86,9 @@ class AdjustmentIn(StrictModel):
     user_id: Annotated[str, Field(min_length=8, max_length=20)]
     kind: Literal["DELTA", "SET_TO_TARGET"]
     amount_paise: Amount
-    case_id: Annotated[str, Field(min_length=8, max_length=20)]
-    reason: Reason
+    # D-153 (owner): both optional. ``reason`` is the message shown to the user.
+    case_id: Annotated[str, Field(max_length=20)] | None = None
+    reason: Annotated[str, Field(max_length=500)] | None = None
 
 
 class AdjustmentCreated(StrictModel):

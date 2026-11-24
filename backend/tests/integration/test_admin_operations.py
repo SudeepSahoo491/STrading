@@ -798,3 +798,25 @@ async def test_report_detail_shows_what_super_admin_needs(db_urls: DbUrls) -> No
         db_urls, "SELECT count(*) FROM audit.audit_logs WHERE action = 'attachment.viewed'"
     )
     assert viewed == 1
+
+
+async def test_method_1_without_a_case_and_with_an_optional_message(db_urls: DbUrls) -> None:
+    """D-153 (owner): the case ID and the message are optional. A message is shown to the user
+    with that row; without one the row shows only the standard description and the amount."""
+    async with both(db_urls) as (consumer, _env, boss, _creds):
+        user = await consumer.member("nocase")
+        silent = {"user_id": user.public_id, "kind": "DELTA", "amount_paise": 700 * RUPEE}
+        await boss.ok("post", "/v1/admin/adjustments", silent, status=201, headers=_key())
+        noted = {**silent, "amount_paise": 300 * RUPEE, "reason": "Payment stuck; added back"}
+        await boss.ok("post", "/v1/admin/adjustments", noted, status=201, headers=_key())
+        income = await _record(consumer, user, "side=INCOME&category=SYSTEM")
+        assert [(row["description"], row["amount"]["amount_paise"]) for row in income["items"]] == [
+            ("Update from STrading: Payment stuck; added back", 300 * RUPEE),
+            ("Selling-capacity correction", 700 * RUPEE),
+        ]
+        history = await boss.ok("get", f"/v1/admin/adjustments?user_id={user.public_id}")
+        assert [row["case_ref"] for row in history["items"]] == [None, None]
+        # A case, when given, must still be a real case or ticket reference.
+        bad = {**silent, "case_id": "XYZ-123456789012"}
+        refused = await boss.post("/v1/admin/adjustments", bad, headers=_key())
+        assert refused.status_code == 422

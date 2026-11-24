@@ -3,8 +3,40 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'theme.dart';
+
+// ---- copy (owner, D-153) ------------------------------------------------------------------------
+/// A STrading public ID (`USR-…`, `ORD-…`, `CASE-…`, `TKT-…`, …).
+final RegExp _publicId = RegExp(r'^[A-Z]{2,5}-[0-9A-Z]{8,20}$');
+
+/// Whether a value is a public ID the Super Admin can copy.
+bool isCopyableId(Object? value) => value is String && _publicId.hasMatch(value.trim());
+
+/// Copies [value] to the clipboard and confirms it.
+Future<void> copyValue(BuildContext context, String value) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  await Clipboard.setData(ClipboardData(text: value.trim()));
+  messenger?.showSnackBar(
+    SnackBar(content: Text('Copied ${value.trim()}'), duration: const Duration(seconds: 2)),
+  );
+}
+
+/// A small copy button shown next to every public ID.
+class CopyButton extends StatelessWidget {
+  const CopyButton(this.value, {super.key});
+
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    icon: const Icon(Icons.copy_rounded, size: 18),
+    tooltip: 'Copy ${value.trim()}',
+    visualDensity: VisualDensity.compact,
+    onPressed: () => copyValue(context, value),
+  );
+}
 
 // ---- formatting ---------------------------------------------------------------------------------
 String labelOf(String key) {
@@ -450,6 +482,13 @@ class _Field extends StatelessWidget {
       const SizedBox(height: 2),
       if (statusKeys.contains(name) && value is String)
         StatusBadge(value! as String)
+      else if (isCopyableId(value))
+        Row(
+          children: [
+            Flexible(child: SelectableText(displayField(name, value))),
+            CopyButton(value! as String),
+          ],
+        )
       else
         SelectableText(displayField(name, value)),
     ],
@@ -588,10 +627,12 @@ class _RecordTableState extends State<RecordTable> {
 
   Widget _cell(String column, Object? value) {
     if (statusKeys.contains(column) && value is String) return StatusBadge(value);
-    return ConstrainedBox(
+    final text = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 240),
       child: Text(displayField(column, value), maxLines: 2, overflow: TextOverflow.ellipsis),
     );
+    if (!isCopyableId(value)) return text;
+    return Row(mainAxisSize: MainAxisSize.min, children: [text, CopyButton(value! as String)]);
   }
 
   Widget _table(double width) {
@@ -672,19 +713,35 @@ class _RecordTableState extends State<RecordTable> {
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
+                  if (isCopyableId(row[first])) CopyButton(row[first] as String),
                   for (final column in badge.take(1)) StatusBadge(row[column] as String),
                 ],
               ),
               for (final column in rest)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    '${labelOf(column)}: ${displayField(column, row[column])}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+                if (isCopyableId(row[column]))
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${labelOf(column)}: ${displayField(column, row[column])}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      CopyButton(row[column] as String),
+                    ],
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      '${labelOf(column)}: ${displayField(column, row[column])}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
-                ),
             ],
           ),
         ),

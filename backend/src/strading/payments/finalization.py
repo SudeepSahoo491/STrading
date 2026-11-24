@@ -94,6 +94,9 @@ class FinalizationRequest:
     staff_id: str | None = None
     adapter: Literal["EVIDENCE_MATCH", "MANUAL_REVIEW"] = "EVIDENCE_MATCH"
     matcher_version: str | None = None
+    # D-153 (owner): SUPER_ADMIN completes an order whose seller window closed without the
+    # seller's evidence. Staff only; the seller then gets no sale reward and no recovery.
+    seller_evidence_waived: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +109,9 @@ class FinalizationOutcome:
     overpayment_paise: int
 
 
-async def _accepted_utr(session: AsyncSession, order_id: uuid.UUID) -> str:
+async def _accepted_utr(
+    session: AsyncSession, order_id: uuid.UUID, *, seller_waived: bool = False
+) -> str:
     rows = (
         await session.execute(
             select(PaymentEvidenceSubmission.role, PaymentEvidenceSubmission.utr_normalized).where(
@@ -116,8 +121,9 @@ async def _accepted_utr(session: AsyncSession, order_id: uuid.UUID) -> str:
         )
     ).all()
     roles = {row.role: row.utr_normalized for row in rows}
-    if "BUYER" not in roles or "SELLER" not in roles:
-        # D-059 item a: never complete without the seller's (and the buyer's) evidence.
+    if "BUYER" not in roles or ("SELLER" not in roles and not seller_waived):
+        # D-059 item a: never complete without the seller's (and the buyer's) evidence, except
+        # a SUPER_ADMIN decision after the seller's window closed (D-153).
         raise FinalizationBlockedError("EVIDENCE_NOT_ACCEPTED")
     return str(roles["BUYER"])
 
@@ -145,7 +151,9 @@ async def _check_preconditions(
     already = await session.execute(select(Payment.id).where(Payment.order_id == order.id))
     if already.first() is not None:
         raise FinalizationBlockedError("ALREADY_FINALIZED")
-    utr = await _accepted_utr(session, order.id)
+    if request.seller_evidence_waived and request.verified_by != "STAFF":
+        raise FinalizationBlockedError("SELLER_EVIDENCE_REQUIRED")
+    utr = await _accepted_utr(session, order.id, seller_waived=request.seller_evidence_waived)
     if request.amount_received_paise < order.amount_paise:
         raise FinalizationBlockedError("UNDERPAYMENT")
     if (
@@ -361,6 +369,28 @@ async def _reward_entry(
     )
 
 
+def _completion_events(
+    order: Order,
+    licence_public_id: str,
+    purchase_reward: int,
+    seller_bonus: int,
+    *,
+    seller_waived: bool,
+) -> list[tuple[str, dict[str, object]]]:
+    events: list[tuple[str, dict[str, object]]] = [
+        ("order.completed", {"order_id": order.public_id}),
+        ("licence.issued", {"order_id": order.public_id, "license_id": licence_public_id}),
+        ("reward.credited", {"order_id": order.public_id, "amount_paise": purchase_reward}),
+    ]
+    if not seller_waived:
+        # Delivered to the seller's in-app message box as "Bonus for successful selling"
+        # (D-062 item 1). D-153: none when the seller never sent evidence.
+        events.append(
+            ("seller.bonus_credited", {"order_id": order.public_id, "amount_paise": seller_bonus})
+        )
+    return events
+
+
 async def finalize(
     session: AsyncSession, order: Order, request: FinalizationRequest
 ) -> FinalizationOutcome:
@@ -435,6 +465,8 @@ async def finalize(
     )
     snapshot = RewardSnapshot.from_json(order.reward_config_snapshot)
     purchase_reward = snapshot.purchase_reward(order.amount_paise)
+    # D-153: no sale reward for a seller who never sent evidence.
+    seller_bonus = 0 if request.seller_evidence_waived else snapshot.seller_bonus_paise
     await _reward_entry(
         session,
         user_id=order.buyer_user_id,
@@ -446,7 +478,7 @@ async def finalize(
         rate_bps=snapshot.rate_bps,
         fixed_paise=snapshot.fixed_paise,
     )
-    if snapshot.seller_bonus_paise > 0:
+    if seller_bonus > 0:
         await _reward_entry(
             session,
             user_id=order.seller_user_id,
@@ -519,10 +551,10 @@ async def finalize(
         )
     }
     recovered = {}
-    for user_id, rule_code in (
-        (order.buyer_user_id, points.RECOVERY_PURCHASE),
-        (order.seller_user_id, points.RECOVERY_SALE),
-    ):
+    recipients = [(order.buyer_user_id, points.RECOVERY_PURCHASE)]
+    if not request.seller_evidence_waived:  # D-153: no recovery without the seller's evidence
+        recipients.append((order.seller_user_id, points.RECOVERY_SALE))
+    for user_id, rule_code in recipients:
         recovered[rule_code] = await points.award_recovery(
             session,
             user_id=user_id,
@@ -564,16 +596,12 @@ async def finalize(
         actor=actor.actor_id or actor.actor_type,
         detail={"verified_by": request.verified_by},
     )
-    for event_type, payload in (
-        ("order.completed", {"order_id": order.public_id}),
-        ("licence.issued", {"order_id": order.public_id, "license_id": licence_public_id}),
-        ("reward.credited", {"order_id": order.public_id, "amount_paise": purchase_reward}),
-        (
-            # Delivered to the seller's in-app message box as "Bonus for successful selling"
-            # (D-062 item 1; the message box itself is built later).
-            "seller.bonus_credited",
-            {"order_id": order.public_id, "amount_paise": snapshot.seller_bonus_paise},
-        ),
+    for event_type, payload in _completion_events(
+        order,
+        licence_public_id,
+        purchase_reward,
+        snapshot.seller_bonus_paise,
+        seller_waived=request.seller_evidence_waived,
     ):
         await enqueue_event(
             session,
@@ -594,7 +622,8 @@ async def finalize(
             "verified_by": request.verified_by,
             "amount_received_paise": request.amount_received_paise,
             "purchase_reward_paise": purchase_reward,
-            "seller_bonus_paise": snapshot.seller_bonus_paise,
+            "seller_bonus_paise": seller_bonus,
+            "seller_evidence_waived": request.seller_evidence_waived,
             "lot_id": lot_public_id,
             "overpayment_paise": max(overpaid, 0),  # recorded only, never deducted (D-066)
             "referral_commission_id": commission_public_id,
@@ -605,7 +634,7 @@ async def finalize(
         payment_public_id=payment_public_id,
         license_public_id=licence_public_id,
         purchase_reward_paise=purchase_reward,
-        seller_bonus_paise=snapshot.seller_bonus_paise,
+        seller_bonus_paise=seller_bonus,
         lot_public_id=lot_public_id,
         overpayment_paise=max(overpaid, 0),
     )

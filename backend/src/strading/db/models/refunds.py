@@ -203,7 +203,7 @@ class Adjustment(Base):
     refund_case_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.refund_cases.id")
     )
-    case_ref: Mapped[str] = mapped_column(String(20))
+    case_ref: Mapped[str | None] = mapped_column(String(20))  # D-153: optional
     order_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.orders.id")
     )

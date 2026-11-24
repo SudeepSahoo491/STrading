@@ -41,7 +41,7 @@ class AdjustmentRecord:
     adjustment_type: str
     kind: str
     amount_paise: int | None
-    case_ref: str
+    case_ref: str | None
     reason: str
     staff_id: str
     old_derived: dict[str, Any]
