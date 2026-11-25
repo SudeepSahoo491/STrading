@@ -67,8 +67,8 @@
         <fieldset class="after-code" id="reg-details" disabled>
           <label class="field">
             <span class="label">Username</span>
-            <input id="reg-username" name="username" type="text" autocomplete="username" maxlength="30" placeholder="3–30 letters, numbers or _" required>
-            <span class="hint">Your username can't be changed later.</span>
+            <input id="reg-username" name="username" type="text" autocomplete="username" maxlength="30" placeholder="e.g. ravi_123" aria-describedby="reg-username-hint" required>
+            <span class="hint" id="reg-username-hint">3–30 characters. Start with an English letter, then use only letters, numbers or _ (no spaces, dots or other symbols). It can't be changed later.</span>
           </label>
           <label class="field">
             <span class="label">Create password</span>
