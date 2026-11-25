@@ -331,7 +331,7 @@ def test_the_telegram_button_opens_the_owners_community_link() -> None:
         )
     ]
     assert (
-        '<a class="tg-button" id="tg-button" href="https://t.me/+nNQZxunrKCE0Y2Zl" '
+        '<a class="tg-button" id="tg-button" href="https://t.me/+ECFGOe8BAiBiY2M1" '
         'target="_blank" rel="noopener noreferrer"'
     ) in section
     assert section.count("href=") == 1
