@@ -14,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import io.flutter.plugin.common.EventChannel
@@ -82,9 +83,14 @@ class EncryptedChunkDataSource(private val open: () -> ChunkReader, private val 
 @OptIn(UnstableApi::class)
 class SecurePlayer(
     context: Context,
-    private val readers: () -> ChunkReader,
+    private val readers: (() -> ChunkReader)?,
     private val producer: TextureRegistry.SurfaceProducer?,
     private val events: EventChannel,
+    /**
+     * D-155: a Customer Care tutorial video, streamed from its short-lived https link instead of
+     * the protected store. Nothing is cached or saved on the device.
+     */
+    private val streamUri: Uri? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
@@ -121,8 +127,18 @@ class SecurePlayer(
             })
             player.setVideoSurface(surfaceProducer.surface)
         }
-        val factory = DataSource.Factory { EncryptedChunkDataSource(readers, uri) }
-        player.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))
+        val stream = streamUri
+        val open = readers
+        if (stream != null) {
+            val http = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(false)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(20_000)
+            player.setMediaSource(ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(stream)))
+        } else if (open != null) {
+            val factory = DataSource.Factory { EncryptedChunkDataSource(open, uri) }
+            player.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))
+        }
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) = emit()
 

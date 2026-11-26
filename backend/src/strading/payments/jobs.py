@@ -34,7 +34,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -543,9 +543,17 @@ async def run_once(db: Database) -> dict[str, object]:
         }
 
 
+def _for_sale_since() -> Any:
+    """When the listing's current time for sale began (D-155): publication, or the last time a
+    buyer's hold was released. Listings published before migration 0035 fall back to
+    ``published_at``."""
+    return func.coalesce(Listing.for_sale_since, Listing.published_at)
+
+
 async def end_unsold_listings(db: Database) -> int:
-    """End the published listings older than the owner's time for sale; their reserved
-    capacity returns to the seller (D-122 item 2)."""
+    """End the published listings whose time for sale has run out; their reserved capacity
+    returns to the seller (D-122 item 2; one hour since D-155, restarting after a released
+    hold)."""
     async with db.transaction() as session:
         lifetime = await required(session, LIFETIME_KEY, ListingLifetime)
         cutoff = await _db_now(session) - timedelta(hours=lifetime.value.for_sale_hours)
@@ -553,8 +561,8 @@ async def end_unsold_listings(db: Database) -> int:
             (
                 await session.execute(
                     select(Listing.id, Listing.public_id)
-                    .where(Listing.status == "PUBLISHED", Listing.published_at <= cutoff)
-                    .order_by(Listing.published_at)
+                    .where(Listing.status == "PUBLISHED", _for_sale_since() <= cutoff)
+                    .order_by(_for_sale_since())
                     .limit(BATCH)
                 )
             ).all()

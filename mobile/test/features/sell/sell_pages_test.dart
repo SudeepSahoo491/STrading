@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
@@ -567,6 +569,17 @@ void main() {
       expect(find.text('Cancel listing'), findsNothing);
     });
 
+    testWidgets('D-155: a listing a buyer is paying for cannot be cancelled', (tester) async {
+      sellMarket(h.backend, listings: [sellerListingSummary(status: 'LOCKED')]);
+      h.backend.on('/v1/listings/$listingS', (_) => ok(sellerListing(status: 'LOCKED')));
+      await pumpSignedIn(tester, h);
+      await openSell(tester);
+      await tapText(tester, 'My listings');
+      await tapLabel(tester, RegExp('^Backwaters'));
+      expect(find.text('Cancel listing'), findsNothing);
+      expect(find.text("A buyer is paying for this listing. It can't be cancelled now."), findsOneWidget);
+    });
+
     testWidgets('a conflict refreshes the listing and says it changed', (tester) async {
       sellMarket(h.backend, listings: [sellerListingSummary(status: 'DRAFT')]);
       h.backend.on('/v1/listings/$listingS', (_) => ok(sellerListing()));
@@ -653,6 +666,32 @@ void main() {
       expect(find.text('Paused for new orders'), findsOneWidget);
       expect(find.bySemanticsLabel('Reactivate UPI'), findsOneWidget);
       expect(find.bySemanticsLabel('Reactivate Asha Nair'), findsNothing);
+    });
+
+    testWidgets('D-155: the seller sees their own details in full and can name a destination', (tester) async {
+      sellMarket(
+        h.backend,
+        dests: [
+          {...upi(), 'upi_vpa': 'asha.nair@okaxis', 'label': null},
+          {...bank(), 'account_number': '123456784321', 'label': 'SBI account'},
+        ],
+      );
+      h.backend.on(
+        '/v1/payment-destinations/$upiId',
+        (_) => ok({...upi(), 'upi_vpa': 'asha.nair@okaxis', 'label': 'PhonePe UPI'}),
+      );
+      await pumpSignedIn(tester, h);
+      await openDestinations(tester);
+      expect(find.text('asha.nair@okaxis'), findsOneWidget);
+      expect(find.text('SBI account'), findsOneWidget);
+      expect(find.text('Asha Nair · A/c 123456784321 · HDFC0001234'), findsOneWidget);
+      await tapText(tester, 'Add name');
+      await tester.enterText(find.byType(EditableText).last, 'PhonePe UPI');
+      await tapText(tester, 'Save');
+      final sent = h.backend.to('/v1/payment-destinations/$upiId').single;
+      expect(sent.method, 'PATCH');
+      expect(jsonDecode(sent.body), {'label': 'PhonePe UPI'});
+      expect(sent.headers['Idempotency-Key'], isNotNull);
     });
 
     testWidgets('remove: confirm, step-up, then DELETE; an open order keeps it', (tester) async {

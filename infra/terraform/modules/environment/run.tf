@@ -27,6 +27,7 @@ locals {
     STRADING_STORAGE_BUCKET_QUARANTINE = google_storage_bucket.b["quarantine"].name
     STRADING_STORAGE_BUCKET_APPROVED   = google_storage_bucket.b["approved"].name
     STRADING_STORAGE_BUCKET_PREVIEWS   = google_storage_bucket.b["previews"].name
+    STRADING_STORAGE_BUCKET_TUTORIALS  = google_storage_bucket.b["tutorials"].name
   }
   redis_env = {
     STRADING_REDIS_URL      = "rediss://${local.valkey_host}:6379/0"

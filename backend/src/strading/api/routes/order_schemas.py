@@ -73,10 +73,20 @@ class AdditionalEvidenceIn(StrictModel):
     note: Note | None = None
 
 
+# D-155: the seller's own name for a destination ("PhonePe QR"); display text only.
+DestinationLabel = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=40, pattern=r"^[^\x00-\x1f\x7f]+$"
+    ),
+]
+
+
 class DestinationCreateIn(StrictModel):
     """A saved payment destination (D-062 item 2). Validated again on the server."""
 
     type: Route
+    label: DestinationLabel | None = None
     beneficiary_name: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
         | None
@@ -98,6 +108,12 @@ class DestinationCreateIn(StrictModel):
         elif not self.qr_upload_id or any(bank):
             raise ValueError("A QR destination needs the QR image (and optionally its UPI ID).")
         return self
+
+
+class DestinationLabelIn(StrictModel):
+    """Rename a saved destination (D-155); ``null`` removes the name."""
+
+    label: DestinationLabel | None
 
 
 class ListingDestinationsIn(StrictModel):

@@ -1,6 +1,7 @@
 package com.strading.app.media
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.FlutterEngine
@@ -17,7 +18,8 @@ import java.util.concurrent.Executors
  *   read a whole file for the photo, PDF and SVG viewers, the offline library record, delete
  *   and purge. Work runs on one background thread, in order. Errors carry fixed codes only
  *   (`NO_SPACE`, `MISMATCH`, `TAMPERED`, `INVALID`, `IO`); no path, key or content is ever sent.
- * - `com.strading.app/player`: the native player for video and audio from the store.
+ * - `com.strading.app/player`: the native player for video and audio from the store, and
+ *   (`createStream`, D-155) for Customer Care tutorial videos from their short-lived link.
  *
  * Nothing here returns a file path, a URI or a way to export the plaintext.
  */
@@ -105,6 +107,20 @@ class MediaChannels(private val context: Context, engine: FlutterEngine) {
                     }
                 }
             }
+            "createStream" -> {
+                // D-155: a tutorial video from its short-lived https link (Cloud Storage only;
+                // debug builds also accept the local storage emulator).
+                val uri = call.argument<String>("url")?.let { Uri.parse(it) }
+                if (uri == null || !streamAllowed(uri)) {
+                    result.error("INVALID", "stream player", null)
+                    return
+                }
+                val id = nextPlayer++
+                val producer = textures.createSurfaceProducer()
+                val events = EventChannel(messenger, "$PLAYER/events/$id")
+                players[id] = SecurePlayer(context, null, producer, events, streamUri = uri)
+                result.success(mapOf("playerId" to id, "textureId" to producer.id()))
+            }
             "play", "pause", "seekTo", "dispose" -> {
                 val id = call.argument<Number>("playerId")?.toLong()
                 val player = id?.let { players[it] }
@@ -122,6 +138,13 @@ class MediaChannels(private val context: Context, engine: FlutterEngine) {
             }
             else -> result.notImplemented()
         }
+    }
+
+    private fun streamAllowed(uri: Uri): Boolean {
+        val host = uri.host ?: return false
+        if (uri.scheme == "https" && host == "storage.googleapis.com") return true
+        val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        return debuggable && uri.scheme == "http" && (host == "10.0.2.2" || host == "127.0.0.1")
     }
 
     private fun releaseAllPlayers() {

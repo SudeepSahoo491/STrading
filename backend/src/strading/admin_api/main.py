@@ -22,6 +22,7 @@ from strading.admin_api.security import AdminSecurityMiddleware, AdminWebApp
 from strading.core.app_factory import create_app
 from strading.core.config import Settings, get_settings
 from strading.core.health import ReadinessCheck
+from strading.owned.content_store import build_content_store
 from strading.payments.vault import build_vault
 from strading.staff.iap import IAP_NOT_REQUIRED_ENVIRONMENTS, IapMiddleware
 from strading.staff.services import build_staff_services
@@ -72,6 +73,8 @@ def create_admin_api_app(settings: Settings | None = None) -> FastAPI:
     # payments with the payment-data keys, like the order-jobs worker.
     app.state.storage_services = storage
     app.state.payment_vault = vault
+    # D-155: the tutorial videos' stored files are checked (and replaced files deleted) here.
+    app.state.tutorial_store = build_content_store(settings)
     if settings.admin_web_dist_dir:
         app.mount("/", AdminWebApp(settings.admin_web_dist_dir), name="admin-web")
     return app

@@ -3,7 +3,9 @@
 /// * What can be done comes only from the server's `next_action`; the timeline is decoration
 ///   and enables nothing. "Payment Successful" is never shown: only the server's message.
 /// * The payment instruction and evidence are under `FLAG_SECURE`, and the details are copied
-///   through the sensitive clipboard.
+///   through the sensitive clipboard. Owner D-155 (change request #26): the amount has its own
+///   copy button, a QR can be saved to the phone's Photos, and when the buyer chose the QR
+///   method the page can be screenshotted.
 /// * While the server is working the screen refreshes itself, within the D-086 read limit.
 library;
 
@@ -12,6 +14,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app/routes.dart';
@@ -169,7 +172,9 @@ class _OrderPageState extends ConsumerState<OrderPage> {
         bottomNavigationBar: order == null ? null : _StickyAction(order: order),
       ),
     );
-    final sensitive = order?.instruction?.canPay ?? false;
+    // D-155: with the QR method the buyer may screenshot the page to pay from it.
+    final instruction = order?.instruction;
+    final sensitive = (instruction?.canPay ?? false) && order?.paymentRoute != 'QR';
     return sensitive ? SecureScreen(security: security, child: page) : page;
   }
 }
@@ -280,7 +285,12 @@ class _OrderBody extends StatelessWidget {
         ],
         if (instruction != null && instruction.canPay) ...[
           const SizedBox(height: Space.s4),
-          _InstructionPanel(instruction: instruction, security: security),
+          _InstructionPanel(
+            instruction: instruction,
+            security: security,
+            amountPaise: (order.paymentShortfall ?? order.amount).amountPaise,
+            orderId: order.orderId,
+          ),
         ],
         const SizedBox(height: Space.s4),
         _NextActionPanel(order: order, now: now, busy: busy, onHelp: onHelp, onChanged: onChanged),
@@ -417,11 +427,25 @@ class _PenaltyPanel extends StatelessWidget {
   }
 }
 
+/// The amount as a UPI app expects it: rupees, with paise only when there are any.
+String upiAmount(int paise) {
+  final rupees = paise ~/ 100;
+  final rest = paise % 100;
+  return rest == 0 ? '$rupees' : '$rupees.${rest.toString().padLeft(2, '0')}';
+}
+
 class _InstructionPanel extends StatelessWidget {
-  const _InstructionPanel({required this.instruction, required this.security});
+  const _InstructionPanel({
+    required this.instruction,
+    required this.security,
+    required this.amountPaise,
+    required this.orderId,
+  });
 
   final PaymentInstruction instruction;
   final PlatformSecurity security;
+  final int amountPaise;
+  final String orderId;
 
   @override
   Widget build(BuildContext context) {
@@ -438,6 +462,8 @@ class _InstructionPanel extends StatelessWidget {
         children: [
           Text('Payment details', style: AppType.titleS.copyWith(color: colors.textPrimary)),
           const SizedBox(height: Space.s3),
+          StCopyField(label: 'Amount to pay', value: upiAmount(amountPaise), copy: copy),
+          _gap,
           if (name != null) ...[
             StCopyField(label: 'Beneficiary name', value: name, monospace: false, copy: copy),
             _gap,
@@ -461,6 +487,10 @@ class _InstructionPanel extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: Space.s2),
+            Center(
+              child: _SaveQrButton(url: qr, orderId: orderId, security: security),
+            ),
             _gap,
           ],
           if (upi != null) ...[StCopyField(label: 'UPI ID', value: upi, copy: copy), _gap],
@@ -473,6 +503,56 @@ class _InstructionPanel extends StatelessWidget {
   }
 
   static const Widget _gap = SizedBox(height: Space.s2);
+}
+
+/// "Save QR to phone" (D-155): downloads the order's QR image through its short-lived link and
+/// saves it to Pictures/STrading, so the buyer can choose it from the gallery in a UPI app.
+class _SaveQrButton extends StatefulWidget {
+  const _SaveQrButton({required this.url, required this.orderId, required this.security});
+
+  final String url;
+  final String orderId;
+  final PlatformSecurity security;
+
+  @override
+  State<_SaveQrButton> createState() => _SaveQrButtonState();
+}
+
+class _SaveQrButtonState extends State<_SaveQrButton> {
+  static const int _maxBytes = 8 * 1024 * 1024;
+  bool _busy = false;
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    var saved = false;
+    try {
+      final response = await http.get(Uri.parse(widget.url)).timeout(const Duration(seconds: 30));
+      final type = (response.headers['content-type'] ?? '').split(';').first.trim().toLowerCase();
+      final mime = type == 'image/jpeg' || type == 'image/jpg' ? 'image/jpeg' : 'image/png';
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty && response.bodyBytes.length <= _maxBytes) {
+        final name = 'STrading-QR-${widget.orderId.replaceAll(RegExp('[^A-Za-z0-9-]'), '')}';
+        saved = await widget.security.saveImage(response.bodyBytes, name: name, mime: mime);
+      }
+    } on Exception {
+      saved = false;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showStSnackbar(
+      context,
+      saved
+          ? 'QR saved to your Photos (Pictures/STrading). Choose it from the gallery in your UPI app.'
+          : "The QR couldn't be saved. Refresh this order and try again.",
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => StButton.text(
+    label: 'Save QR to phone',
+    icon: Symbols.download_rounded,
+    loading: _busy,
+    onPressed: _busy ? null : _save,
+  );
 }
 
 class _NextActionPanel extends ConsumerWidget {

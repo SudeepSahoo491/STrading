@@ -127,7 +127,9 @@ def test_the_read_limit_runs_once_first_and_never_on_writes() -> None:
         assert top[0] is ENFORCE_READ_LIMIT, route.path  # before any other check or lookup
         assert calls.count(ENFORCE_READ_LIMIT) == 1, route.path
         seen += 1
-    assert seen == 43  # every authenticated consumer GET but the two exclusions (+ bonus, D-124)
+    # every authenticated consumer GET but the two exclusions
+    # (+ bonus, D-124; + help resources, D-155)
+    assert seen == 44
 
 
 def test_the_owner_policy_values() -> None:

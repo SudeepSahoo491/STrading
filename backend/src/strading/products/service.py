@@ -596,7 +596,11 @@ class ProductService:
                 aggregate_type="product",
                 aggregate_id=product.public_id,
                 event_type="product.moderated",
-                payload={"product_id": product.public_id, "decision": "APPROVED"},
+                payload={
+                    "product_id": product.public_id,
+                    "decision": "APPROVED",
+                    "automatic": True,
+                },
             )
             await record_audit(
                 session,

@@ -1704,6 +1704,14 @@ final List<ScreenSpec> screens = [
       ),
     ],
   ),
+  // D-155: the tutorial behind the customer Home Tutorial button (its own page, TutorialsPage).
+  ScreenSpec(
+    'tutorials',
+    'Tutorial',
+    capability: 'config.read',
+    group: _control,
+    note: 'Up to 3 parts behind the customer Home Tutorial button.',
+  ),
   ScreenSpec(
     'account',
     'My Account & Security',

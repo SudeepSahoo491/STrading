@@ -40,6 +40,7 @@ PRICE_RULES_KEY: Final = "listing.price_rules"
 PRICE_BANDS_KEY: Final = "discovery.price_bands"
 STEP_UP_KEY: Final = "listing.step_up"
 LIFETIME_KEY: Final = "listing.lifetime"
+BUYER_CANCELLATIONS_KEY: Final = "listing.buyer_cancellations"
 __all__ = ["LICENCE_TYPES_KEY", "PRICE_BANDS_KEY", "PRICE_RULES_KEY"]
 
 # 1 crore rupees: a sanity ceiling for policy values, far above any V1 limit.
@@ -83,11 +84,21 @@ class ListingStepUp(BaseModel):
 
 
 class ListingLifetime(BaseModel):
-    """D-122 item 2: how long a listing stays for sale before it ends unsold (owner: 48 hours)."""
+    """D-122 item 2: how long a listing stays for sale before it ends unsold (owner: 48 hours;
+    1 hour since D-155, counted again from each released hold)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     for_sale_hours: int = Field(strict=True, ge=1, le=24 * 365)
+
+
+class ListingBuyerCancellations(BaseModel):
+    """D-155: a listing ends at this many buyer cancellations (owner: 3); a 29-minute expiry is
+    not a cancellation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ends_after: int = Field(strict=True, ge=1, le=100)
 
 
 class PriceBand(BaseModel):

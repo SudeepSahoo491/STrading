@@ -15,6 +15,7 @@ from strading.admin_api.routes import (
     staff,
     support,
     system,
+    tutorials,
     users,
 )
 
@@ -30,4 +31,5 @@ ROUTERS: tuple[APIRouter, ...] = (
     rewards.router,
     support.router,
     system.router,
+    tutorials.router,
 )

@@ -432,9 +432,13 @@ class SellerListing {
   /// The states in which the server accepts a title or description edit.
   bool get canEdit => status == 'DRAFT' || status == 'PENDING_CONTROLS' || status == 'PUBLISHED';
 
-  /// The states in which the server accepts a cancellation (a locked listing only after
-  /// its hold expired, which the server decides).
-  bool get canCancel => canEdit || status == 'LOCKED';
+  /// The states in which the seller may cancel. Owner D-155 (change request #28): never while
+  /// a buyer has it locked and is paying; once an unpaid lock runs out the server returns the
+  /// listing to sale and it can be cancelled again.
+  bool get canCancel => canEdit;
+
+  /// A buyer has locked the listing and is paying for it.
+  bool get isLockedForBuyer => status == 'LOCKED';
 
   /// The states in which the server accepts new payment destinations.
   bool get canSetDestinations => canEdit || status == 'LOCKED';
@@ -490,6 +494,9 @@ class PaymentDestination {
     required this.upiMasked,
     required this.qrStatus,
     required this.usable,
+    this.label,
+    this.accountNumber,
+    this.upiVpa,
   });
 
   factory PaymentDestination.fromJson(Object? value) {
@@ -504,10 +511,20 @@ class PaymentDestination {
       upiMasked: json.optStr('upi_vpa_masked'),
       qrStatus: json.optStr('qr_status'),
       usable: json.flag('usable'),
+      label: json.optStr('label'),
+      accountNumber: json.optStr('account_number'),
+      upiVpa: json.optStr('upi_vpa'),
     );
   }
 
   final String destinationId;
+
+  /// The seller's own name for it ("PhonePe QR"), D-155.
+  final String? label;
+
+  /// The full account number and UPI ID, returned to the destination's own seller only (D-155).
+  final String? accountNumber;
+  final String? upiVpa;
 
   /// BANK, UPI or QR.
   final String type;
@@ -527,18 +544,38 @@ class PaymentDestination {
 
   bool get isUnavailable => status == 'UNAVAILABLE';
 
-  /// The row title and the masked identifier, never a full number.
-  String get title => switch (type) {
-    'BANK' => beneficiaryName ?? 'Bank account',
-    'UPI' => 'UPI',
+  /// What kind of destination it is.
+  String get kindLabel => switch (type) {
+    'BANK' => 'Bank account',
+    'UPI' => 'UPI ID',
     'QR' => 'UPI QR code',
     _ => type,
   };
 
-  String get maskedIdentifier => switch (type) {
-    'BANK' => [if (accountLast4 != null) 'Account •••• $accountLast4', if (ifsc != null) ifsc!].join(' · '),
-    _ => upiMasked ?? '',
+  /// The row title: the seller's own name when they gave one (D-155), otherwise the kind.
+  String get title {
+    final own = label?.trim();
+    if (own != null && own.isNotEmpty) return own;
+    return switch (type) {
+      'BANK' => beneficiaryName ?? 'Bank account',
+      'UPI' => 'UPI',
+      'QR' => 'UPI QR code',
+      _ => type,
+    };
+  }
+
+  /// The seller's own details in full (D-155); the masked form only from an older server.
+  String get identifier => switch (type) {
+    'BANK' => [
+      if (label != null && beneficiaryName != null) beneficiaryName!,
+      if (accountNumber != null) 'A/c $accountNumber' else if (accountLast4 != null) 'Account •••• $accountLast4',
+      if (ifsc != null) ifsc!,
+    ].join(' · '),
+    _ => upiVpa ?? upiMasked ?? '',
   };
+
+  /// Kept for callers that show the short form.
+  String get maskedIdentifier => identifier;
 }
 
 /// `DestinationListOut`.

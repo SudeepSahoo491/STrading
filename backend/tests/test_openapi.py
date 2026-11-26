@@ -122,6 +122,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/support/tickets/{ticket_id}/messages",
         "/v1/support/attachment-uploads",
         "/v1/support/replies/unread",
+        "/v1/support/help-resources",
         "/v1/support/tickets/{ticket_id}/replies/read",
         "/v1/notifications",
         "/v1/notifications/{notification_id}/read",

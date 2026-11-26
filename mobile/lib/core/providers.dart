@@ -40,6 +40,9 @@ final protectedMediaStoreProvider = Provider<ProtectedMediaStore>((ref) => Prote
 
 final protectedPlayerFactoryProvider = Provider<ProtectedPlayerFactory>((ref) => const NativeProtectedPlayerFactory());
 
+/// D-155: the Customer Care tutorial videos, streamed from their short-lived links.
+final streamPlayerFactoryProvider = Provider<StreamPlayerFactory>((ref) => const NativeStreamPlayerFactory());
+
 /// The last confirmed account, for the offline library at start (D-099).
 final accountSnapshotProvider = Provider<AccountSnapshot>((ref) => AccountSnapshot(ref.watch(secureStoreProvider)));
 

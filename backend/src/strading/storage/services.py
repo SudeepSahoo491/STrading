@@ -32,6 +32,8 @@ class Buckets:
     quarantine: str
     approved: str
     previews: str
+    # D-155: the private tutorial videos; optional (without it Customer Care shows none).
+    tutorials: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +93,12 @@ def build_storage_services(settings: Settings) -> tuple[StorageServices | None, 
     return (
         StorageServices(
             signer=signer,
-            buckets=Buckets(quarantine=quarantine, approved=approved, previews=previews),
+            buckets=Buckets(
+                quarantine=quarantine,
+                approved=approved,
+                previews=previews,
+                tutorials=settings.storage_bucket_tutorials,
+            ),
             upload_ttl=timedelta(seconds=settings.upload_url_ttl_seconds),
             preview_ttl=timedelta(seconds=settings.preview_url_ttl_seconds),
         ),

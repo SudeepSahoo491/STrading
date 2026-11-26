@@ -369,6 +369,11 @@ class _ListingDetail extends StatelessWidget {
           const SizedBox(height: Space.s2),
         ],
         if (listing.canCancel) StButton.text(label: 'Cancel listing', onPressed: busy ? null : onCancel),
+        if (listing.isLockedForBuyer)
+          Para(
+            "A buyer is paying for this listing. It can't be cancelled now.",
+            style: AppType.caption.copyWith(color: AppColors.of(context).textTertiary),
+          ),
       ],
     );
   }

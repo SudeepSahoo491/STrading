@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strading/app/routes.dart';
+import 'package:strading/core/security/platform_security.dart';
 import 'package:strading/features/orders/application/order_providers.dart';
 import 'package:strading/features/orders/presentation/order_page.dart';
 
@@ -55,6 +56,32 @@ void main() {
       expect(find.text(OrderText.iHavePaid), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Cancel order'), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text('Cancel order'), findsOneWidget);
+    });
+
+    testWidgets('D-155: the amount has its own copy field, in the form a UPI app accepts', (tester) async {
+      await open(tester, orderJson());
+      expect(find.text('Amount to pay'), findsOneWidget);
+      expect(find.text('2129'), findsOneWidget);
+      expect(upiAmount(212950), '2129.50');
+      expect(upiAmount(10100), '101');
+      // The UPI route keeps the page protected from screenshots.
+      expect(find.byType(SecureScreen), findsOneWidget);
+    });
+
+    testWidgets('D-155: the QR route can be screenshotted and offers Save QR to phone', (tester) async {
+      final order = orderJson();
+      await open(tester, {
+        ...order,
+        'payment_route': 'QR',
+        'instruction': {
+          ...(order['instruction']! as Map<String, Object?>),
+          'route': 'QR',
+          'qr_url': 'https://storage.googleapis.com/previews/qr.png?X-Goog-Signature=redacted',
+        },
+      });
+      expect(find.byType(SecureScreen), findsNothing);
+      await tester.scrollUntilVisible(find.text('Save QR to phone'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Save QR to phone'), findsOneWidget);
     });
 
     testWidgets('never sees a success before the server completes the order', (tester) async {

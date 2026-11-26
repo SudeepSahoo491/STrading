@@ -6,6 +6,7 @@ locals {
     quarantine    = { lifecycle_days = 30 } # rejected uploads kept 30 days for investigation
     approved      = { lifecycle_days = 0 }
     previews      = { lifecycle_days = 0 }
+    tutorials     = { lifecycle_days = 0 } # D-155: Customer Care tutorial videos (private)
     clamav-mirror = { lifecycle_days = 0 }
     db-exports    = { lifecycle_days = 90 }
   }
@@ -44,6 +45,10 @@ locals {
     api-previews-read      = ["previews", "roles/storage.objectViewer", "api"]
     admin-approved-read    = ["approved", "roles/storage.objectViewer", "admin-api"]
     admin-previews-read    = ["previews", "roles/storage.objectViewer", "admin-api"]
+    # D-155: SUPER_ADMIN uploads, replaces and deletes tutorial videos through admin-api's signed
+    # URLs; the customer API only signs short-lived GETs for members.
+    admin-tutorials-admin = ["tutorials", "roles/storage.objectAdmin", "admin-api"]
+    api-tutorials-read    = ["tutorials", "roles/storage.objectViewer", "api"]
     media-quarantine-admin = ["quarantine", "roles/storage.objectAdmin", "media"]
     media-approved-create  = ["approved", "roles/storage.objectCreator", "media"]
     media-approved-read    = ["approved", "roles/storage.objectViewer", "media"]

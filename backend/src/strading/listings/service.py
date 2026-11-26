@@ -575,6 +575,7 @@ class ListingService:
                 capacity_model_snapshot=quote.model,
                 price_policy_version=price_version,
                 published_at=func.now() if new_status == "PUBLISHED" else None,
+                for_sale_since=func.now() if new_status == "PUBLISHED" else None,
                 updated_at=func.now(),
             )
         )

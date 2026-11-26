@@ -6,8 +6,9 @@ owner decision D-062 items 2 and 3).
   the SMS step-up (cost): it still needs the signed-in seller's own session, the ``can_sell``
   capability on an active account, Play Integrity, server-side ownership checks and an
   ``Idempotency-Key``; every change is audited (masked values only) and announced to the owner
-  as a Message Box security alert. Responses are masked; the full account number or UPI ID is
-  never returned here.
+  as a Message Box security alert.
+* Owner D-155: these endpoints answer only the destination's own seller, who sees the full
+  account number and UPI ID and may give each destination a name ("PhonePe QR").
 """
 
 from __future__ import annotations
@@ -17,7 +18,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from strading.api.routes.order_schemas import DestinationCreateIn, FileIn, ListingDestinationsIn
+from strading.api.routes.order_schemas import (
+    DestinationCreateIn,
+    DestinationLabelIn,
+    FileIn,
+    ListingDestinationsIn,
+)
 from strading.api.routes.schemas import error_responses
 from strading.auth.context import AuthContext
 from strading.auth.dependencies import (
@@ -72,6 +78,10 @@ RemoveGuard = Annotated[
 ReactivateGuard = Annotated[
     IdempotencyGuard,
     Depends(idempotency("destinations.reactivate", authenticated_principal, scope_to_path=True)),
+]
+RenameGuard = Annotated[
+    IdempotencyGuard,
+    Depends(idempotency("destinations.rename", authenticated_principal, scope_to_path=True)),
 ]
 ListingGuard = Annotated[
     IdempotencyGuard,
@@ -151,6 +161,7 @@ async def create_destination(
                     ifsc=body.ifsc,
                     upi_vpa=body.upi_vpa,
                     qr_upload_id=body.qr_upload_id,
+                    label=body.label,
                 ),
             ),
         )
@@ -174,6 +185,29 @@ async def remove_destination(
 
     async def operation(session: AsyncSession) -> IdempotentOutcome:
         return IdempotentOutcome(200, await service.remove(session, auth, destination_id))
+
+    return await guard.run(operation)
+
+
+@router.patch(
+    "/payment-destinations/{destination_id}",
+    response_model=SuccessEnvelope[DestinationOut],
+    responses=_WRITE_ERRORS,
+)
+async def rename_destination(
+    destination_id: str,
+    body: DestinationLabelIn,
+    auth: Seller,
+    service: Service,
+    guard: RenameGuard,
+    _: IntegrityCheck,
+) -> Any:
+    """Set or remove the seller's own name for a destination (D-155); nothing else changes."""
+
+    async def operation(session: AsyncSession) -> IdempotentOutcome:
+        return IdempotentOutcome(
+            200, await service.rename(session, auth, destination_id, body.label)
+        )
 
     return await guard.run(operation)
 

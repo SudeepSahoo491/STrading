@@ -9,6 +9,8 @@
 * ``GET /v1/support/replies/unread`` and ``POST /v1/support/tickets/{id}/replies/read``: the
   unread state of staff replies, which live in the ticket conversation, not in the Message Box
   (owner, C-8 amended for V1, D-102).
+* ``GET /v1/support/help-resources``: the community (Telegram) link and the tutorial videos,
+  each through a short-lived signed URL (owner, D-155).
 
 Ticket, message and upload mutations need an ``Idempotency-Key``; marking replies read is
 idempotent by nature, like marking a notification read. Restricted accounts keep full access
@@ -17,6 +19,7 @@ idempotent by nature, like marking a notification read. Restricted accounts keep
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -36,6 +39,7 @@ from strading.core.errors import AppError, ErrorCode
 from strading.ops.idempotency import IdempotencyGuard, IdempotentOutcome, idempotency
 from strading.products.views import UploadOut
 from strading.support.tickets import SupportService
+from strading.support.tutorials import HelpResourcesOut, help_resources
 from strading.support.uploads import UploadGrants
 from strading.support.views import (
     RepliesReadOut,
@@ -229,3 +233,26 @@ async def attachment_upload(
         )
 
     return await guard.run(operation)
+
+
+@router.get(
+    "/help-resources",
+    response_model=SuccessEnvelope[HelpResourcesOut],
+    responses=_READ_ERRORS,
+    dependencies=[READ_LIMIT],
+)
+async def get_help_resources(auth: CurrentAuth, request: Request) -> Any:
+    """The Telegram link and the tutorial videos for Customer Care (D-155). Any signed-in
+    member; the video links expire after an hour and the app asks again on each visit."""
+    del auth  # signed in is enough; nothing here is personal
+    db = getattr(request.app.state, "db", None)
+    if db is None:
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+    async with db.transaction() as session:
+        return success(
+            await help_resources(
+                session,
+                getattr(request.app.state, "storage_services", None),
+                now=datetime.now(UTC),
+            )
+        )

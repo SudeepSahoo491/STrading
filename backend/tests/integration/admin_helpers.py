@@ -136,6 +136,17 @@ class AdminClient:
             path, json=json, headers=self._headers(kwargs.pop("headers", None)), **kwargs
         )
 
+    async def put(self, path: str, json: Any = None, **kwargs: Any) -> httpx2.Response:
+        return await self.http.put(
+            path, json=json, headers=self._headers(kwargs.pop("headers", None)), **kwargs
+        )
+
+    async def delete(self, path: str, json: Any = None, **kwargs: Any) -> httpx2.Response:
+        del json  # DELETE has no body
+        return await self.http.delete(
+            path, headers=self._headers(kwargs.pop("headers", None)), **kwargs
+        )
+
     async def ok(
         self, method: str, path: str, json: Any = None, status: int = 200, **kw: Any
     ) -> Any:

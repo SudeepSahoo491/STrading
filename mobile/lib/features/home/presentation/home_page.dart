@@ -25,6 +25,7 @@ import '../../shared/account_scope.dart';
 import '../../shared/loading.dart';
 import '../../shared/screen_parts.dart';
 import '../../shared/status_display.dart';
+import '../../support/presentation/tutorial_overlay.dart';
 import '../application/home_providers.dart';
 import '../data/home_models.dart';
 
@@ -88,6 +89,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                 messageBox: const MessageBoxButton(),
                 onCopyUid: () => _copyUid(account.publicId),
               ),
+        // D-155: the floating Tutorial button (nothing when there is no tutorial to show).
+        floatingActionButton: offline ? null : const TutorialFab(),
         body: ReconnectRefresher(
           onReconnect: _refreshAll,
           child: RefreshIndicator(
