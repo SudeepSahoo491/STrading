@@ -146,6 +146,12 @@ class SellRepository {
   Future<SellerProduct> submit(String productId, {required IdempotentAction action}) async =>
       SellerProduct.fromJson((await _api.send('POST', ApiPaths.submit(productId), action: action)).data);
 
+  /// Deletes a product with no open listing (D-156): it leaves My products and its file
+  /// leaves STrading once nothing needs it; buyers keep what they bought.
+  Future<void> deleteProduct(String productId, {required IdempotentAction action}) async {
+    await _api.send('POST', ApiPaths.deleteProduct(productId), action: action);
+  }
+
   // ---- listings -------------------------------------------------------------------
   /// The server's limit for a listing, with [pricePaise] when the seller has typed one
   /// (`POST /v1/listings/resale-preview`; it changes nothing, so no idempotency key).
@@ -269,6 +275,21 @@ class SellRepository {
         (await _api.send('DELETE', ApiPaths.destination(destinationId), integrity: true, action: action)).data,
       );
 
+  /// Sets or removes the seller's own name for a destination (D-155); nothing else changes.
+  Future<PaymentDestination> renameDestination(
+    String destinationId,
+    String? label, {
+    required IdempotentAction action,
+  }) async => PaymentDestination.fromJson(
+    (await _api.send(
+      'PATCH',
+      ApiPaths.destination(destinationId),
+      body: {'label': label},
+      integrity: true,
+      action: action,
+    )).data,
+  );
+
   Future<PaymentDestination> reactivateDestination(String destinationId, {required IdempotentAction action}) async =>
       PaymentDestination.fromJson(
         (await _api.send('POST', ApiPaths.reactivate(destinationId), integrity: true, action: action)).data,
@@ -303,7 +324,10 @@ class ListingSubject {
 /// What the seller typed for a new destination. Held in memory only while the form is
 /// open; never stored, logged or printed.
 sealed class DestinationDraft {
-  const DestinationDraft();
+  const DestinationDraft({this.label});
+
+  /// The seller's own name for the destination ("PhonePe QR"), D-155; optional.
+  final String? label;
 
   Map<String, Object?> toJson();
 
@@ -312,7 +336,12 @@ sealed class DestinationDraft {
 }
 
 class BankDestinationDraft extends DestinationDraft {
-  const BankDestinationDraft({required this.beneficiaryName, required this.accountNumber, required this.ifsc});
+  const BankDestinationDraft({
+    required this.beneficiaryName,
+    required this.accountNumber,
+    required this.ifsc,
+    super.label,
+  });
 
   final String beneficiaryName;
   final String accountNumber;
@@ -324,24 +353,25 @@ class BankDestinationDraft extends DestinationDraft {
     'beneficiary_name': beneficiaryName,
     'account_number': accountNumber,
     'ifsc': ifsc,
+    'label': ?label,
   };
 }
 
 class UpiDestinationDraft extends DestinationDraft {
-  const UpiDestinationDraft({required this.upiId});
+  const UpiDestinationDraft({required this.upiId, super.label});
 
   final String upiId;
 
   @override
-  Map<String, Object?> toJson() => {'type': 'UPI', 'upi_vpa': upiId};
+  Map<String, Object?> toJson() => {'type': 'UPI', 'upi_vpa': upiId, 'label': ?label};
 }
 
 class QrDestinationDraft extends DestinationDraft {
-  const QrDestinationDraft({required this.qrUploadId, this.upiId});
+  const QrDestinationDraft({required this.qrUploadId, this.upiId, super.label});
 
   final String qrUploadId;
   final String? upiId;
 
   @override
-  Map<String, Object?> toJson() => {'type': 'QR', 'qr_upload_id': qrUploadId, 'upi_vpa': ?upiId};
+  Map<String, Object?> toJson() => {'type': 'QR', 'qr_upload_id': qrUploadId, 'upi_vpa': ?upiId, 'label': ?label};
 }

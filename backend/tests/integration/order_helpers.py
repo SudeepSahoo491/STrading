@@ -229,6 +229,10 @@ class OrdersApi(ListingsApi):
     async def get(self, path: str, account: Account) -> httpx2.Response:
         return await self.client.get(path, headers=bearer(account.access_token))
 
+    async def patch(self, path: str, account: Account, body: Any = None) -> httpx2.Response:
+        headers = {**bearer(account.access_token), **INTEGRITY, **idem()}
+        return await self.client.patch(path, json=body, headers=headers)
+
     async def destination(self, account: Account, body: dict[str, Any]) -> httpx2.Response:
         # D-130: no step-up; the seller's own session is the proof.
         return await self.post("/v1/payment-destinations", account, body)

@@ -52,6 +52,7 @@ from strading.db.models.capacity import (
     CapacityReservation,
     CapacityReservationClosure,
 )
+from strading.db.models.products import LIVE_PRODUCT_STATUSES
 from strading.db.public_ids import insert_with_public_id
 from strading.ops.outbox import enqueue_event
 from strading.runtime_config import (
@@ -735,7 +736,7 @@ def lot_eligibility(
             reasons.append("LICENCE_NOT_ACTIVE")
         if resale_allowed is not True:
             reasons.append("NO_RESALE_PERMISSION")
-    if product_status != "APPROVED":
+    if product_status not in LIVE_PRODUCT_STATUSES:  # D-156: a retired product still counts
         reasons.append("PRODUCT_RESTRICTED")
     if buyer_status != "ACTIVE":
         reasons.append("ACCOUNT_RESTRICTED")

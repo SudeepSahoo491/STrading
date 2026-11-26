@@ -1,16 +1,22 @@
 package com.strading.app
 
+import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
@@ -31,6 +37,8 @@ import java.util.concurrent.Executors
  * - `setSecure`: FLAG_SECURE on screens that show Owned Things content, payment
  *   instructions or evidence (D-019, UI_SPEC global rules); it blocks screenshots
  *   and screen recording.
+ * - `saveImage`: saves the order's payment QR image to Pictures/STrading (D-155).
+ * - `openCommunity`: opens the Customer Care Telegram link (https://t.me only, D-155).
  * - `copySensitive`: copies a value (for example an account number) and marks the
  *   clip as sensitive on Android 13+ so it is hidden from the clipboard preview.
  *
@@ -67,6 +75,27 @@ class MainActivity : FlutterActivity() {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
                     result.success(null)
+                }
+                "saveImage" -> saveImageCall(
+                    call.argument<ByteArray>("bytes"),
+                    call.argument<String>("name"),
+                    call.argument<String>("mime"),
+                    result,
+                )
+                "openCommunity" -> {
+                    // D-155: the Customer Care Telegram button. Only an https link on t.me opens,
+                    // in the Telegram app or the browser.
+                    val uri = call.argument<String>("url")?.let { Uri.parse(it) }
+                    if (uri == null || uri.scheme != "https" || uri.host != "t.me" || uri.query != null) {
+                        result.error("INVALID", "not a Telegram link", null)
+                    } else {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.success(false)
+                        }
+                    }
                 }
                 "copySensitive" -> {
                     val text = call.argument<String>("text")
@@ -215,11 +244,92 @@ class MainActivity : FlutterActivity() {
         clipboard.setPrimaryClip(clip)
     }
 
+    /**
+     * D-155 (change request #26): saves the order's payment QR image to Pictures/STrading so the
+     * buyer can pick it in a UPI app. PNG or JPEG only, at most 8 MiB, a plain file name. Android
+     * 10+ needs no permission (MediaStore); Android 9 and older ask for storage once.
+     */
+    private fun saveImageCall(bytes: ByteArray?, name: String?, mime: String?, result: MethodChannel.Result) {
+        val nameOk = name != null && name.length in 1..60 && name.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+        if (bytes == null || bytes.isEmpty() || bytes.size > 8 * 1024 * 1024 || !nameOk ||
+            (mime != "image/png" && mime != "image/jpeg")
+        ) {
+            result.error("INVALID", "not a QR image", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            if (pendingSave != null) {
+                result.error("BUSY", "already saving", null)
+                return
+            }
+            pendingSave = PendingSave(result, bytes, name!!, mime!!)
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), SAVE_REQUEST)
+            return
+        }
+        writeImage(bytes, name!!, mime!!, result)
+    }
+
+    private fun writeImage(bytes: ByteArray, name: String, mime: String, result: MethodChannel.Result) {
+        val main = Handler(Looper.getMainLooper())
+        io.execute {
+            val saved = runCatching { storeImage(bytes, name, mime) }.getOrDefault(false)
+            main.post { result.success(saved) }
+        }
+    }
+
+    private fun storeImage(bytes: ByteArray, name: String, mime: String): Boolean {
+        val file = name + if (mime == "image/png") ".png" else ".jpg"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, file)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/STrading")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            try {
+                val stream = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("no stream")
+                stream.use { it.write(bytes) }
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                return false
+            }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            return true
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "STrading")
+        if (!dir.isDirectory && !dir.mkdirs()) return false
+        val target = File(dir, file)
+        target.writeBytes(bytes)
+        MediaScannerConnection.scanFile(applicationContext, arrayOf(target.absolutePath), arrayOf(mime), null)
+        return true
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != SAVE_REQUEST) return
+        val save = pendingSave ?: return
+        pendingSave = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            writeImage(save.bytes, save.name, save.mime, save.result)
+        } else {
+            save.result.success(false)
+        }
+    }
+
+    private class PendingSave(val result: MethodChannel.Result, val bytes: ByteArray, val name: String, val mime: String)
+
     private class PendingPick(val result: MethodChannel.Result, val maxBytes: Long)
 
     private class TooLarge : Exception()
 
     private var pendingPick: PendingPick? = null
+    private var pendingSave: PendingSave? = null
     private val io = Executors.newSingleThreadExecutor()
 
     private companion object {
@@ -227,5 +337,6 @@ class MainActivity : FlutterActivity() {
         const val FILES_CHANNEL = "com.strading.app/files"
         const val UPDATE_CHANNEL = "com.strading.app/app_update"
         const val PICK_REQUEST = 4101
+        const val SAVE_REQUEST = 4102
     }
 }

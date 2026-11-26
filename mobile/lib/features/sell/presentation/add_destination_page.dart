@@ -4,7 +4,7 @@
 /// /v1/payment-destinations`. There is no approval step (D-062 item 2).
 ///
 /// The checks here only help the seller type; the server validates and normalizes every
-/// field and returns the destination masked. What the seller types stays in memory
+/// field. The seller may name the destination ("PhonePe QR", D-155). What the seller types stays in memory
 /// while the form is open: it is never stored on the device or logged, the keyboard is
 /// asked not to learn it, and the screen is protected from screenshots.
 library;
@@ -51,6 +51,9 @@ abstract final class DestinationText {
   static const String qr = 'Add the QR code image.';
   static const String qrHint = 'PNG or JPEG · up to 4 MiB';
   static const String qrUploaded = "Uploaded. It's checked when you save.";
+  static const String label = 'Name (optional)';
+  static const String labelHint = 'For example "PhonePe QR" or "SBI account", so you can pick the right one.';
+  static const String labelInvalid = 'Use up to 40 letters, numbers or spaces.';
 }
 
 enum _Route { bank, upi, qr }
@@ -71,6 +74,7 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
   final TextEditingController _confirm = TextEditingController();
   final TextEditingController _ifsc = TextEditingController();
   final TextEditingController _upi = TextEditingController();
+  final TextEditingController _label = TextEditingController();
   final ActionKey _key = ActionKey();
   final Map<String, String> _errors = {};
   late final UploadFlow _qr;
@@ -100,7 +104,7 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
 
   @override
   void dispose() {
-    for (final controller in [_name, _account, _confirm, _ifsc, _upi]) {
+    for (final controller in [_name, _account, _confirm, _ifsc, _upi, _label]) {
       controller
         ..clear()
         ..dispose();
@@ -129,6 +133,11 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
   /// The draft for the chosen route, or null with field errors set.
   DestinationDraft? _draft() {
     _errors.clear();
+    final named = DestinationFormat.collapse(_label.text);
+    final label = named.isEmpty ? null : named;
+    if (label != null && (label.length > 40 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(label))) {
+      _errors['label'] = DestinationText.labelInvalid;
+    }
     switch (_route) {
       case _Route.bank:
         final name = DestinationFormat.collapse(_name.text);
@@ -141,17 +150,21 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
           _errors['confirm'] = DestinationText.mismatch;
         }
         if (!DestinationFormat.ifsc.hasMatch(ifsc)) _errors['ifsc'] = DestinationText.ifsc;
-        return _errors.isEmpty ? BankDestinationDraft(beneficiaryName: name, accountNumber: account, ifsc: ifsc) : null;
+        return _errors.isEmpty
+            ? BankDestinationDraft(beneficiaryName: name, accountNumber: account, ifsc: ifsc, label: label)
+            : null;
       case _Route.upi:
         final upi = _upi.text.trim().toLowerCase();
         if (!DestinationFormat.upi.hasMatch(upi)) _errors['upi_vpa'] = DestinationText.upi;
-        return _errors.isEmpty ? UpiDestinationDraft(upiId: upi) : null;
+        return _errors.isEmpty ? UpiDestinationDraft(upiId: upi, label: label) : null;
       case _Route.qr:
         final upi = _upi.text.trim().toLowerCase();
         if (upi.isNotEmpty && !DestinationFormat.upi.hasMatch(upi)) _errors['upi_vpa'] = DestinationText.upi;
         final upload = _qrUploadId;
         if (upload == null) _errors['qr'] = DestinationText.qr;
-        return _errors.isEmpty ? QrDestinationDraft(qrUploadId: upload!, upiId: upi.isEmpty ? null : upi) : null;
+        return _errors.isEmpty
+            ? QrDestinationDraft(qrUploadId: upload!, upiId: upi.isEmpty ? null : upi, label: label)
+            : null;
     }
   }
 
@@ -187,6 +200,7 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
               'account_number' => DestinationText.account,
               'ifsc' => DestinationText.ifsc,
               'upi_vpa' => DestinationText.upi,
+              'label' => DestinationText.labelInvalid,
               _ => SellText.checkDetails,
             };
           }
@@ -229,6 +243,16 @@ class _AddDestinationPageState extends ConsumerState<AddDestinationPage> {
                       }),
               ),
               const SizedBox(height: Space.s5),
+              StTextField(
+                label: DestinationText.label,
+                controller: _label,
+                enabled: !_busy,
+                textCapitalization: TextCapitalization.words,
+                inputFormatters: [LengthLimitingTextInputFormatter(40)],
+                helper: DestinationText.labelHint,
+                errorText: _errors['label'],
+              ),
+              const SizedBox(height: Space.s4),
               ..._fields(),
               if (_error != null) ...[const SizedBox(height: Space.s3), InlineError(_error!)],
               const SizedBox(height: Space.s4),

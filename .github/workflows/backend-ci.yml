@@ -200,9 +200,11 @@ jobs:
           service_account: strading-deployer@strading-dev-uniqueid.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - name: Build the images
+        # Fresh base images and no layer cache: the deployed images always carry the latest Debian
+        # security fixes (a cached `apt-get upgrade` layer once kept a fixed CVE in the image).
         run: |
-          docker build --build-context admin-web-src=../admin-web --tag "$REGISTRY/backend:$GITHUB_SHA" .
-          docker build --target media --tag "$REGISTRY/media:$GITHUB_SHA" .
+          docker build --pull --no-cache --build-context admin-web-src=../admin-web --tag "$REGISTRY/backend:$GITHUB_SHA" .
+          docker build --pull --no-cache --target media --tag "$REGISTRY/media:$GITHUB_SHA" .
       - name: Trivy scan, API image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

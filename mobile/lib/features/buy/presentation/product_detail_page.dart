@@ -10,6 +10,7 @@
 /// information, and the licence terms version on the confirmation sheet.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -46,7 +47,38 @@ class ProductDetailPage extends ConsumerStatefulWidget {
 }
 
 class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
+  /// D-155 (change request #23): how often an open product page asks whether another buyer
+  /// has locked it, so "Buy now" greys out by itself. The server's lock stays the protection.
+  static const Duration lockCheckEvery = Duration(seconds: 5);
+
   bool _confirmationShown = false;
+  bool _lockedByOther = false;
+  Timer? _lockCheck;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_validId) _lockCheck = Timer.periodic(lockCheckEvery, (_) => unawaited(_checkLock()));
+  }
+
+  @override
+  void dispose() {
+    _lockCheck?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _checkLock() async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    bool locked;
+    try {
+      await ref.read(buyRepositoryProvider).listing(widget.listingId);
+      locked = false;
+    } on ApiFailure catch (failure) {
+      if (failure.code != orderAlreadyLockedCode) return; // offline or other: keep what we know
+      locked = true;
+    }
+    if (mounted && locked != _lockedByOther) setState(() => _lockedByOther = locked);
+  }
 
   bool get _validId => ApiPaths.publicId.hasMatch(widget.listingId);
 
@@ -93,7 +125,9 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
     return _frame(
       body: body,
       listing: detail is PublicListing ? detail : null,
-      action: detail == null ? null : _BuyBar(detail: detail, block: block, onBuy: _confirm),
+      action: detail == null
+          ? null
+          : _BuyBar(detail: detail, block: block, onBuy: _confirm, lockedByOther: _lockedByOther),
     );
   }
 
@@ -415,18 +449,23 @@ class ReviewSummaryLine extends StatelessWidget {
 /// The sticky action bar: the price on the left and "Buy now" on the right, disabled
 /// with the reason beneath when the server's answer does not allow buying.
 class _BuyBar extends ConsumerWidget {
-  const _BuyBar({required this.detail, required this.block, required this.onBuy});
+  const _BuyBar({required this.detail, required this.block, required this.onBuy, this.lockedByOther = false});
 
   final ListingDetail detail;
   final BuyBlock block;
   final ValueChanged<PublicListing> onBuy;
 
+  /// Another buyer locked it while this page was open (D-155).
+  final bool lockedByOther;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = AppColors.of(context);
     final public = detail is PublicListing ? detail as PublicListing : null;
-    final reason = public == null ? BuyBlockText.ownListing : BuyBlockText.of(block);
-    final canBuy = public != null && block == BuyBlock.none;
+    final reason = public == null
+        ? BuyBlockText.ownListing
+        : (lockedByOther ? 'Another member is buying this item right now.' : BuyBlockText.of(block));
+    final canBuy = public != null && block == BuyBlock.none && !lockedByOther;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.background,

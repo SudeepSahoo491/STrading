@@ -95,6 +95,27 @@ class NativeProtectedPlayerFactory implements ProtectedPlayerFactory {
   }
 }
 
+/// Plays a Customer Care tutorial video from its short-lived https link (owner D-155), on the
+/// same native player; nothing is cached or saved. Replaceable in tests.
+abstract interface class StreamPlayerFactory {
+  Future<ProtectedPlayer> stream(String url);
+}
+
+class NativeStreamPlayerFactory implements StreamPlayerFactory {
+  const NativeStreamPlayerFactory({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel(NativeProtectedPlayerFactory.channelName);
+
+  final MethodChannel _channel;
+
+  @override
+  Future<ProtectedPlayer> stream(String url) async {
+    final created = (await _channel.invokeMethod<Map<Object?, Object?>>('createStream', {'url': url}))!;
+    final id = (created['playerId']! as num).toInt();
+    final texture = (created['textureId']! as num).toInt();
+    return _NativePlayer(_channel, id, texture < 0 ? null : texture);
+  }
+}
+
 class _NativePlayer implements ProtectedPlayer {
   _NativePlayer(this._channel, this._id, this.textureId) {
     _events = EventChannel('${NativeProtectedPlayerFactory.channelName}/events/$_id').receiveBroadcastStream().listen(

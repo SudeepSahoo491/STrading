@@ -147,6 +147,8 @@ class Settings(BaseSettings):
     storage_bucket_quarantine: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
     storage_bucket_approved: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
     storage_bucket_previews: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
+    # D-155: the private bucket of the Customer Care tutorial videos (optional).
+    storage_bucket_tutorials: str | None = Field(default=None, pattern=_BUCKET_PATTERN)
     # Local/test only: the address clients use for signed URLs to the storage emulator.
     storage_public_endpoint: str | None = Field(default=None, pattern=_ENDPOINT_PATTERN)
     # Local/test only: RSA private key (PEM; one line with literal "\n" is accepted) that

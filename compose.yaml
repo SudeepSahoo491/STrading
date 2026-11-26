@@ -103,6 +103,7 @@ services:
       STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
       STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
       STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_STORAGE_BUCKET_TUTORIALS: strading-local-tutorials
       STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
       # P7 (D-071): the API reads Owned Things content itself; clients never get a storage URL.
       STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
@@ -153,7 +154,10 @@ services:
       STRADING_STORAGE_BUCKET_QUARANTINE: strading-local-uploads-quarantine
       STRADING_STORAGE_BUCKET_APPROVED: strading-local-uploads-approved
       STRADING_STORAGE_BUCKET_PREVIEWS: strading-local-product-previews
+      STRADING_STORAGE_BUCKET_TUTORIALS: strading-local-tutorials
       STRADING_STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:4443
+      # D-155: the admin API checks uploaded tutorial videos on the emulator.
+      STRADING_STORAGE_EMULATOR_HOST: http://gcs-emulator:4443
     ports:
       - "127.0.0.1:8001:8001"
     depends_on:
@@ -208,6 +212,7 @@ services:
       - >-
         mkdir -p /storage/strading-local-uploads-quarantine
         /storage/strading-local-uploads-approved /storage/strading-local-product-previews
+        /storage/strading-local-tutorials
         && exec /bin/fake-gcs-server -scheme http -port 4443
         -external-url http://gcs-emulator:4443 -public-host 127.0.0.1:4443
         -backend filesystem -filesystem-root /storage

@@ -545,7 +545,12 @@ async def test_cancel_returns_the_reserved_capacity(db_urls: DbUrls) -> None:
             "amount_paise"
         ] == 20_000
         await env.api.cancel(alice, listing)
-        assert (await env.api.preview(alice, probe)).json()["data"]["max_allowed"][
+        # D-156: the seller's cancel deletes the product, so it cannot be listed again; the
+        # released capacity is the seller's and shows on any other product.
+        assert (await env.api.preview(alice, probe)).status_code == 409
+        other = await seed_product(db_urls, await user_id(db_urls, alice.public_id))
+        again = {"listing_type": "ORIGINAL", "product_id": other.public_id}
+        assert (await env.api.preview(alice, again)).json()["data"]["max_allowed"][
             "amount_paise"
         ] == 100_000
         closures = await execute(

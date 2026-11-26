@@ -47,6 +47,7 @@ from strading.db.models.orders import (
 from strading.db.models.products import ModerationCase, Product
 from strading.db.models.reviews import ProductReview
 from strading.fraud import risk
+from strading.fraud.conduct import decide_conduct_case
 from strading.fraud.listing_checks import decide_listing_review
 from strading.fraud.policies import RISK_KEY, FraudRiskPolicy
 from strading.listings.staff import Decision, decide_product_moderation
@@ -66,6 +67,7 @@ Reports = Annotated[StaffPrincipal, Depends(require("reports.manage"))]
 Reviews = Annotated[StaffPrincipal, Depends(require("reviews.manage"))]
 ReadFraud = Annotated[StaffPrincipal, Depends(require("fraud.read"))]
 ManageFraud = Annotated[StaffPrincipal, Depends(require("fraud.manage"))]
+ManageFraudStepUp = Annotated[StaffPrincipal, Depends(require("fraud.manage", step_up=True))]
 Status = Annotated[str | None, Query(pattern=r"^[A-Z_]{3,32}$")]
 _DETAIL_ROWS = 50  # listings, orders and other reports shown on one report
 
@@ -305,6 +307,13 @@ class SignalList(StrictModel):
 
 class RiskDecisionIn(StrictModel):
     approve: bool
+    reason: Reason
+
+
+class ConductDecisionIn(StrictModel):
+    """D-156: warn (Message Box), block, or give free (never flagged again for this pattern)."""
+
+    decision: Literal["WARN", "BLOCK", "GIVE_FREE"]
     reason: Reason
 
 
@@ -1102,6 +1111,27 @@ async def risk_review_decision(
     async with db.transaction() as session:
         status = await decide_listing_review(
             session, principal, case_public_id=case_id, approve=body.approve, reason=body.reason
+        )
+    return success(DoneOut(id=case_id.upper(), status=status))
+
+
+@router.post(
+    "/risk-reviews/{case_id}/conduct-decision",
+    response_model=SuccessEnvelope[DoneOut],
+    responses=ERRORS,
+)
+async def conduct_review_decision(
+    case_id: PublicId, body: ConductDecisionIn, principal: ManageFraudStepUp, db: Db
+) -> SuccessEnvelope[DoneOut]:
+    """Decide a seller conduct case (D-156: many own cancellations in a row, or the hourly
+    listing limit): warn, block, or give free. Returns the account status afterwards."""
+    async with db.transaction() as session:
+        status = await decide_conduct_case(
+            session,
+            principal,
+            case_public_id=case_id,
+            decision=body.decision,
+            reason=body.reason,
         )
     return success(DoneOut(id=case_id.upper(), status=status))
 

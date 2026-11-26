@@ -16,6 +16,7 @@ import 'package:strading/core/security/secure_store.dart';
 import 'package:strading/core/security/token_store.dart';
 import 'package:strading/features/auth/application/auth_providers.dart';
 import 'package:strading/features/auth/data/phone_verifier.dart';
+import 'package:strading/features/owned/application/owned_auto_delivery.dart';
 
 /// An in-memory stand-in for the Keystore-backed store.
 class MemoryStore implements SecureKeyValueStore {
@@ -140,8 +141,12 @@ class FakePhoneVerifier implements PhoneVerifier {
 
 /// A container wired like bootstrap, with fakes at the edges.
 class AuthHarness {
-  AuthHarness({String environment = 'local', DateTime? now, List<Override> overrides = const []})
-    : _now = now ?? DateTime.utc(2026, 10, 6, 12) {
+  AuthHarness({
+    String environment = 'local',
+    DateTime? now,
+    List<Override> overrides = const [],
+    bool autoDelivery = false,
+  }) : _now = now ?? DateTime.utc(2026, 10, 6, 12) {
     container = ProviderContainer(
       overrides: [
         appConfigProvider.overrideWithValue(
@@ -172,6 +177,9 @@ class AuthHarness {
         // The Keystore is a native channel; widget tests run without a device key (D-139).
         deviceKeySignerProvider.overrideWithValue(NoDeviceKey()),
         clockProvider.overrideWithValue(() => _now),
+        // D-156: the automatic Owned Things download is off unless a test switches it on
+        // (owned_auto_delivery_test.dart); the other tests cover the manual flows.
+        ownedAutoDeliveryEnabledProvider.overrideWithValue(autoDelivery),
         ...overrides,
       ],
     );

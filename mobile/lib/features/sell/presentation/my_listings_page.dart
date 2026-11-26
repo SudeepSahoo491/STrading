@@ -194,7 +194,10 @@ class _SellerListingPageState extends ConsumerState<SellerListingPage> {
     final confirmed = await showStConfirmDialog(
       context,
       title: 'Cancel this listing?',
-      message: 'Buyers will no longer see it. This cannot be undone.',
+      message: listing.listingType == 'ORIGINAL'
+          ? 'Buyers will no longer see it, and its product is deleted from STrading. To sell it '
+                'again, upload it again. This cannot be undone.'
+          : 'Buyers will no longer see it. This cannot be undone.',
       confirmLabel: 'Cancel listing',
     );
     if (!confirmed || !mounted) return;
@@ -369,6 +372,11 @@ class _ListingDetail extends StatelessWidget {
           const SizedBox(height: Space.s2),
         ],
         if (listing.canCancel) StButton.text(label: 'Cancel listing', onPressed: busy ? null : onCancel),
+        if (listing.isLockedForBuyer)
+          Para(
+            "A buyer is paying for this listing. It can't be cancelled now.",
+            style: AppType.caption.copyWith(color: AppColors.of(context).textTertiary),
+          ),
       ],
     );
   }

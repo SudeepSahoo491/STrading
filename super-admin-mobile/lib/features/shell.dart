@@ -12,6 +12,7 @@ import 'catalog.dart';
 import 'control_pages.dart';
 import 'dashboard_page.dart';
 import 'generic_pages.dart';
+import 'tutorials_page.dart';
 import 'user_pages.dart';
 
 const Map<String, IconData> _icons = {
@@ -36,6 +37,7 @@ const Map<String, IconData> _icons = {
   'staff': Icons.badge_outlined,
   'audit': Icons.history_edu_outlined,
   'config': Icons.settings_outlined,
+  'tutorials': Icons.ondemand_video_outlined,
   'account': Icons.lock_outline,
 };
 
@@ -63,6 +65,7 @@ Widget workspaceFor(String id, AppServices services, Map<String, String> filters
   'referrals' => ReferralsPage(services: services),
   'rewards' => RewardsPage(services: services),
   'messages' => MessagesPage(services: services),
+  'tutorials' => TutorialsPage(services: services),
   _ => ScreenPage(spec: screenById(id), services: services, filters: filters),
 };
 

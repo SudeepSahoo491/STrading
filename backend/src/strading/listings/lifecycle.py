@@ -37,10 +37,11 @@ from strading.core.ids import uuid7
 from strading.db.models.identity import User
 from strading.db.models.licences import License
 from strading.db.models.listings import Listing, ListingStatusEvent
-from strading.db.models.products import Product
+from strading.db.models.products import LIVE_PRODUCT_STATUSES, Product
 from strading.listings import capacity, controls
 from strading.listings.capacity import Allocation
 from strading.ops.outbox import enqueue_event
+from strading.products.retire import retire_after_listing_end
 
 _CLEAR_HOLD = {
     "hold_buyer_user_id": None,
@@ -58,7 +59,10 @@ class HoldGrant:
     expires_at: datetime
 
 
-UNSOLD: Final = "UNSOLD_48H"  # D-122 item 2: the reason when an unsold listing ends
+# D-122 item 2, D-155: the reason when an unsold listing ends (rows before D-155 say UNSOLD_48H).
+UNSOLD: Final = "UNSOLD_TIMEOUT"
+# D-155: the reason when a listing ends at its third buyer cancellation.
+BUYER_CANCELLATIONS: Final = "BUYER_CANCELLATIONS"
 
 
 async def _event(
@@ -86,7 +90,7 @@ async def _event(
 def _still_eligible() -> list[ColumnElement[bool]]:
     """The seller, product and licence are still eligible (checked inside the UPDATE)."""
     return [
-        exists().where(Product.id == Listing.product_id, Product.status == "APPROVED"),
+        exists().where(Product.id == Listing.product_id, Product.status.in_(LIVE_PRODUCT_STATUSES)),
         exists().where(User.id == Listing.seller_user_id, User.status == "ACTIVE"),
         or_(
             Listing.source_license_id.is_(None),
@@ -180,7 +184,9 @@ async def release_hold(
                 Listing.status == "LOCKED",
                 Listing.hold_token == hold_token,
             )
-            .values(status="PUBLISHED", updated_at=func.now(), **_CLEAR_HOLD)
+            .values(
+                status="PUBLISHED", for_sale_since=func.now(), updated_at=func.now(), **_CLEAR_HOLD
+            )
             .returning(Listing.public_id)
             .execution_options(synchronize_session=False)
         )
@@ -248,7 +254,9 @@ async def expire_holds(session: AsyncSession, *, actor: Actor) -> int:
         await session.execute(
             update(Listing)
             .where(Listing.status == "LOCKED", Listing.hold_expires_at <= func.now())
-            .values(status="PUBLISHED", updated_at=func.now(), **_CLEAR_HOLD)
+            .values(
+                status="PUBLISHED", for_sale_since=func.now(), updated_at=func.now(), **_CLEAR_HOLD
+            )
             .returning(Listing.id)
             .execution_options(synchronize_session=False)
         )
@@ -330,9 +338,18 @@ async def cancel_blocked(
 
 
 async def end_unsold(session: AsyncSession, *, listing_id: uuid.UUID, actor: Actor) -> bool:
-    """End a listing still unsold after its time for sale (D-122 item 2) and give back the
+    """End a listing still unsold after its time for sale (D-122 item 2, D-155) and give back the
     selling capacity it reserved. Only a published listing ends: one locked for a buyer, held
     for review or already ended is left alone. Returns whether it ended."""
+    return await end_published(session, listing_id=listing_id, reason=UNSOLD, actor=actor)
+
+
+async def end_published(
+    session: AsyncSession, *, listing_id: uuid.UUID, reason: str, actor: Actor
+) -> bool:
+    """End a published listing and return its reserved capacity to the seller (unsold after its
+    time for sale, or its third buyer cancellation, D-155). Anything not ``PUBLISHED`` is left
+    alone. Returns whether it ended."""
     row = (
         await session.execute(
             select(Listing.status, Listing.seller_user_id)
@@ -343,13 +360,21 @@ async def end_unsold(session: AsyncSession, *, listing_id: uuid.UUID, actor: Act
     if row.status != "PUBLISHED":
         return False
     await capacity.lock_capacity_scope(session, row.seller_user_id)
-    await capacity.release(session, listing_id=listing_id, reason=UNSOLD)
+    await capacity.release(session, listing_id=listing_id, reason=reason)
     await session.execute(
         update(Listing)
         .where(Listing.id == listing_id)
         .values(status="CANCELLED", cancelled_at=func.now(), updated_at=func.now())
     )
-    await _event(session, listing_id, row.status, "CANCELLED", UNSOLD, actor)
+    await _event(session, listing_id, row.status, "CANCELLED", reason, actor)
+    # D-156: an ORIGINAL listing that ends unsold ends its product too (its file then leaves the
+    # server once nothing still needs it).
+    await retire_after_listing_end(
+        session,
+        listing_id=listing_id,
+        reason="BUYER_CANCELLATIONS" if reason == BUYER_CANCELLATIONS else "LISTING_UNSOLD",
+        actor=actor,
+    )
     return True
 
 
@@ -405,6 +430,7 @@ async def record_control_results(
         values: dict[str, object] = {"status": new_status, "updated_at": func.now()}
         if new_status == "PUBLISHED":
             values["published_at"] = func.now()
+            values["for_sale_since"] = func.now()
         if new_status == "FROZEN":
             values.update(
                 hold_buyer_user_id=None,

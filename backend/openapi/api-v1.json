@@ -1295,6 +1295,20 @@
             ],
             "title": "Ifsc"
           },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "qr_upload_id": {
             "anyOf": [
               {
@@ -1336,6 +1350,31 @@
         "title": "DestinationCreateIn",
         "type": "object"
       },
+      "DestinationLabelIn": {
+        "additionalProperties": false,
+        "description": "Rename a saved destination (D-155); ``null`` removes the name.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "DestinationLabelIn",
+        "type": "object"
+      },
       "DestinationListOut": {
         "additionalProperties": false,
         "properties": {
@@ -1360,7 +1399,7 @@
       },
       "DestinationOut": {
         "additionalProperties": false,
-        "description": "A saved destination, masked (§88: bank data is never shown in full to anyone but the\nbuyer of an active order).",
+        "description": "A saved destination, returned to its own seller only. Owner D-155: the seller sees the\nfull account number and UPI ID (the masked forms stay for older apps); otherwise §88 holds:\nnobody but the buyer of an active order sees them in full.",
         "properties": {
           "account_last4": {
             "anyOf": [
@@ -1372,6 +1411,17 @@
               }
             ],
             "title": "Account Last4"
+          },
+          "account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
           },
           "beneficiary_name": {
             "anyOf": [
@@ -1403,6 +1453,17 @@
               }
             ],
             "title": "Ifsc"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "qr_status": {
             "anyOf": [
@@ -1438,6 +1499,17 @@
             "title": "Type",
             "type": "string"
           },
+          "upi_vpa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Vpa"
+          },
           "upi_vpa_masked": {
             "anyOf": [
               {
@@ -1457,6 +1529,9 @@
         "required": [
           "destination_id",
           "type",
+          "label",
+          "account_number",
+          "upi_vpa",
           "status",
           "beneficiary_name",
           "account_last4",
@@ -2084,6 +2159,53 @@
           "requested"
         ],
         "title": "HelpRequestOut",
+        "type": "object"
+      },
+      "HelpResourcesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "community_url": {
+            "title": "Community Url",
+            "type": "string"
+          },
+          "content_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Version"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "tutorials": {
+            "items": {
+              "$ref": "#/components/schemas/TutorialOut"
+            },
+            "title": "Tutorials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "community_url",
+          "tutorials",
+          "content_version",
+          "expires_at"
+        ],
+        "title": "HelpResourcesOut",
         "type": "object"
       },
       "InstructionOut": {
@@ -4312,6 +4434,26 @@
         "title": "ProductCreateIn",
         "type": "object"
       },
+      "ProductDeletedOut": {
+        "additionalProperties": false,
+        "description": "D-156: the product left My products; its file leaves the server once nothing needs it.",
+        "properties": {
+          "product_id": {
+            "title": "Product Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "status"
+        ],
+        "title": "ProductDeletedOut",
+        "type": "object"
+      },
       "ProductListOut": {
         "additionalProperties": false,
         "properties": {
@@ -4344,6 +4486,11 @@
         "additionalProperties": false,
         "description": "The owner's view of their product (D-047 item 1).",
         "properties": {
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "category": {
             "title": "Category",
             "type": "string"
@@ -4426,6 +4573,11 @@
       "ProductSummaryOut": {
         "additionalProperties": false,
         "properties": {
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -6513,6 +6665,30 @@
         "title": "SuccessEnvelope[HelpRequestOut]",
         "type": "object"
       },
+      "SuccessEnvelope_HelpResourcesOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HelpResourcesOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[HelpResourcesOut]",
+        "type": "object"
+      },
       "SuccessEnvelope_LegalDocumentOut_": {
         "additionalProperties": false,
         "properties": {
@@ -6967,6 +7143,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[PhoneCheckOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ProductDeletedOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProductDeletedOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ProductDeletedOut]",
         "type": "object"
       },
       "SuccessEnvelope_ProductListOut_": {
@@ -8372,6 +8572,55 @@
           "refresh_token_expires_in"
         ],
         "title": "TokensOut",
+        "type": "object"
+      },
+      "TutorialOut": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url"
+          }
+        },
+        "required": [
+          "slot",
+          "heading",
+          "body",
+          "video_url",
+          "updated_at"
+        ],
+        "title": "TutorialOut",
         "type": "object"
       },
       "UploadIn": {
@@ -15356,6 +15605,150 @@
         "tags": [
           "payment destinations"
         ]
+      },
+      "patch": {
+        "description": "Set or remove the seller's own name for a destination (D-155); nothing else changes.",
+        "operationId": "rename_destination_v1_payment_destinations__destination_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "title": "Destination Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Play Integrity token (a development stub outside staging/prod).",
+            "in": "header",
+            "name": "X-Integrity-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Play Integrity token (a development stub outside staging/prod).",
+              "title": "X-Integrity-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationLabelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_DestinationOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rename Destination",
+        "tags": [
+          "payment destinations"
+        ]
       }
     },
     "/v1/payment-destinations/{destination_id}/reactivate": {
@@ -15985,6 +16378,124 @@
           }
         ],
         "summary": "Get Product",
+        "tags": [
+          "products"
+        ]
+      }
+    },
+    "/v1/products/{product_id}/delete": {
+      "post": {
+        "description": "Delete a product with no open listing (owner D-156). It leaves My products at once; what\nbuyers own stays, and the file leaves the server once nothing still needs it.",
+        "operationId": "delete_product_v1_products__product_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ProductDeletedOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Product",
         "tags": [
           "products"
         ]
@@ -18694,6 +19205,83 @@
           }
         ],
         "summary": "Attachment Upload",
+        "tags": [
+          "support"
+        ]
+      }
+    },
+    "/v1/support/help-resources": {
+      "get": {
+        "description": "The Telegram link and the tutorial videos for Customer Care (D-155). Any signed-in\nmember; the video links expire after an hour and the app asks again on each visit.",
+        "operationId": "get_help_resources_v1_support_help_resources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_HelpResourcesOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Help Resources",
         "tags": [
           "support"
         ]

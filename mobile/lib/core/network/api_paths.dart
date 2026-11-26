@@ -40,6 +40,7 @@ abstract final class ApiPaths {
   static const String rightsDeclaration = '/v1/products/{product_id}/rights-declaration';
   static const String rightsEvidence = '/v1/products/{product_id}/rights-evidence';
   static const String productSubmit = '/v1/products/{product_id}/submit';
+  static const String productDelete = '/v1/products/{product_id}/delete';
   static const String uploads = '/v1/uploads';
   static const String declarationPolicy = '/v1/rights-declarations/current';
   static const String listingLimit = '/v1/listings/resale-preview';
@@ -93,6 +94,8 @@ abstract final class ApiPaths {
   static const String supportAttachmentUploads = '/v1/support/attachment-uploads';
   static const String supportReplyStatus = '/v1/support/replies/unread';
   static const String supportRepliesRead = '/v1/support/tickets/{ticket_id}/replies/read';
+  // D-155: the Telegram link and the tutorial videos.
+  static const String supportHelpResources = '/v1/support/help-resources';
 
   // Checkout and orders (UI_SPEC §6; screen spec §5).
   static const String orderEvidenceUploadsPath = '/v1/orders/{order_id}/evidence-uploads';
@@ -182,6 +185,7 @@ abstract final class ApiPaths {
     supportAttachmentUploads,
     supportReplyStatus,
     supportRepliesRead,
+    supportHelpResources,
     notifications,
     notificationReadPath,
     orderEvidenceUploadsPath,
@@ -220,6 +224,7 @@ abstract final class ApiPaths {
   static String evidence(String productId) => _fill(rightsEvidence, 'product_id', productId);
 
   static String submit(String productId) => _fill(productSubmit, 'product_id', productId);
+  static String deleteProduct(String productId) => _fill(productDelete, 'product_id', productId);
 
   static String publish(String listingId) => _fill(listingPublish, 'listing_id', listingId);
 

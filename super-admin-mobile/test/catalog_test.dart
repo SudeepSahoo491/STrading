@@ -22,6 +22,12 @@ const Set<String> _handledInCode = {
   'POST /v1/admin/recovery/{recovery_id}/complete',
   'GET /v1/admin/payment-evidence/{evidence_id}/file',
   'GET /v1/admin/attachments/{attachment_id}/file',
+  // D-155: the Tutorial page (lib/features/tutorials_page.dart).
+  'GET /v1/admin/tutorials',
+  'POST /v1/admin/tutorials/{slot}/uploads',
+  'POST /v1/admin/tutorials/{slot}',
+  'POST /v1/admin/tutorials/{slot}/remove-video',
+  'POST /v1/admin/tutorials/{slot}/remove',
 };
 
 /// Owner D-105 item 4: first-time setup and invitation acceptance stay on the admin web. The web

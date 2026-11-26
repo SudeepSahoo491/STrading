@@ -67,6 +67,8 @@ OUTBOX_TYPES: Final = frozenset(
         "product.reported",
         "report.case_closed",
         "listing.blocked",
+        "listing.ended_cancellations",  # D-155: the third buyer cancellation ended the listing
+        "listing.ended_unsold",  # D-156: nobody bought it within its time for sale
         "support.reply_posted",
         "user.new_device_sign_in",
         "user.session_replaced",
@@ -192,6 +194,9 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
         if product is None or decision not in {"APPROVED", "REJECTED"}:
             return []
         template = "LISTING_APPROVED" if decision == "APPROVED" else "LISTING_REJECTED"
+        if template == "LISTING_APPROVED" and payload.get("automatic") is True:
+            # D-155 (owner): an automatic approval is complete news; the message opens nothing.
+            return [Planned(product, template)]
         return [Planned(product, template, "PRODUCT", event.aggregate_id)]
     if kind == "listing.blocked":
         seller = (
@@ -203,6 +208,31 @@ async def _plan(session: AsyncSession, event: OutboxEvent) -> list[Planned]:  # 
             return []
         reason = str(payload.get("reason") or "")
         return [Planned(seller, "LISTING_BLOCKED", "LISTING", event.aggregate_id, reason)]
+    if kind == "listing.ended_cancellations":
+        seller = (
+            await session.execute(
+                select(Listing.seller_user_id).where(Listing.public_id == event.aggregate_id)
+            )
+        ).scalar_one_or_none()
+        if seller is None:
+            return []
+        summary = str(payload.get("summary") or "")
+        template = "LISTING_ENDED_CANCELLATIONS"
+        if payload.get("product_deleted") is True:
+            template += "_DELETED"
+        return [Planned(seller, template, "LISTING", event.aggregate_id, summary)]
+    if kind == "listing.ended_unsold":
+        seller = (
+            await session.execute(
+                select(Listing.seller_user_id).where(Listing.public_id == event.aggregate_id)
+            )
+        ).scalar_one_or_none()
+        if seller is None:
+            return []
+        template = "LISTING_ENDED_UNSOLD"
+        if payload.get("product_deleted") is True:
+            template += "_DELETED"
+        return [Planned(seller, template, "LISTING", event.aggregate_id)]
     if kind in {"product.reported", "report.case_closed"}:
         report_ids = payload.get("report_ids") or [payload.get("report_id")]
         rows = (

@@ -2,4 +2,4 @@
 /// pubspec.yaml (a test keeps them equal).
 library;
 
-const String kAppVersion = '0.1.1';
+const String kAppVersion = '0.1.3';

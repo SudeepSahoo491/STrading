@@ -54,7 +54,12 @@ from strading.db.models.identity import (
     UserSession,
 )
 from strading.db.models.licences import LicenceTransferEvent, License, LicenseStatusEvent
-from strading.db.models.listings import Listing, ListingControlResult, ListingStatusEvent
+from strading.db.models.listings import (
+    Listing,
+    ListingControlResult,
+    ListingRateOverflow,
+    ListingStatusEvent,
+)
 from strading.db.models.notifications import (
     AdminAlert,
     AdminAlertRevision,
@@ -143,6 +148,7 @@ from strading.db.models.support import (
     SupportMessage,
     SupportMessageRevision,
     SupportTicket,
+    TutorialItem,
 )
 
 __all__ = [
@@ -202,6 +208,7 @@ __all__ = [
     "Listing",
     "ListingControlResult",
     "ListingPaymentDestination",
+    "ListingRateOverflow",
     "ListingRiskAssessment",
     "ListingStatusEvent",
     "ManualPaymentInstruction",
@@ -266,6 +273,7 @@ __all__ = [
     "SupportMessageRevision",
     "SupportTicket",
     "TransactionVerificationRecord",
+    "TutorialItem",
     "Upload",
     "User",
     "UserAuthIdentity",

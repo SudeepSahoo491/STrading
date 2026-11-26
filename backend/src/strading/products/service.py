@@ -37,6 +37,7 @@ from strading.core.envelope import ErrorDetail
 from strading.core.errors import AppError, ErrorCode
 from strading.core.ids import normalize_public_id, uuid7
 from strading.db.engine import Database
+from strading.db.models.listings import Listing
 from strading.db.models.products import (
     ContentMatchSignal,
     ModerationCase,
@@ -57,6 +58,7 @@ from strading.products.policies import (
     current_upload_rules,
     text_sha256,
 )
+from strading.products.retire import OPEN_LISTING, RETIRABLE, retire
 from strading.products.views import (
     AcceptedRightsOut,
     ClaimsOut,
@@ -66,6 +68,7 @@ from strading.products.views import (
     EvidenceOut,
     FileFingerprintsOut,
     FingerprintsOut,
+    ProductDeletedOut,
     ProductListOut,
     ProductOut,
     ProductSummaryOut,
@@ -596,7 +599,11 @@ class ProductService:
                 aggregate_type="product",
                 aggregate_id=product.public_id,
                 event_type="product.moderated",
-                payload={"product_id": product.public_id, "decision": "APPROVED"},
+                payload={
+                    "product_id": product.public_id,
+                    "decision": "APPROVED",
+                    "automatic": True,
+                },
             )
             await record_audit(
                 session,
@@ -654,6 +661,29 @@ class ProductService:
             session, await self._owned_product(session, auth, product.public_id)
         )
 
+    # ---- delete (D-156) -------------------------------------------------------------------
+    async def delete_product(
+        self, session: AsyncSession, auth: AuthContext, *, product_public_id: str
+    ) -> ProductDeletedOut:
+        """The seller deletes a product with no open listing. It leaves My products at once;
+        buyers keep everything they own, and the file leaves the server once nothing needs
+        it (retention pass)."""
+        product = await self._owned_product(session, auth, product_public_id, lock=True)
+        if product.status not in RETIRABLE:
+            raise _state_conflict("This product can't be deleted now.")
+        if product.id in await _with_open_listing(session, [product.id]):
+            raise _state_conflict(
+                "This product is listed for sale. Cancel the listing; that deletes it too."
+            )
+        await retire(
+            session,
+            product_id=product.id,
+            seller_id=auth.user_id,
+            reason="SELLER_DELETED",
+            actor=_actor(auth),
+        )
+        return ProductDeletedOut(product_id=product.public_id, status="RETIRED")
+
     # ---- reads ----------------------------------------------------------------------
     async def get_product(self, auth: AuthContext, product_public_id: str) -> ProductOut:
         async with self._db.transaction() as session:
@@ -668,7 +698,7 @@ class ProductService:
             statement = (
                 select(Product, ProductVersion.status.label("version_status"))
                 .outerjoin(ProductVersion, ProductVersion.id == Product.current_version_id)
-                .where(Product.creator_user_id == auth.user_id)
+                .where(Product.creator_user_id == auth.user_id, Product.status != "RETIRED")
                 .order_by(Product.created_at.desc(), Product.id.desc())
                 .limit(limit + 1)
             )
@@ -678,6 +708,7 @@ class ProductService:
                     tuple_(Product.created_at, Product.id) < tuple_(created_at, product_id)
                 )
             rows = (await session.execute(statement)).all()
+            listed = await _with_open_listing(session, [row.Product.id for row in rows[:limit]])
         items = [
             ProductSummaryOut(
                 product_id=row.Product.public_id,
@@ -687,6 +718,7 @@ class ProductService:
                 moderation_status=row.Product.moderation_status,
                 current_version_status=row.version_status,
                 created_at=row.Product.created_at,
+                can_delete=row.Product.status in RETIRABLE and row.Product.id not in listed,
             )
             for row in rows[:limit]
         ]
@@ -818,7 +850,10 @@ class ProductService:
         *,
         lock: bool = False,
     ) -> Product:
-        statement = select(Product).where(Product.public_id == _public_id(product_public_id, "PRD"))
+        statement = select(Product).where(
+            Product.public_id == _public_id(product_public_id, "PRD"),
+            Product.status != "RETIRED",  # D-156: a deleted product is gone for its seller
+        )
         if lock:
             statement = statement.with_for_update()
         row = await fetch_owned_one(
@@ -928,6 +963,8 @@ class ProductService:
             versions=outs,
             created_at=product.created_at,
             updated_at=product.updated_at,
+            can_delete=product.status in RETIRABLE
+            and product.id not in await _with_open_listing(session, [product.id]),
         )
 
     async def _declarations(
@@ -1028,3 +1065,20 @@ class ProductService:
             ),
             evidence=await self._evidence(session, [provenance.id]),
         )
+
+
+async def _with_open_listing(session: AsyncSession, product_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """The products among these with an open ORIGINAL listing (they cannot be deleted)."""
+    if not product_ids:
+        return set()
+    return set(
+        (
+            await session.execute(
+                select(Listing.product_id).where(
+                    Listing.product_id.in_(product_ids),
+                    Listing.listing_type == "ORIGINAL",
+                    Listing.status.in_(OPEN_LISTING),
+                )
+            )
+        ).scalars()
+    )

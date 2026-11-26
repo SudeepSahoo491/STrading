@@ -55,6 +55,7 @@ from strading.db.public_ids import insert_with_public_id
 from strading.domain.money import apply_rate_bps, money_json
 from strading.licences.service import licence_for_order
 from strading.listings import lifecycle
+from strading.listings.policies import BUYER_CANCELLATIONS_KEY, ListingBuyerCancellations
 from strading.ops.outbox import enqueue_event
 from strading.orders.policies import (
     CANCELLATION_KEY,
@@ -94,6 +95,7 @@ from strading.payments.destinations import (
 )
 from strading.payments.providers import BillingRouter, ExternalProviderUnavailableError
 from strading.payments.vault import PaymentDataVault
+from strading.products.retire import product_deleted_with
 from strading.runtime_config import get_current_policy
 from strading.storage.services import StorageServices
 
@@ -263,6 +265,82 @@ async def release_listing(
             raise
         logger.info("order_listing_not_held", extra={"order_id": order.public_id})
         return False
+    return True
+
+
+# D-155: how the reasons a buyer can give read for the seller.
+CANCEL_REASON_TEXT: Final = {
+    "DESTINATION_NOT_WORKING": "Payment details not working",
+    "CHANGED_MIND": "The buyer changed their mind",
+    "OTHER": "Other reason",
+}
+
+
+def cancellation_summary(reason_codes: list[str]) -> str:
+    """The seller's reason line when a listing ends at its third buyer cancellation (owner,
+    D-155): the reason most buyers chose; when no reason leads, every reason given, in the order
+    the buyers gave them."""
+    counts: dict[str, int] = {}
+    for code in reason_codes:
+        counts[code] = counts.get(code, 0) + 1
+    ranked = sorted(counts, key=lambda code: (-counts[code], reason_codes.index(code)))
+    texts = [CANCEL_REASON_TEXT.get(code, CANCEL_REASON_TEXT["OTHER"]) for code in ranked]
+    if len(ranked) > 1 and counts[ranked[0]] == counts[ranked[1]]:
+        return "; ".join(texts)
+    return texts[0]
+
+
+async def end_after_buyer_cancellations(
+    session: AsyncSession, order: Order, *, actor: Actor
+) -> bool:
+    """After a buyer's cancellation returned the listing to BUY (D-109 item 4), end it when it
+    has reached the policy's number of buyer cancellations (owner D-155: 3). A 29-minute expiry
+    is not a cancellation. Its reserved capacity returns to the seller, who is told the reason
+    most buyers chose. Returns whether the listing ended."""
+    policy = await required(session, BUYER_CANCELLATIONS_KEY, ListingBuyerCancellations)
+    reasons = list(
+        (
+            await session.execute(
+                select(OrderCancellation.reason_code)
+                .join(Order, Order.id == OrderCancellation.order_id)
+                .where(
+                    Order.listing_id == order.listing_id,
+                    OrderCancellation.actor_type == "BUYER",
+                )
+                .order_by(OrderCancellation.created_at, OrderCancellation.id)
+            )
+        ).scalars()
+    )
+    if len(reasons) < policy.value.ends_after:
+        return False
+    if not await lifecycle.end_published(
+        session, listing_id=order.listing_id, reason=lifecycle.BUYER_CANCELLATIONS, actor=actor
+    ):
+        return False
+    listing_public = (
+        await session.execute(select(Listing.public_id).where(Listing.id == order.listing_id))
+    ).scalar_one()
+    summary = cancellation_summary(reasons)
+    await enqueue_event(
+        session,
+        aggregate_type="listing",
+        aggregate_id=listing_public,
+        event_type="listing.ended_cancellations",
+        payload={
+            "listing_id": listing_public,
+            "cancellations": len(reasons),
+            "summary": summary,
+            "product_deleted": await product_deleted_with(session, order.listing_id),
+        },
+    )
+    await record_audit(
+        session,
+        actor=actor,
+        action="listing.ended_buyer_cancellations",
+        resource_type="listing",
+        resource_id=listing_public,
+        after={"cancellations": len(reasons), "reasons": reasons},
+    )
     return True
 
 
@@ -859,7 +937,8 @@ class OrderService:
             reason=f"BUYER_{reason_code}",
             values={"cancelled_at": func.now()},
         )
-        await release_listing(session, order, reason="ORDER_CANCELLED", actor=actor)
+        if await release_listing(session, order, reason="ORDER_CANCELLED", actor=actor):
+            await end_after_buyer_cancellations(session, order, actor=actor)
         if reason_code == "DESTINATION_NOT_WORKING":
             await report_not_working(
                 session,

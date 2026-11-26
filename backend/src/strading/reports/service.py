@@ -34,7 +34,7 @@ from strading.core.ids import normalize_public_id, uuid7
 from strading.db.engine import Database
 from strading.db.models.conduct import REVIEW_OPEN, ContentReport
 from strading.db.models.listings import Listing
-from strading.db.models.products import Product
+from strading.db.models.products import LIVE_PRODUCT_STATUSES, Product
 from strading.db.public_ids import insert_with_public_id, violated_constraint
 from strading.fraud import risk, signals
 from strading.ops.outbox import enqueue_event
@@ -85,7 +85,7 @@ class ReportService:
                     )
                 )
             ).one_or_none()
-            if product is None or product.status != "APPROVED":
+            if product is None or product.status not in LIVE_PRODUCT_STATUSES:
                 raise AppError(ErrorCode.NOT_FOUND)
             if product.creator_user_id == auth.user_id:
                 raise AppError(ErrorCode.CONFLICT_STATE, "You cannot report your own product.")

@@ -109,6 +109,8 @@ class PayoutDestination(Base):
     ifsc: Mapped[str | None] = mapped_column(String(11))
     upi_vpa_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     upi_vpa_masked: Mapped[str | None] = mapped_column(String(80))
+    # D-155: the seller's own name for the destination ("PhonePe QR"); display text only.
+    label: Mapped[str | None] = mapped_column(String(40))
     qr_upload_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("core.uploads.id")
     )

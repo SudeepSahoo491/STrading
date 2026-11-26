@@ -43,12 +43,29 @@ async function api(path, body) {
   }
   if (response.ok && envelope && envelope.success) return { ok: true, data: envelope.data };
   const error = (envelope && envelope.error) || {};
+  const details = Array.isArray(error.details) ? error.details : [];
   let message = error.message || "Something went wrong. Try again.";
   if (error.code === "RATE_LIMITED" && error.retry_after_seconds) {
     const minutes = Math.max(1, Math.ceil(error.retry_after_seconds / 60));
     message = `Too many attempts. Try again in ${minutes} min.`;
   }
-  return { ok: false, code: error.code, message };
+  return { ok: false, code: error.code, message, details };
+}
+
+// The username rule (D-043), checked here first so the customer sees what to change. The server
+// checks it again and stays the only authority.
+const USERNAME_RULE = /^[A-Za-z][A-Za-z0-9_]{2,29}$/;
+const USERNAME_HELP =
+  "Username: 3–30 characters, start with an English letter, then only letters, numbers or _ " +
+  "(no spaces, dots or other symbols). For example: ravi_123";
+
+function usernameProblem(value) {
+  if (!value) return "Enter a username.";
+  if (USERNAME_RULE.test(value)) return "";
+  if (/\s/.test(value)) return "A username can't have spaces. Use _ instead, for example ravi_kumar.";
+  if (value.length < 3) return "A username needs at least 3 characters.";
+  if (!/^[A-Za-z]/.test(value)) return "A username must start with an English letter (A–Z).";
+  return USERNAME_HELP;
 }
 
 // Firebase error codes -> calm, safe messages (never raw provider text).
@@ -350,6 +367,12 @@ $("panel-register").addEventListener("submit", async (event) => {
     setText($("reg-error"), "The two passwords don't match.");
     return;
   }
+  const usernameIssue = usernameProblem($("reg-username").value.trim());
+  if (usernameIssue) {
+    setText($("reg-error"), usernameIssue);
+    $("reg-username").focus();
+    return;
+  }
   busy($("reg-submit"), true);
   const confirmed = state.referralConfirmation && $("referral-confirm").checked;
   const result = await api("/v1/web/auth/register", {
@@ -361,7 +384,11 @@ $("panel-register").addEventListener("submit", async (event) => {
   });
   busy($("reg-submit"), false);
   if (!result.ok) {
-    setText($("reg-error"), result.message);
+    const usernameRefused =
+      result.code === "VALIDATION_ERROR" &&
+      result.details.some((detail) => detail && detail.loc === "body.username");
+    setText($("reg-error"), usernameRefused ? USERNAME_HELP : result.message);
+    if (usernameRefused) $("reg-username").focus();
     if (result.code === "SIGNUP_TICKET_INVALID") {
       state.reg.ticket = null;
       $("reg-details").disabled = true;

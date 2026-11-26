@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from strading.auth.staff import StaffPrincipal
+from strading.listings.policies import BUYER_CANCELLATIONS_KEY
 from strading.payments import review
 from tests.integration.auth_helpers import INTEGRITY, Account, bearer
 from tests.integration.conftest import DbUrls
@@ -27,11 +28,18 @@ from tests.integration.order_helpers import (
     submit_evidence,
     upi_destination,
 )
-from tests.integration.product_helpers import idem
+from tests.integration.product_helpers import idem, publish
 
 CHECK_VIOLATION = "23514"
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
+
+
+async def _keep_listing_after_cancellations(db_urls: DbUrls) -> None:
+    """These tests cancel more than three times on one listing to test other rules; D-155 would
+    end the listing at the third cancellation (tested in ``test_owner_requests_d155``)."""
+    await publish(db_urls, BUYER_CANCELLATIONS_KEY, {"ends_after": 100})
+
 
 PRICE = 2129 * RUPEE
 # D-080 item 1: SUPER_ADMIN decides; ADMIN has no permission yet.
@@ -237,6 +245,7 @@ async def test_orders_fail_closed_if_the_external_provider_flag_is_switched_on(
 
 
 async def test_buyer_cancellation_rules(db_urls: DbUrls) -> None:
+    await _keep_listing_after_cancellations(db_urls)
     async with p6_env(db_urls) as env:
         seller, buyer = await _pair(env)
         listing = await listing_for_sale(env, seller)
@@ -290,6 +299,7 @@ async def test_cancellation_is_refused_after_the_buyers_evidence(db_urls: DbUrls
 async def test_a_destination_three_buyers_report_is_paused_and_orders_move_on(
     db_urls: DbUrls,
 ) -> None:
+    await _keep_listing_after_cancellations(db_urls)
     async with p6_env(db_urls) as env:
         seller = await env.member("healthsel")
         first = await upi_destination(env, seller, "first.upi@okaxis")
@@ -316,6 +326,7 @@ async def test_a_destination_three_buyers_report_is_paused_and_orders_move_on(
 
 
 async def test_no_healthy_destination_means_no_order(db_urls: DbUrls) -> None:
+    await _keep_listing_after_cancellations(db_urls)
     async with p6_env(db_urls) as env:
         seller = await env.member("onlyone")
         only = await upi_destination(env, seller, "only.upi@okaxis")
@@ -441,7 +452,21 @@ async def test_destination_rules(db_urls: DbUrls) -> None:
         assert bank.status_code == 201, bank.text
         data = bank.json()["data"]
         assert data["account_last4"] == "9012"
-        assert "account_number" not in data
+        # D-155: the seller sees their own destination in full, and may name it.
+        assert data["account_number"] == "123456789012"
+        assert data["label"] is None
+        renamed = await env.api.patch(
+            f"/v1/payment-destinations/{data['destination_id']}", seller, {"label": " SBI account "}
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["data"]["label"] == "SBI account"
+        stranger = await env.member("destination_stranger")
+        foreign = await env.api.patch(
+            f"/v1/payment-destinations/{data['destination_id']}", stranger, {"label": "Mine"}
+        )
+        assert foreign.status_code in {403, 404}
+        upi = (await env.api.get("/v1/payment-destinations", seller)).json()["data"]["items"][0]
+        assert upi["upi_vpa"] == "a.b@okaxis"
         duplicate = await env.api.destination(
             seller,
             {

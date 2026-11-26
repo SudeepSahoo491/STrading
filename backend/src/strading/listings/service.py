@@ -49,6 +49,7 @@ from strading.db.models.identity import User
 from strading.db.models.licences import License
 from strading.db.models.listings import Listing, ListingStatusEvent
 from strading.db.models.products import (
+    LIVE_PRODUCT_STATUSES,
     ModerationCase,
     Product,
     ProductFile,
@@ -63,6 +64,7 @@ from strading.domain.money import (
     money_json,
     purchase_reward_paise,
 )
+from strading.fraud.conduct import record_rate_overflow
 from strading.licences.rules import resale_open
 from strading.listings import capacity, controls
 from strading.listings.policies import (
@@ -89,6 +91,7 @@ from strading.listings.views import (
 )
 from strading.ops.outbox import enqueue_event
 from strading.payments.destinations import listing_routes
+from strading.products.retire import retire_after_listing_end
 from strading.storage.services import StorageServices
 
 logger = logging.getLogger(__name__)
@@ -192,7 +195,7 @@ def available_condition() -> ColumnElement[bool]:
     held_expired = and_(Listing.status == "LOCKED", Listing.hold_expires_at <= func.now())
     return and_(
         or_(Listing.status == "PUBLISHED", held_expired),
-        Product.status == "APPROVED",
+        Product.status.in_(LIVE_PRODUCT_STATUSES),
         User.status == "ACTIVE",
         or_(Listing.source_license_id.is_(None), License.status == "ACTIVE"),
     )
@@ -402,9 +405,15 @@ class ListingService:
         display_title: str | None,
         display_description: str | None,
     ) -> ListingOut:
-        await self._limit(
-            "listings.create.user", auth, self._settings.listing_create_limit_per_user_per_hour
-        )
+        try:
+            await self._limit(
+                "listings.create.user", auth, self._settings.listing_create_limit_per_user_per_hour
+            )
+        except AppError as error:
+            if error.code == ErrorCode.RATE_LIMITED:
+                # D-156: a refused listing at the hourly limit opens a review case (worker).
+                await record_rate_overflow(self._db, auth.user_id)
+            raise
         gate = await self._gate(
             session,
             auth,
@@ -575,6 +584,7 @@ class ListingService:
                 capacity_model_snapshot=quote.model,
                 price_policy_version=price_version,
                 published_at=func.now() if new_status == "PUBLISHED" else None,
+                for_sale_since=func.now() if new_status == "PUBLISHED" else None,
                 updated_at=func.now(),
             )
         )
@@ -619,6 +629,8 @@ class ListingService:
             if listing.status == "LOCKED":
                 raise _conflict("A buyer's order is in progress for this listing.")
             raise _conflict("This listing can no longer be cancelled.")
+        # The status before the cancel (the ORM object shows the new one after the UPDATE).
+        previous = listing.status
         await capacity.lock_capacity_scope(session, auth.user_id)
         released = await capacity.release(session, listing_id=listing.id, reason="SELLER_CANCELLED")
         await session.execute(
@@ -636,7 +648,12 @@ class ListingService:
             )
         )
         await self._event(
-            session, listing.id, listing.status, "CANCELLED", "SELLER_CANCELLED", _actor(auth)
+            session, listing.id, previous, "CANCELLED", "SELLER_CANCELLED", _actor(auth)
+        )
+        # D-156: the product of an ORIGINAL listing ends with it; selling again means a new
+        # upload, and the file leaves the server once nothing still needs it.
+        product_retired = await retire_after_listing_end(
+            session, listing_id=listing.id, reason="LISTING_CANCELLED", actor=_actor(auth)
         )
         await enqueue_event(
             session,
@@ -651,8 +668,12 @@ class ListingService:
             action="listing.cancelled",
             resource_type="listing",
             resource_id=listing.public_id,
-            before={"status": listing.status},
-            after={"status": "CANCELLED", "capacity_released": released},
+            before={"status": previous},
+            after={
+                "status": "CANCELLED",
+                "capacity_released": released,
+                "product_retired": product_retired,
+            },
         )
         return await self._owner_view(session, await self._owned(session, auth, listing.public_id))
 

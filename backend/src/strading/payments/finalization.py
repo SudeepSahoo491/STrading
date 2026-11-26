@@ -59,7 +59,7 @@ from strading.db.models.identity import User
 from strading.db.models.licences import LicenceTransferEvent, License, LicenseStatusEvent
 from strading.db.models.listings import Listing
 from strading.db.models.orders import Order
-from strading.db.models.products import Product, ProductVersion
+from strading.db.models.products import LIVE_PRODUCT_STATUSES, Product, ProductVersion
 from strading.db.models.rewards import RewardLedgerEntry
 from strading.db.public_ids import insert_with_public_id, violated_constraint
 from strading.listings import capacity, lifecycle
@@ -178,7 +178,7 @@ async def _check_preconditions(
     product_status = (
         await session.execute(select(Product.status).where(Product.id == order.product_id))
     ).scalar_one()
-    if product_status != "APPROVED":
+    if product_status not in LIVE_PRODUCT_STATUSES:  # D-156: resale of a retired product
         raise FinalizationBlockedError("PRODUCT_RESTRICTED")
     listing = (
         await session.execute(

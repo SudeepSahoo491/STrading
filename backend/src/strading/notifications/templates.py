@@ -205,6 +205,35 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
         "Listing rejected",
         "Your product was not approved. Open the product for details.",
     ),
+    # D-155: the third buyer cancellation ended the listing; the note names the main reason.
+    "LISTING_ENDED_CANCELLATIONS": Template(
+        "LISTING",
+        "Listing ended",
+        "Three buyers cancelled their orders for this listing, so it has ended. Its selling limit "
+        "is available again.",
+    ),
+    # D-156: the same, when the listing's own product was deleted with it.
+    "LISTING_ENDED_CANCELLATIONS_DELETED": Template(
+        "LISTING",
+        "Listing ended",
+        "Three buyers cancelled their orders for this listing, so it has ended. Its selling limit "
+        "is available again. Its product was deleted from STrading; to sell it again, upload it "
+        "again.",
+    ),
+    # D-156: nobody bought the listing within its time for sale.
+    "LISTING_ENDED_UNSOLD": Template(
+        "LISTING",
+        "Listing ended",
+        "Nobody bought this listing within its time for sale, so it has ended. Its selling limit "
+        "is available again.",
+    ),
+    "LISTING_ENDED_UNSOLD_DELETED": Template(
+        "LISTING",
+        "Listing ended",
+        "Nobody bought this listing within its time for sale, so it has ended. Its selling limit "
+        "is available again. Its product was deleted from STrading; to sell it again, upload it "
+        "again.",
+    ),
     "LISTING_BLOCKED": Template(
         "LISTING",
         "Listing cancelled",
@@ -275,6 +304,7 @@ AlertCode = Literal[
     "EVIDENCE_REQUEST",
     "ACCOUNT_NOTICE",
     "GENERAL_NOTICE",
+    "LISTING_CONDUCT_WARNING",
 ]
 _ORDER = r"^ORD-[0-9A-HJKMNP-TV-Z]{12}$"
 _CASE = r"^[A-Z]{3,4}-[0-9A-HJKMNP-TV-Z]{12}$"
@@ -329,6 +359,14 @@ ALERT_TEMPLATES: Final[dict[str, AlertTemplate]] = {
     ),
     "GENERAL_NOTICE": AlertTemplate(
         "Message from Customer Care", "Customer Care sent you a message.", frozenset()
+    ),
+    # D-156: the Super Admin's warning on a seller conduct case.
+    "LISTING_CONDUCT_WARNING": AlertTemplate(
+        "Warning about your listings",
+        "You have cancelled many listings without a sale, or created listings too quickly "
+        "({case_id}). Please list only items you mean to sell. If this continues, your account "
+        "may be blocked.",
+        frozenset({"case_id"}),
     ),
 }
 

@@ -8,9 +8,12 @@ The original stays in private storage while it may still be needed:
   confirmed this file (owner: "keep until delivered"; there is no timeout);
 * an active licence of the version permits resale (D-049 item 6, D-051), because its holder
   may list it and the next buyer is delivered from this copy;
-* the product can still be listed: only a product the platform has ended (``REMOVED``) stops
-  new listings. No seller retirement or staff removal flow exists yet, so in practice nothing
-  is deleted until one is approved and built.
+* the product can still be listed: only an ended product stops new listings, either taken down
+  by the platform (``REMOVED``) or retired by or for its seller (``RETIRED``, D-156: deleted in
+  My products, a listing that ended unsold, or a draft left unfinished for 24 hours).
+
+The previews of a retired product go too once nobody ever bought it (no licence at all), since
+nothing shows them any more (D-156). A product someone bought keeps its small previews.
 
 When none of these holds, the order-jobs pass deletes the object and records the outcome in the
 append-only ``core.product_file_retention_events`` (``DELETED``, or ``DELETE_FAILED`` with the
@@ -25,7 +28,7 @@ from __future__ import annotations
 import logging
 from typing import Final, Protocol
 
-from sqlalchemy import ColumnElement, exists, func, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from strading.audit.writer import Actor, record_audit
@@ -43,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 ACTOR: Final = Actor.system("product-file-retention")
 OPEN_LISTING_STATUSES: Final = ("DRAFT", "PENDING_CONTROLS", "PUBLISHED", "LOCKED", "FROZEN")
-ENDED_PRODUCT_STATUSES: Final = ("REMOVED",)
+ENDED_PRODUCT_STATUSES: Final = ("REMOVED", "RETIRED")
 BATCH: Final = 50
 LOCK_KEY: Final = 0x5354_5244_5245_5431  # "STRDRET1": serializes retention passes
 
@@ -90,8 +93,13 @@ def _eligible() -> list[ColumnElement[bool]]:
         License.status == "ACTIVE",
         License.resale_allowed.is_(True),
     )
+    unused_preview = and_(
+        ProductFile.role == "PREVIEW",
+        Product.status == "RETIRED",
+        ~exists().where(License.product_id == Product.id),
+    )
     return [
-        ProductFile.role == "ORIGINAL",
+        or_(ProductFile.role == "ORIGINAL", unused_preview),
         ~server_copy_deleted(),
         Product.status.in_(ENDED_PRODUCT_STATUSES),
         ~open_listing,
@@ -104,7 +112,12 @@ def _eligible() -> list[ColumnElement[bool]]:
 async def retention_pass(db: Database, store: DeletionStore | None) -> dict[str, int]:
     """Delete the server copies that are no longer needed. Without a store nothing happens
     (cloud storage identity arrives in P12)."""
-    counts = {"originals_deleted": 0, "originals_delete_failed": 0}
+    counts = {
+        "originals_deleted": 0,
+        "originals_delete_failed": 0,
+        "previews_deleted": 0,
+        "previews_delete_failed": 0,
+    }
     if store is None:
         return counts
     attempts = (
@@ -123,6 +136,7 @@ async def retention_pass(db: Database, store: DeletionStore | None) -> dict[str,
                     ProductFile.id,
                     ProductFile.bucket,
                     ProductFile.object_key,
+                    ProductFile.role,
                     attempts.label("attempts"),
                 )
                 .join(ProductVersion, ProductVersion.id == ProductFile.product_version_id)
@@ -133,6 +147,7 @@ async def retention_pass(db: Database, store: DeletionStore | None) -> dict[str,
             )
         ).all()
         for row in rows:
+            kind = "originals" if row.role == "ORIGINAL" else "previews"
             attempt = int(row.attempts) + 1
             try:
                 existed = await store.delete(row.bucket, row.object_key)
@@ -146,7 +161,7 @@ async def retention_pass(db: Database, store: DeletionStore | None) -> dict[str,
                         error="STORAGE_ERROR",
                     )
                 )
-                counts["originals_delete_failed"] += 1
+                counts[f"{kind}_delete_failed"] += 1
                 logger.warning("original_delete_failed", extra={"product_file_id": str(row.id)})
                 continue
             await session.execute(
@@ -160,11 +175,11 @@ async def retention_pass(db: Database, store: DeletionStore | None) -> dict[str,
             await record_audit(
                 session,
                 actor=ACTOR,
-                action="product_file.original_deleted",
+                action=f"product_file.{row.role.lower()}_deleted",
                 resource_type="product_file",
                 resource_id=str(row.id),
                 after={"event": "DELETED", "attempt": attempt, "object_existed": existed},
                 reason="No listing, order, owed delivery or resale still needs the server copy.",
             )
-            counts["originals_deleted"] += 1
+            counts[f"{kind}_deleted"] += 1
     return counts

@@ -34,7 +34,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +55,7 @@ from strading.db.models.listings import Listing
 from strading.db.models.orders import Order
 from strading.db.models.products import Upload
 from strading.fraud import listing_checks
+from strading.fraud.conduct import conduct_pass
 from strading.listings import lifecycle
 from strading.listings.policies import LIFETIME_KEY, ListingLifetime
 from strading.ops.outbox import enqueue_event
@@ -76,6 +77,7 @@ from strading.payments.verification import (
     request_review,
     verification_held,
 )
+from strading.products.retire import product_deleted_with, retire_expired_drafts
 
 logger = logging.getLogger(__name__)
 
@@ -540,12 +542,23 @@ async def run_once(db: Database) -> dict[str, object]:
             "listing_checks": await listing_checks.run_listing_checks(db),
             # D-122 item 2: unsold listings end after their time for sale.
             "listings_ended": await end_unsold_listings(db),
+            # D-156: unfinished drafts are deleted; seller conduct review cases.
+            "drafts_retired": await retire_expired_drafts(db),
+            **await conduct_pass(db),
         }
 
 
+def _for_sale_since() -> Any:
+    """When the listing's current time for sale began (D-155): publication, or the last time a
+    buyer's hold was released. Listings published before migration 0035 fall back to
+    ``published_at``."""
+    return func.coalesce(Listing.for_sale_since, Listing.published_at)
+
+
 async def end_unsold_listings(db: Database) -> int:
-    """End the published listings older than the owner's time for sale; their reserved
-    capacity returns to the seller (D-122 item 2)."""
+    """End the published listings whose time for sale has run out; their reserved capacity
+    returns to the seller (D-122 item 2; one hour since D-155, restarting after a released
+    hold)."""
     async with db.transaction() as session:
         lifetime = await required(session, LIFETIME_KEY, ListingLifetime)
         cutoff = await _db_now(session) - timedelta(hours=lifetime.value.for_sale_hours)
@@ -553,8 +566,8 @@ async def end_unsold_listings(db: Database) -> int:
             (
                 await session.execute(
                     select(Listing.id, Listing.public_id)
-                    .where(Listing.status == "PUBLISHED", Listing.published_at <= cutoff)
-                    .order_by(Listing.published_at)
+                    .where(Listing.status == "PUBLISHED", _for_sale_since() <= cutoff)
+                    .order_by(_for_sale_since())
                     .limit(BATCH)
                 )
             ).all()
@@ -563,6 +576,16 @@ async def end_unsold_listings(db: Database) -> int:
     for listing_id, public in candidates:
         async with db.transaction() as session:
             if await lifecycle.end_unsold(session, listing_id=listing_id, actor=ACTOR):
+                await enqueue_event(
+                    session,
+                    aggregate_type="listing",
+                    aggregate_id=public,
+                    event_type="listing.ended_unsold",
+                    payload={
+                        "listing_id": public,
+                        "product_deleted": await product_deleted_with(session, listing_id),
+                    },
+                )
                 await record_audit(
                     session,
                     actor=ACTOR,

@@ -30,7 +30,7 @@ from strading.core.pagination import cursor_datetime, encode_cursor, invalid_cur
 from strading.db.engine import Database
 from strading.db.models.identity import User
 from strading.db.models.orders import Order
-from strading.db.models.products import Product
+from strading.db.models.products import LIVE_PRODUCT_STATUSES, Product
 from strading.db.models.refunds import RefundCase
 from strading.db.models.reviews import ProductReview
 from strading.db.public_ids import insert_with_public_id, violated_constraint
@@ -167,7 +167,7 @@ class ReviewService:
                 await session.execute(
                     select(Product.id).where(
                         Product.public_id == public_id(product_public_id, "PRD"),
-                        Product.status == "APPROVED",
+                        Product.status.in_(LIVE_PRODUCT_STATUSES),
                     )
                 )
             ).scalar_one_or_none()

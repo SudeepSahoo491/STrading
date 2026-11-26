@@ -331,7 +331,7 @@ def test_the_telegram_button_opens_the_owners_community_link() -> None:
         )
     ]
     assert (
-        '<a class="tg-button" id="tg-button" href="https://t.me/+nNQZxunrKCE0Y2Zl" '
+        '<a class="tg-button" id="tg-button" href="https://t.me/+ECFGOe8BAiBiY2M1" '
         'target="_blank" rel="noopener noreferrer"'
     ) in section
     assert section.count("href=") == 1
@@ -345,3 +345,23 @@ def test_the_telegram_button_opens_the_owners_community_link() -> None:
     tg_rule = css[css.index(".tg-button {") : css.index("}", css.index(".tg-button {"))]
     assert "pointer-events: none" not in tg_rule
     assert "cursor: pointer" in tg_rule
+
+
+def test_the_website_explains_the_username_rule_before_sending() -> None:
+    """Owner report (2026-11-25): a username with a space or a leading number came back as the
+    generic "The request is invalid." The page now checks the D-043 rule first and says what to
+    change; the server still checks it."""
+    from strading.db.models.identity import USERNAME_PATTERN  # noqa: PLC0415
+
+    html = _file("index.html")
+    js = _file("site.js")
+    assert 'id="reg-username-hint"' in html
+    assert "no spaces" in html
+    assert 'aria-describedby="reg-username-hint"' in html
+    # The page uses exactly the server's pattern.
+    assert f"const USERNAME_RULE = /{USERNAME_PATTERN}/;" in js
+    assert "can't have spaces" in js
+    assert "must start with an English letter" in js
+    # A server-side refusal of the username field shows the rule, not the generic text.
+    assert 'detail.loc === "body.username"' in js
+    assert "usernameProblem(" in js

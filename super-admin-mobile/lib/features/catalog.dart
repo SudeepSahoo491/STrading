@@ -1187,6 +1187,30 @@ final List<ScreenSpec> screens = [
           reason,
         ],
       ),
+      // D-156: a seller who keeps cancelling (10 own cancels in a row with no sale) or who hit
+      // the 30-listings-per-hour limit. Give free only once: that account is never flagged
+      // for the same pattern again.
+      ActionSpec(
+        'Decide a seller conduct review',
+        '/v1/admin/risk-reviews/{case_id}/conduct-decision',
+        eligible: {
+          'status': _caseOpen,
+          'reason_code': ['LISTING_CANCEL_PATTERN', 'LISTING_CREATE_RATE'],
+        },
+        confirm:
+            'Warn sends a message to the seller; Block blocks the account; Give free closes the '
+            'case and this account is never flagged for this again.',
+        fields: [
+          FieldSpec(
+            'decision',
+            'Decision',
+            kind: FieldKind.select,
+            options: ['WARN', 'BLOCK', 'GIVE_FREE'],
+            required: true,
+          ),
+          reason,
+        ],
+      ),
     ],
   ),
   ScreenSpec(
@@ -1703,6 +1727,14 @@ final List<ScreenSpec> screens = [
         ],
       ),
     ],
+  ),
+  // D-155: the tutorial behind the customer Home Tutorial button (its own page, TutorialsPage).
+  ScreenSpec(
+    'tutorials',
+    'Tutorial',
+    capability: 'config.read',
+    group: _control,
+    note: 'Up to 3 parts behind the customer Home Tutorial button.',
   ),
   ScreenSpec(
     'account',

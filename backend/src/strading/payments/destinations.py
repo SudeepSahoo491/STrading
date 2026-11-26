@@ -2,9 +2,10 @@
 §21, §48, §88; owner decision D-062 items 2 and 3).
 
 * **No approval system.** A seller saves bank beneficiary details, a UPI ID or a UPI QR code
-  (image), up to 5 kept at once (§13, §88). The details are encrypted (``PaymentDataVault``),
-  shown back masked only, and never retyped: listings reference saved destinations. Saving,
-  removing or re-activating one changes payout details, so the route requires step-up (§48).
+  (image), up to 5 kept at once (§13, §88). The details are encrypted (``PaymentDataVault``)
+  and never retyped: listings reference saved destinations. Owner D-155: the seller sees their
+  own destinations in full, with a name they choose ("PhonePe QR"); nobody else sees them here.
+  Saving, removing or re-activating one changes payout details (§48).
 * **Listings.** A seller attaches one or more saved destinations to a listing, in order of
   preference. The buyer chooses a route at BUY (§0A); the backend freezes exactly one healthy
   destination of that route on the order (§13, §18, §88). A running order never changes.
@@ -75,11 +76,15 @@ _EDITABLE_LISTING_STATES: Final = frozenset({"DRAFT", "PENDING_CONTROLS", "PUBLI
 
 
 class DestinationOut(StrictModel):
-    """A saved destination, masked (§88: bank data is never shown in full to anyone but the
-    buyer of an active order)."""
+    """A saved destination, returned to its own seller only. Owner D-155: the seller sees the
+    full account number and UPI ID (the masked forms stay for older apps); otherwise §88 holds:
+    nobody but the buyer of an active order sees them in full."""
 
     destination_id: str
     type: Route
+    label: str | None
+    account_number: str | None
+    upi_vpa: str | None
     status: Literal["ACTIVE", "UNAVAILABLE", "REMOVED"]
     beneficiary_name: str | None
     account_last4: str | None
@@ -109,6 +114,7 @@ class DestinationInput:
     ifsc: str | None = None
     upi_vpa: str | None = None
     qr_upload_id: str | None = None
+    label: str | None = None
 
 
 def _actor(auth: AuthContext) -> Actor:
@@ -285,9 +291,22 @@ class DestinationService:
 
     async def _out(self, session: AsyncSession, row: PayoutDestination) -> DestinationOut:
         qr = await qr_file_status(session, row.qr_upload_id)
+        account = upi = None
+        if self._vault is not None:
+            if row.account_number_encrypted is not None:
+                account = self._vault.reveal_or_none(
+                    "account_number", row.account_number_encrypted, row.data_key_version
+                )
+            if row.upi_vpa_encrypted is not None:
+                upi = self._vault.reveal_or_none(
+                    "upi_vpa", row.upi_vpa_encrypted, row.data_key_version
+                )
         return DestinationOut(
             destination_id=row.public_id,
             type=row.type,  # type: ignore[arg-type]
+            label=row.label,
+            account_number=account,
+            upi_vpa=upi,
             status=row.status,  # type: ignore[arg-type]
             beneficiary_name=row.beneficiary_name,
             account_last4=row.account_last4,
@@ -389,7 +408,11 @@ class DestinationService:
         vault = self._require_vault()
         await self._limit(auth)
         await self._no_recovery_hold(session, auth)
-        values: dict[str, object] = {"type": data.type, "data_key_version": 1}
+        values: dict[str, object] = {
+            "type": data.type,
+            "data_key_version": 1,
+            "label": data.label,
+        }
         canonical: str | None
         try:
             if data.type == "BANK":
@@ -591,6 +614,36 @@ class DestinationService:
             after={"status": "ACTIVE"},
         )
         await _announce_change(session, auth, row.public_id, "REACTIVATED")
+        await session.refresh(row)
+        return await self._out(session, row)
+
+    async def rename(
+        self,
+        session: AsyncSession,
+        auth: AuthContext,
+        destination_public_id: str,
+        label: str | None,
+    ) -> DestinationOut:
+        """Give a saved destination the seller's own name, or remove it (D-155). The name is
+        display text only: payment details, health and running orders never change."""
+        row = await self._owned(session, auth, destination_public_id)
+        if row.status == "REMOVED":
+            raise AppError(ErrorCode.CONFLICT_STATE, "This destination was removed.")
+        before = row.label
+        await session.execute(
+            update(PayoutDestination)
+            .where(PayoutDestination.id == row.id)
+            .values(label=label, updated_at=func.now())
+        )
+        await record_audit(
+            session,
+            actor=_actor(auth),
+            action="payment_destination.renamed",
+            resource_type="payment_destination",
+            resource_id=row.public_id,
+            before={"label": before},
+            after={"label": label},
+        )
         await session.refresh(row)
         return await self._out(session, row)
 

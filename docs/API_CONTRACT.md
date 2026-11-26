@@ -406,3 +406,15 @@ In `play` mode (STAGING, PROD) the headers are mandatory. `X-Integrity-Token` is
 - `CHALLENGE_INVALID`.
 
 `503 SERVICE_UNAVAILABLE` covers a Google, Redis or status-list outage. It is temporary and never revokes anything.
+
+## Additions (D-155)
+- `GET /v1/support/help-resources` (signed-in member, read limit): `{community_url, tutorials: [{slot, heading, body|null, video_url|null, updated_at}], content_version|null, expires_at|null}`. `video_url` is a one-hour signed GET; a part without text whose video cannot be signed is left out.
+- `PATCH /v1/payment-destinations/{destination_id}` (`can_sell`, Play Integrity, `Idempotency-Key`): `{label: string|null}`; returns `DestinationOut`. `DestinationOut` gains `label`, `account_number` and `upi_vpa` (the seller's own, in full); creation accepts an optional `label`.
+- Admin (SUPER_ADMIN; `config.read` to list, `config.manage` with step-up to change; `Idempotency-Key` on every change): `GET /v1/admin/tutorials`; `POST /v1/admin/tutorials/{slot}/uploads` `{content_type: "video/mp4", size_bytes ≤ 300 MiB}` → signed PUT; `POST /v1/admin/tutorials/{slot}` `{heading, body?, upload_id?}`; `POST /v1/admin/tutorials/{slot}/remove-video`; `POST /v1/admin/tutorials/{slot}/remove`.
+- Notifications: `LISTING_APPROVED` without a target for an automatic approval; new `LISTING_ENDED_CANCELLATIONS` (target the listing, the reason as its note).
+
+## Additions (D-156)
+- `POST /v1/products/{product_id}/delete` (`can_create`, `Idempotency-Key`): retires the caller's product with no open ORIGINAL listing; returns `{product_id, status: "RETIRED"}`; 409 with an open listing; 404 for someone else's or an already deleted product. `ProductOut` and `ProductSummaryOut` gain `can_delete`; `GET /v1/me/products` no longer lists retired products, and `GET /v1/products/{id}` answers 404 for them.
+- `POST /v1/listings/{listing_id}/cancel` on an ORIGINAL listing also retires its product (D-156 item 1); the one-hour end and the third buyer cancellation do the same.
+- Admin: `POST /v1/admin/risk-reviews/{case_id}/conduct-decision` (`fraud.manage`, step-up) `{decision: "WARN"|"BLOCK"|"GIVE_FREE", reason}` → `{id, status}` (the account status afterwards); only for open `LISTING_CANCEL_PATTERN` / `LISTING_CREATE_RATE` cases.
+- Notifications: `LISTING_ENDED_UNSOLD`, `LISTING_ENDED_UNSOLD_DELETED`, `LISTING_ENDED_CANCELLATIONS_DELETED` (target the listing); alert template `LISTING_CONDUCT_WARNING`.
