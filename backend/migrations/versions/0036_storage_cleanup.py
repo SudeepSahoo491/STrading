@@ -112,25 +112,13 @@ $$
 """
 
 
-_GUARD_HEAD = """
+# D-156: a preview of a retired product nobody bought also gets a retention history.
+# Whole function texts, so nothing is built from strings.
+RETENTION_GUARD = """
 CREATE OR REPLACE FUNCTION core.guard_product_file_retention() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-"""
-_GUARD_TAIL = """
-    IF EXISTS (SELECT 1 FROM core.product_file_retention_events
-               WHERE product_file_id = NEW.product_file_id AND event_type = 'DELETED') THEN
-        RAISE EXCEPTION 'the server copy was already deleted'
-            USING ERRCODE = 'check_violation';
-    END IF;
-    RETURN NEW;
-END
-$$
-"""
-# D-156: a preview of a retired product nobody bought also gets a retention history.
-RETENTION_GUARD = (
-    _GUARD_HEAD
-    + """
+
     IF NOT EXISTS (
         SELECT 1 FROM core.product_files f
         JOIN core.product_versions v ON v.id = f.product_version_id
@@ -143,20 +131,36 @@ RETENTION_GUARD = (
         RAISE EXCEPTION 'only an original, or a preview nobody needs, has a retention history'
             USING ERRCODE = 'check_violation';
     END IF;
+
+    IF EXISTS (SELECT 1 FROM core.product_file_retention_events
+               WHERE product_file_id = NEW.product_file_id AND event_type = 'DELETED') THEN
+        RAISE EXCEPTION 'the server copy was already deleted'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$
 """
-    + _GUARD_TAIL
-)
-OLD_RETENTION_GUARD = (
-    _GUARD_HEAD
-    + """
+OLD_RETENTION_GUARD = """
+CREATE OR REPLACE FUNCTION core.guard_product_file_retention() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+
     IF NOT EXISTS (SELECT 1 FROM core.product_files
                    WHERE id = NEW.product_file_id AND role = 'ORIGINAL') THEN
         RAISE EXCEPTION 'only an original file has a retention history; previews are kept'
             USING ERRCODE = 'check_violation';
     END IF;
+
+    IF EXISTS (SELECT 1 FROM core.product_file_retention_events
+               WHERE product_file_id = NEW.product_file_id AND event_type = 'DELETED') THEN
+        RAISE EXCEPTION 'the server copy was already deleted'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$
 """
-    + _GUARD_TAIL
-)
 
 
 def _in(column: str, values: Sequence[str]) -> str:
