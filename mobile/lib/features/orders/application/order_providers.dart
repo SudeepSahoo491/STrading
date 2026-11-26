@@ -2,9 +2,12 @@
 /// after every action and never assume a result (§62).
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers.dart';
+import '../../owned/application/owned_providers.dart';
 import '../../shared/account_scope.dart';
 import '../../shared/active_order.dart';
 import '../data/order_models.dart';
@@ -12,9 +15,14 @@ import '../data/order_repository.dart';
 
 final orderRepositoryProvider = Provider<OrderRepository>((ref) => OrderRepository(ref.watch(apiClientProvider)));
 
-final orderProvider = FutureProvider.autoDispose.family<OrderDetail, String>((ref, orderId) {
+final orderProvider = FutureProvider.autoDispose.family<OrderDetail, String>((ref, orderId) async {
   ref.watch(accountScopeProvider);
-  return ref.watch(orderRepositoryProvider).order(orderId);
+  final order = await ref.watch(orderRepositoryProvider).order(orderId);
+  if (order.isBuyer && order.status == 'COMPLETED') {
+    // D-156: the purchase is complete, so its item is fetched onto the phone by itself.
+    unawaited(ref.read(ownedLibraryProvider.notifier).refresh());
+  }
+  return order;
 }, retry: noProviderRetry);
 
 final refundsProvider = FutureProvider.autoDispose<List<RefundCase>>((ref) {

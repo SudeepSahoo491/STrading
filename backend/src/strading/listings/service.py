@@ -629,6 +629,8 @@ class ListingService:
             if listing.status == "LOCKED":
                 raise _conflict("A buyer's order is in progress for this listing.")
             raise _conflict("This listing can no longer be cancelled.")
+        # The status before the cancel (the ORM object shows the new one after the UPDATE).
+        previous = listing.status
         await capacity.lock_capacity_scope(session, auth.user_id)
         released = await capacity.release(session, listing_id=listing.id, reason="SELLER_CANCELLED")
         await session.execute(
@@ -646,7 +648,7 @@ class ListingService:
             )
         )
         await self._event(
-            session, listing.id, listing.status, "CANCELLED", "SELLER_CANCELLED", _actor(auth)
+            session, listing.id, previous, "CANCELLED", "SELLER_CANCELLED", _actor(auth)
         )
         # D-156: the product of an ORIGINAL listing ends with it; selling again means a new
         # upload, and the file leaves the server once nothing still needs it.
@@ -666,7 +668,7 @@ class ListingService:
             action="listing.cancelled",
             resource_type="listing",
             resource_id=listing.public_id,
-            before={"status": listing.status},
+            before={"status": previous},
             after={
                 "status": "CANCELLED",
                 "capacity_released": released,

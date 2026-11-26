@@ -200,7 +200,10 @@ def upgrade() -> None:
     )
     op.execute(owned_by_migrator("TABLE", "core.listing_rate_overflows"))
     op.execute("REVOKE ALL ON core.listing_rate_overflows FROM PUBLIC")
-    op.execute(f"GRANT INSERT ON core.listing_rate_overflows TO {APP}")
+    # ON CONFLICT needs to read the arbiter columns; nothing else is readable.
+    op.execute(
+        f"GRANT INSERT, SELECT (user_id, window_start) ON core.listing_rate_overflows TO {APP}"
+    )
     op.execute(f"GRANT SELECT ON core.listing_rate_overflows TO {ADMIN}, {READONLY}")
 
     for key, version, params, reason in POLICIES:

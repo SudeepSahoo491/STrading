@@ -1,7 +1,7 @@
 name: strading_super_admin
 description: "The separate STrading Super Admin app (P11A, D-083 item 4). An untrusted client of admin-api: it shows server data and asks; the server decides."
 publish_to: 'none'
-version: 0.1.1+2
+version: 0.1.2+3
 
 environment:
   sdk: ^3.8.1

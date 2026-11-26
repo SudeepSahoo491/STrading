@@ -329,6 +329,41 @@ void main() {
       });
     });
 
+    testWidgets('D-156: Delete asks first, deletes on the server and the product leaves the list', (tester) async {
+      sellMarket(
+        h.backend,
+        products: [
+          productSummary(status: 'APPROVED', moderation: 'APPROVED', canDelete: true),
+          productSummary(id: 'PRD-LISTEDLISTED', title: 'Listed one', status: 'APPROVED', moderation: 'APPROVED'),
+        ],
+      );
+      h.backend.on('/v1/products/$productS/delete', (_) => ok({'product_id': productS, 'status': 'RETIRED'}));
+      await pumpSignedIn(tester, h);
+      await openSell(tester);
+      await tapText(tester, 'My products');
+      // Only the product with no open listing offers Delete.
+      expect(find.text('Delete'), findsOneWidget);
+      await tapText(tester, 'Delete');
+      expect(find.text('Delete this product?'), findsOneWidget);
+      await tapText(tester, 'Keep');
+      expect(h.backend.to('/v1/products/$productS/delete'), isEmpty);
+      h.backend.reset(
+        '/v1/me/products',
+        (_) => ok(
+          page([
+            productSummary(id: 'PRD-LISTEDLISTED', title: 'Listed one', status: 'APPROVED', moderation: 'APPROVED'),
+          ]),
+        ),
+      );
+      await tapText(tester, 'Delete');
+      await tester.tap(find.text('Delete').last);
+      await settle(tester);
+      expect(h.backend.to('/v1/products/$productS/delete'), hasLength(1));
+      expect(h.backend.to('/v1/products/$productS/delete').single.headers['Idempotency-Key'], isNotNull);
+      expect(find.text('Product deleted'), findsOneWidget);
+      expect(find.text('Backwaters at dawn'), findsNothing);
+    });
+
     testWidgets('a submitted product opened from My products shows its moderation state', (tester) async {
       sellMarket(
         h.backend,

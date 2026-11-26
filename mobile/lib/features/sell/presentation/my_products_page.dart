@@ -11,6 +11,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/format/display_format.dart';
+import '../../../core/network/api_failure.dart';
 import '../../../core/network/connectivity.dart';
 import '../../../design/design.dart';
 import '../../buy/domain/product_type.dart';
@@ -88,10 +89,20 @@ class MyProductsPage extends ConsumerWidget {
   }
 }
 
-class _ProductRow extends StatelessWidget {
+class _ProductRow extends ConsumerStatefulWidget {
   const _ProductRow({required this.item});
 
   final ProductSummary item;
+
+  @override
+  ConsumerState<_ProductRow> createState() => _ProductRowState();
+}
+
+class _ProductRowState extends ConsumerState<_ProductRow> {
+  final ActionKey _key = ActionKey();
+  bool _busy = false;
+
+  ProductSummary get item => widget.item;
 
   /// What the row offers next, from the server's statuses only.
   String get _next => switch (item.status) {
@@ -99,6 +110,33 @@ class _ProductRow extends StatelessWidget {
     'APPROVED' => 'Create listing',
     _ => 'View',
   };
+
+  /// D-156: the seller deletes a product with no open listing.
+  Future<void> _delete() async {
+    final confirmed = await showStConfirmDialog(
+      context,
+      title: 'Delete this product?',
+      message:
+          'It is removed from My products and its file is deleted from STrading. Anyone who '
+          'bought it keeps it. This cannot be undone.',
+      confirmLabel: 'Delete',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(sellRepositoryProvider).deleteProduct(item.productId, action: _key.next());
+      _key.settle();
+      if (!mounted) return;
+      showStSnackbar(context, 'Product deleted');
+      await ref.read(myProductsProvider.notifier).refresh();
+    } on ApiFailure catch (failure) {
+      _key.settle(failure);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showStSnackbar(context, SellText.of(failure));
+      await ref.read(myProductsProvider.notifier).refresh();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +148,14 @@ class _ProductRow extends StatelessWidget {
       leading: StIconTile(icon: type.icon),
       detail: Padding(
         padding: const EdgeInsets.only(top: Space.s1),
-        child: pill.pill(),
+        child: Wrap(
+          spacing: Space.s2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            pill.pill(),
+            if (item.canDelete) StButton.text(label: _busy ? 'Deleting…' : 'Delete', onPressed: _busy ? null : _delete),
+          ],
+        ),
       ),
       trailing: const Icon(Symbols.chevron_right_rounded),
       semanticLabel: '${item.title}, ${type.label}, ${pill.label}. $_next',

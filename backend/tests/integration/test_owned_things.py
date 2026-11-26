@@ -521,7 +521,12 @@ async def test_an_ended_product_loses_only_its_original_after_the_last_delivery(
         store = RecordingStore()
         store.fail = True
         failed = await _retention(db_urls, store)
-        assert failed == {"originals_deleted": 0, "originals_delete_failed": 1}
+        assert failed == {
+            "originals_deleted": 0,
+            "originals_delete_failed": 1,
+            "previews_deleted": 0,
+            "previews_delete_failed": 0,
+        }
         assert await execute(
             db_urls.migrator,
             "SELECT event_type, attempt_no, error FROM core.product_file_retention_events",
@@ -529,7 +534,12 @@ async def test_an_ended_product_loses_only_its_original_after_the_last_delivery(
 
         store.fail = False
         done = await _retention(db_urls, store)
-        assert done == {"originals_deleted": 1, "originals_delete_failed": 0}
+        assert done == {
+            "originals_deleted": 1,
+            "originals_delete_failed": 0,
+            "previews_deleted": 0,
+            "previews_delete_failed": 0,
+        }
         [(bucket, key)] = store.deleted
         assert bucket == APPROVED_BUCKET
         assert key.startswith("a/")

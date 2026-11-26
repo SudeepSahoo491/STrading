@@ -31,6 +31,7 @@ import '../../buy/domain/product_type.dart';
 import '../../shared/record_list.dart';
 import '../../shared/screen_parts.dart';
 import '../../shared/status_display.dart';
+import '../application/owned_auto_delivery.dart';
 import '../application/owned_delivery.dart';
 import '../application/owned_providers.dart';
 import '../data/owned_models.dart';
@@ -66,6 +67,16 @@ abstract final class OwnedText {
   static const String mismatch = "The file didn't arrive complete. Try again.";
   static const String network = "You're offline. Try again when you're connected.";
   static const String failed = "This couldn't be completed. Try again.";
+  // D-156: automatic download and deleting the phone copy.
+  static const String downloading = 'Getting it on your phone…';
+  static const String removedFromPhone = 'Deleted from your phone';
+  static const String removedNote =
+      "You deleted this item from your phone. It can't be downloaded again. Your licence, "
+      'certificate and purchase history stay.';
+  static const String deleteFromPhone = 'Delete from this phone';
+  static const String deleteQuestion = 'Delete from this phone?';
+  static const String deleteMessage = "You can't get it back. Your licence, certificate and purchase history stay.";
+  static const String deleted = 'Deleted from this phone';
 
   static String delivery(DeliveryFailureKind kind) => switch (kind) {
     DeliveryFailureKind.noSpace => noSpace,
@@ -151,16 +162,33 @@ Future<void> openFromDevice(BuildContext context, WidgetRef ref, String account,
 
 /// One library row: type tile, title, licence pill and the device state.
 class OwnedRow extends StatelessWidget {
-  const OwnedRow({required this.item, required this.onDevice, required this.onTap, super.key});
+  const OwnedRow({
+    required this.item,
+    required this.onDevice,
+    required this.onTap,
+    this.downloading = false,
+    this.removed = false,
+    super.key,
+  });
 
   final OwnedItem item;
   final bool onDevice;
   final VoidCallback? onTap;
 
+  /// D-156: being fetched right now, or deleted from this phone by the buyer.
+  final bool downloading;
+  final bool removed;
+
   @override
   Widget build(BuildContext context) {
     final pill = licencePill(item);
-    final device = onDevice ? OwnedText.onDevice : OwnedText.notOnDevice;
+    final device = onDevice
+        ? OwnedText.onDevice
+        : downloading
+        ? OwnedText.downloading
+        : removed
+        ? OwnedText.removedFromPhone
+        : OwnedText.notOnDevice;
     final type = productTypeDisplay(item.productType).label;
     return StListRow(
       leading: StIconTile(icon: productTypeDisplay(item.productType).icon),
@@ -201,6 +229,8 @@ class OwnedLibraryList extends ConsumerWidget {
     final state = ref.watch(ownedLibraryProvider);
     final library = state.library;
     final account = ref.watch(ownedAccountProvider);
+    final delivering = ref.watch(autoDeliveryProvider);
+    final removed = ref.watch(removedFromPhoneProvider).value ?? const <String>{};
     final failure = state.failure;
     if (library == null) {
       if (!state.loading && failure != null) {
@@ -228,6 +258,8 @@ class OwnedLibraryList extends ConsumerWidget {
                   OwnedRow(
                     item: library.items[i],
                     onDevice: library.isOnDevice(library.items[i]),
+                    downloading: delivering.isDelivering(library.items[i].licenceId),
+                    removed: removed.contains(library.items[i].licenceId),
                     onTap: () {
                       final item = library.items[i];
                       if (library.source == LibrarySource.device || offlineMode) {
@@ -401,6 +433,23 @@ class _OwnedItemPageState extends ConsumerState<OwnedItemPage> {
     }
   }
 
+  /// D-156: removes this phone's copy only, after the buyer confirms.
+  Future<void> _deleteFromPhone(OwnedItem item) async {
+    final confirmed = await showStConfirmDialog(
+      context,
+      title: OwnedText.deleteQuestion,
+      message: OwnedText.deleteMessage,
+      confirmLabel: 'Delete',
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await ref.read(removedFromPhoneProvider.notifier).deleteFromPhone(item);
+      if (mounted) showStSnackbar(context, OwnedText.deleted);
+    } on ProtectedStoreFailure {
+      if (mounted) showStSnackbar(context, OwnedText.failed);
+    }
+  }
+
   Future<void> _certificate(OwnedItem item) async {
     setState(() => _openingCertificate = true);
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -433,6 +482,11 @@ class _OwnedItemPageState extends ConsumerState<OwnedItemPage> {
     final item = _item;
     final account = ref.watch(ownedAccountProvider);
     final offline = ref.watch(connectivityProvider) == ConnectivityStatus.offline;
+    final auto = ref.watch(autoDeliveryProvider);
+    final removed = ref.watch(removedFromPhoneProvider).value ?? const <String>{};
+    final autoProgress = auto.isDelivering(widget.licenceId) ? (auto.progress ?? 0) : null;
+    final delivering = _delivering || autoProgress != null;
+    final progress = _progress ?? autoProgress;
     return RecordPage(
       title: item?.title ?? OwnedText.title,
       fallback: Routes.myOwned,
@@ -468,34 +522,38 @@ class _OwnedItemPageState extends ConsumerState<OwnedItemPage> {
             ),
           ],
           const SizedBox(height: Space.s4),
-          if (library.isOnDevice(item))
+          if (library.isOnDevice(item)) ...[
             StButton(
               label: OwnedText.open,
               icon: Symbols.open_in_full_rounded,
               expand: true,
               onPressed: account == null ? null : () => unawaited(openFromDevice(context, ref, account, item)),
-            )
-          else if (!item.active)
+            ),
+            const SizedBox(height: Space.s2),
+            StButton.text(label: OwnedText.deleteFromPhone, onPressed: () => unawaited(_deleteFromPhone(item))),
+          ] else if (!item.active)
             StBanner(
               family: StatusFamily.restricted,
               icon: Symbols.lock_rounded,
               message: item.accessStatus == AccessStatus.suspended ? OwnedText.suspended : OwnedText.inactive,
             )
+          else if (removed.contains(item.licenceId))
+            const StBanner(family: StatusFamily.info, icon: Symbols.info_rounded, message: OwnedText.removedNote)
           else if (item.deliveryStatus == DeliveryStatus.delivered)
             const StBanner(family: StatusFamily.info, icon: Symbols.info_rounded, message: OwnedText.deliveredElsewhere)
           else ...[
             StButton(
-              label: OwnedText.getOnDevice,
+              label: autoProgress != null ? OwnedText.downloading : OwnedText.getOnDevice,
               icon: Symbols.download_for_offline_rounded,
               expand: true,
-              loading: _delivering,
-              onPressed: offline || !item.canOpen || account == null || _delivering
+              loading: delivering,
+              onPressed: offline || !item.canOpen || account == null || delivering
                   ? null
                   : () => unawaited(_deliver(account, item)),
             ),
-            if (_progress != null) ...[
+            if (progress != null) ...[
               const SizedBox(height: Space.s2),
-              StLinearProgress(value: _progress!, semanticLabel: 'Receiving the file'),
+              StLinearProgress(value: progress, semanticLabel: 'Receiving the file'),
             ],
             if (offline) ...[const SizedBox(height: Space.s2), const NoteText(OwnedText.needsInternet)],
           ],
