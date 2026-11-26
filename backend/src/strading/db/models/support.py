@@ -14,7 +14,19 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -145,3 +157,35 @@ class SupportAttachment(Base):
         UUID(as_uuid=True), ForeignKey("core.content_reports.id")
     )
     created_at: Mapped[datetime] = _now()
+
+
+class TutorialItem(Base):
+    """One of the three tutorial slots behind the Home Tutorial button (owner D-155, migration
+    0035): a heading with an optional text and an optional video (at least one).
+
+    A video is in the private tutorials bucket under ``object_key``; members get it only through
+    a short-lived signed URL. SUPER_ADMIN adds, replaces and removes them; every change is
+    audited."""
+
+    __tablename__ = "tutorial_items"
+    __table_args__ = (
+        CheckConstraint("slot BETWEEN 1 AND 3", name="slot"),
+        CheckConstraint("length(btrim(heading)) BETWEEN 1 AND 80", name="heading"),
+        CheckConstraint("size_bytes IS NULL OR size_bytes > 0", name="size"),
+        CheckConstraint("body IS NULL OR length(btrim(body)) BETWEEN 1 AND 4000", name="body"),
+        CheckConstraint("(object_key IS NULL) = (size_bytes IS NULL)", name="video_pair"),
+        CheckConstraint("body IS NOT NULL OR object_key IS NOT NULL", name="has_content"),
+        CheckConstraint(
+            r"object_key IS NULL OR object_key ~ '^tutorials/slot[1-3]/[0-9a-f-]{36}\.mp4$'",
+            name="object_key",
+        ),
+        {"schema": "core"},
+    )
+
+    slot: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    heading: Mapped[str] = mapped_column(String(80))
+    body: Mapped[str | None] = mapped_column(Text)
+    object_key: Mapped[str | None] = mapped_column(String(200))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    updated_by: Mapped[str] = mapped_column(String(64))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

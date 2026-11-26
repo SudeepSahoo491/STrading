@@ -2,7 +2,9 @@
 /// the extended floating button on MY (C-9).
 ///
 /// * The ticket list (`GET /v1/support/tickets`): status pill, category, subject and the
-///   last update, newest first; primary "New ticket".
+///   last update, newest first; primary "New ticket". Above it (owner D-155, change request
+///   #20): the Telegram community button, styled like the website's. (The tutorial is the
+///   floating button on Home, #21.)
 /// * New ticket (`POST /v1/support/tickets`): the ten categories, a subject and a message
 ///   (the contract's `TicketIn` requires both), up to five attachments through the signed
 ///   upload, "Send". The thread opens only after the server answered the created ticket;
@@ -25,6 +27,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -47,6 +50,8 @@ import '../data/support_models.dart';
 abstract final class SupportText {
   static const String title = 'Customer Care';
   static const String newTicket = 'New ticket';
+  static const String telegram = 'Join our Telegram community';
+  static const String telegramFailed = "Telegram couldn't be opened. Please try again.";
   static const String emptyTitle = 'No tickets yet';
   static const String emptyMessage =
       'Ask Customer Care about a payment, a purchase, a sale, rewards, a licence or your account.';
@@ -106,6 +111,8 @@ class CustomerCarePage extends ConsumerWidget {
       onRefresh: notifier.refresh,
       onNearEnd: notifier.loadMore,
       header: [
+        const TelegramCommunityButton(),
+        const SizedBox(height: Space.s3),
         StButton(
           label: SupportText.newTicket,
           icon: Symbols.edit_square_rounded,
@@ -127,6 +134,69 @@ class CustomerCarePage extends ConsumerWidget {
           row: (ticket) => TicketRow(ticket: ticket),
         ),
       ],
+    );
+  }
+}
+
+/// The Telegram community button (D-155), in the website's Telegram style: a Telegram-blue
+/// pill with a soft glow and white text. The link comes from the server, so it can change
+/// without an app update; the app opens only https://t.me links.
+class TelegramCommunityButton extends ConsumerWidget {
+  const TelegramCommunityButton({super.key});
+
+  static const String _icon =
+      '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="#ffffff" d="M21.6 3.2 2.9 '
+      '10.4c-1.3.5-1.3 1.2-.2 1.6l4.8 1.5 1.8 5.6c.2.6.1.9.8.9.5 0 .7-.2 1-.5l2.4-2.3 4.9 3.6c.9.5 1.5.2 '
+      '1.8-.8l3.2-15.1c.3-1.3-.5-1.9-1.6-1.4ZM8.3 13.3l10.5-6.6c.5-.3.9-.1.6.2l-8.9 8-.4 3.9-1.8-5.5Z"/></svg>';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final url = ref.watch(helpResourcesProvider).value?.communityUrl;
+    return Semantics(
+      button: true,
+      enabled: url != null,
+      label: SupportText.telegram,
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.full),
+            border: Border.all(color: const Color(0x995CCFFF)),
+            gradient: const LinearGradient(colors: [Color(0xFF1677B0), Color(0xFF0E5585)]),
+            boxShadow: const [BoxShadow(color: Color(0x7322A0D9), blurRadius: 14)],
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(Radii.full),
+            onTap: url == null
+                ? null
+                : () async {
+                    final opened = await ref.read(platformSecurityProvider).openCommunity(url);
+                    if (!opened && context.mounted) showStSnackbar(context, SupportText.telegramFailed);
+                  },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Sizes.touch),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.s4, vertical: Space.s3),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SvgPicture.string(_icon, width: 20, height: 20),
+                    const SizedBox(width: Space.s2),
+                    Flexible(
+                      child: Text(
+                        SupportText.telegram,
+                        style: AppType.labelL.copyWith(color: Colors.white),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

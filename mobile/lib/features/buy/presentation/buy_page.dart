@@ -1,7 +1,9 @@
 /// BUY discovery (UI_SPEC §5; screen spec §4.1): the search bar (product title, owner
 /// D-124), the three price bands the server serves (single select, no "All" chip,
 /// D-049), the sort control and the product cards. The server searches, filters and
-/// sorts; the app never filters locally.
+/// sorts; the app never filters locally. Owner D-155 (change request #23): while BUY is on
+/// screen and scrolled near the top it refreshes itself every 30 seconds, so a listing another
+/// buyer locked leaves the list without a manual refresh.
 library;
 
 import 'dart:async';
@@ -24,13 +26,47 @@ import '../data/buy_models.dart';
 import '../domain/product_type.dart';
 import 'listing_preview.dart';
 
-class BuyPage extends ConsumerWidget {
+class BuyPage extends ConsumerStatefulWidget {
   const BuyPage({super.key});
+
+  /// How often BUY refreshes itself while visible (D-155).
+  static const Duration autoRefreshEvery = Duration(seconds: 30);
+
+  @override
+  ConsumerState<BuyPage> createState() => _BuyPageState();
+}
+
+class _BuyPageState extends ConsumerState<BuyPage> {
+  final ScrollController _scroll = ScrollController();
+  Timer? _autoRefresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoRefresh = Timer.periodic(BuyPage.autoRefreshEvery, (_) => _tick());
+  }
+
+  @override
+  void dispose() {
+    _autoRefresh?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Only when BUY is the visible tab, near the top (a refresh replaces the loaded pages) and
+  /// online; a manual pull-to-refresh always works.
+  void _tick() {
+    if (!mounted || !TickerMode.of(context) || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_scroll.hasClients && _scroll.offset > 400) return;
+    if (ref.read(connectivityProvider) == ConnectivityStatus.offline) return;
+    if (ref.read(discoveryProvider).loadingMore) return;
+    unawaited(_refresh(ref));
+  }
 
   Future<void> _refresh(WidgetRef ref) => ref.read(discoveryProvider.notifier).refresh();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final offline = ref.watch(connectivityProvider) == ConnectivityStatus.offline;
     final block = buyBlockFor(ref.watch(signedInAccountProvider));
     final width = MediaQuery.sizeOf(context).width;
@@ -45,6 +81,7 @@ class BuyPage extends ConsumerWidget {
             child: NotificationListener<ScrollNotification>(
               onNotification: (notification) => nearEnd(notification, ref.read(discoveryProvider.notifier).loadMore),
               child: CustomScrollView(
+                controller: _scroll,
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverPadding(

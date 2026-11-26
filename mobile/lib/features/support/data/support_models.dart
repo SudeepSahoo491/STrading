@@ -208,3 +208,43 @@ abstract final class SupportLimits {
   static const int messageMax = 4000;
   static const int attachmentsMax = 5;
 }
+
+/// One tutorial slot (D-155): a heading with an optional text and an optional short-lived link
+/// to play its video (at least one of the two).
+class TutorialItem {
+  const TutorialItem({required this.slot, required this.heading, this.body, this.videoUrl});
+
+  factory TutorialItem.fromJson(Object? value) {
+    final json = asJsonObject(value);
+    return TutorialItem(
+      slot: json.integer('slot'),
+      heading: json.str('heading'),
+      body: json.optStr('body'),
+      videoUrl: json.optStr('video_url'),
+    );
+  }
+
+  final int slot;
+  final String heading;
+  final String? body;
+  final String? videoUrl;
+}
+
+/// `GET /v1/support/help-resources` (D-155): the Telegram link and the tutorial. The content
+/// version changes whenever the Super Admin changes the tutorial (the unread dot).
+class HelpResources {
+  const HelpResources({required this.communityUrl, required this.tutorials, this.contentVersion});
+
+  factory HelpResources.fromJson(Object? value) {
+    final json = asJsonObject(value);
+    return HelpResources(
+      communityUrl: json.str('community_url'),
+      tutorials: [for (final item in json.list('tutorials')) TutorialItem.fromJson(item)],
+      contentVersion: json.optStr('content_version'),
+    );
+  }
+
+  final String communityUrl;
+  final List<TutorialItem> tutorials;
+  final String? contentVersion;
+}

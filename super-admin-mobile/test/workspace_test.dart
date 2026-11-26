@@ -132,7 +132,14 @@ void main() {
         'People & Conduct': ['Users', 'Behaviour', 'False UTR & Penalties', 'Referrals'],
         'Content': ['Moderation', 'Product Reports', 'Reviews', 'Fraud & Risk'],
         'Customer Care': ['Customer Care', 'Message Box'],
-        'Control': ['Record an Adjustment', 'Rewards', 'Staff', 'Audit Log', 'Configuration'],
+        'Control': [
+          'Record an Adjustment',
+          'Rewards',
+          'Staff',
+          'Audit Log',
+          'Configuration',
+          'Tutorial',
+        ],
         'Account': ['My Account & Security'],
       });
     });

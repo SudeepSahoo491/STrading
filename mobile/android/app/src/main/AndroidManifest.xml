@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- The consumer app talks only to the consumer API over HTTPS. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- D-155: saving the order's payment QR to Pictures on Android 9 and older only. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"/>
 
     <!--
       Security baseline (SECURITY_MODEL §9):

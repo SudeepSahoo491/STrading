@@ -27,6 +27,10 @@ class SupportRepository {
     );
   }
 
+  /// The Telegram link and the tutorial videos (D-155); each video link expires after an hour.
+  Future<HelpResources> helpResources() async =>
+      HelpResources.fromJson((await _api.get(ApiPaths.supportHelpResources)).data);
+
   Future<TicketDetail> ticket(String ticketId) async =>
       TicketDetail.fromJson((await _api.get(ApiPaths.ticket(ticketId))).data);
 

@@ -39,6 +39,32 @@ class PlatformSecurity {
   /// Copies [text] and marks the clip sensitive on Android 13+ (account numbers,
   /// UPI IDs). The value is never logged.
   Future<void> copySensitive(String text) => _channel.invokeMethod<void>('copySensitive', {'text': text});
+
+  /// Saves a payment QR image to the phone's Photos (Pictures/STrading), so the buyer can
+  /// pick it in their UPI app (owner D-155, change request #26). Only PNG or JPEG, at most
+  /// 8 MiB; returns whether it was saved (false also when the storage permission is refused
+  /// on Android 9 and older).
+  Future<bool> saveImage(Uint8List bytes, {required String name, required String mime}) async {
+    try {
+      return await _channel.invokeMethod<bool>('saveImage', {'bytes': bytes, 'name': name, 'mime': mime}) ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Opens the Customer Care Telegram link (https://t.me only, D-155); false when no app
+  /// could open it.
+  Future<bool> openCommunity(String url) async {
+    try {
+      return await _channel.invokeMethod<bool>('openCommunity', {'url': url}) ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 }
 
 /// Wrap a protected screen in this widget.

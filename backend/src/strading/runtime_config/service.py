@@ -20,6 +20,7 @@ approval for economic config) is enforced by the admin API in P3/P10.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Final
@@ -41,6 +42,8 @@ MAINTENANCE_MESSAGE_MAX: Final = 300
 APP_UPDATE_KEY: Final = "app.update"  # owner change request #18, D-146
 _APP_UPDATE_FIELDS: Final = frozenset({"latest_version_code", "minimum_version_code"})
 APP_VERSION_CODE_MAX: Final = 2_100_000_000  # Android's versionCode limit
+COMMUNITY_LINK_KEY: Final = "support.community_link"  # owner D-155: the app's Telegram button
+_COMMUNITY_LINK: Final = re.compile(r"^https://t\.me/[A-Za-z0-9_+/-]{2,100}$")
 
 
 class RuntimeConfigError(ValueError):
@@ -80,11 +83,17 @@ def _validate_app_update(value: Any) -> None:
         raise RuntimeConfigError("The minimum build cannot be newer than the latest build.")
 
 
+def _validate_community_link(value: Any) -> None:
+    if not isinstance(value, str) or not _COMMUNITY_LINK.fullmatch(value):
+        raise RuntimeConfigError("support.community_link is a Telegram link (https://t.me/...).")
+
+
 # key -> (config class, validator)
 KNOWN_REMOTE_CONFIGS: Final[dict[str, tuple[str, Callable[[Any], None]]]] = {
     CAPACITY_MODEL_KEY: ("ECONOMIC", _validate_capacity_model),
     MAINTENANCE_KEY: ("PUBLIC_UI", _validate_maintenance),
     APP_UPDATE_KEY: ("PUBLIC_UI", _validate_app_update),
+    COMMUNITY_LINK_KEY: ("PUBLIC_UI", _validate_community_link),
 }
 
 _FLAGS_CURRENT = text("SELECT value FROM core.feature_flags_current WHERE key = :key")

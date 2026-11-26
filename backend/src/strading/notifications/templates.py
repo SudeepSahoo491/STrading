@@ -205,6 +205,13 @@ SYSTEM_TEMPLATES: Final[dict[str, Template]] = {
         "Listing rejected",
         "Your product was not approved. Open the product for details.",
     ),
+    # D-155: the third buyer cancellation ended the listing; the note names the main reason.
+    "LISTING_ENDED_CANCELLATIONS": Template(
+        "LISTING",
+        "Listing ended",
+        "Three buyers cancelled their orders for this listing, so it has ended. Its selling limit "
+        "is available again.",
+    ),
     "LISTING_BLOCKED": Template(
         "LISTING",
         "Listing cancelled",

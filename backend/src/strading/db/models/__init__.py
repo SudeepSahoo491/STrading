@@ -143,6 +143,7 @@ from strading.db.models.support import (
     SupportMessage,
     SupportMessageRevision,
     SupportTicket,
+    TutorialItem,
 )
 
 __all__ = [
@@ -266,6 +267,7 @@ __all__ = [
     "SupportMessageRevision",
     "SupportTicket",
     "TransactionVerificationRecord",
+    "TutorialItem",
     "Upload",
     "User",
     "UserAuthIdentity",

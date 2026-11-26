@@ -65,3 +65,21 @@ final replyStatusProvider = NotifierProvider<ReplyStatusNotifier, Loadable<bool>
 final ticketDetailProvider = NotifierProvider.autoDispose.family<TicketDetailNotifier, Loadable<TicketDetail>, String>(
   TicketDetailNotifier.new,
 );
+
+/// The Telegram link and the tutorial (D-155). Read when Home or Customer Care opens, on resume
+/// and on reconnect, so what the Super Admin changes reaches the app without an update.
+class HelpResourcesNotifier extends LoadNotifier<HelpResources> {
+  @override
+  bool prepare() {
+    final ready = ref.watch(accountScopeProvider) != null;
+    if (ready) refreshOnResumeAndReconnect(ref, refresh);
+    return ready;
+  }
+
+  @override
+  Future<HelpResources> fetch() => ref.read(supportRepositoryProvider).helpResources();
+}
+
+final helpResourcesProvider = NotifierProvider.autoDispose<HelpResourcesNotifier, Loadable<HelpResources>>(
+  HelpResourcesNotifier.new,
+);

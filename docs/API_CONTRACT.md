@@ -406,3 +406,9 @@ In `play` mode (STAGING, PROD) the headers are mandatory. `X-Integrity-Token` is
 - `CHALLENGE_INVALID`.
 
 `503 SERVICE_UNAVAILABLE` covers a Google, Redis or status-list outage. It is temporary and never revokes anything.
+
+## Additions (D-155)
+- `GET /v1/support/help-resources` (signed-in member, read limit): `{community_url, tutorials: [{slot, heading, body|null, video_url|null, updated_at}], content_version|null, expires_at|null}`. `video_url` is a one-hour signed GET; a part without text whose video cannot be signed is left out.
+- `PATCH /v1/payment-destinations/{destination_id}` (`can_sell`, Play Integrity, `Idempotency-Key`): `{label: string|null}`; returns `DestinationOut`. `DestinationOut` gains `label`, `account_number` and `upi_vpa` (the seller's own, in full); creation accepts an optional `label`.
+- Admin (SUPER_ADMIN; `config.read` to list, `config.manage` with step-up to change; `Idempotency-Key` on every change): `GET /v1/admin/tutorials`; `POST /v1/admin/tutorials/{slot}/uploads` `{content_type: "video/mp4", size_bytes ≤ 300 MiB}` → signed PUT; `POST /v1/admin/tutorials/{slot}` `{heading, body?, upload_id?}`; `POST /v1/admin/tutorials/{slot}/remove-video`; `POST /v1/admin/tutorials/{slot}/remove`.
+- Notifications: `LISTING_APPROVED` without a target for an automatic approval; new `LISTING_ENDED_CANCELLATIONS` (target the listing, the reason as its note).

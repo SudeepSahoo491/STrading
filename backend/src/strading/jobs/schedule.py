@@ -78,7 +78,9 @@ async def next_wake_at(db: Database) -> datetime | None:
         ).scalar_one_or_none()
         oldest = (
             await session.execute(
-                select(func.min(Listing.published_at)).where(Listing.status == "PUBLISHED")
+                select(func.min(func.coalesce(Listing.for_sale_since, Listing.published_at))).where(
+                    Listing.status == "PUBLISHED"
+                )
             )
         ).scalar_one_or_none()
         listing_end = None
