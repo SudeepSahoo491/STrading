@@ -71,6 +71,13 @@ resource "google_storage_bucket_iam_member" "jobs_delete_approved" {
   member = "serviceAccount:${local.sa["jobs"]}"
 }
 
+# D-156: the retention pass also deletes the preview of a retired product that nobody bought.
+resource "google_storage_bucket_iam_member" "jobs_delete_previews" {
+  bucket = google_storage_bucket.b["previews"].name
+  role   = google_project_iam_custom_role.object_deleter.id
+  member = "serviceAccount:${local.sa["jobs"]}"
+}
+
 # The weekly logical export is written by the Cloud SQL instance's own service agent.
 resource "google_storage_bucket_iam_member" "sql_export" {
   bucket = google_storage_bucket.b["db-exports"].name
