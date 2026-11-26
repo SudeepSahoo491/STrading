@@ -86,6 +86,18 @@ PRODUCT_TYPE_VALUES: Final = PRODUCT_TYPES
 
 
 PREVIEW_RULES_KEY: Final = "previews.rules"
+DRAFTS_KEY: Final = "product.drafts"
+
+
+class ProductDrafts(BaseModel):
+    """D-156: an unfinished draft (never submitted) is deleted after this many hours (owner:
+    24), counted from its last change."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    expire_hours: int = Field(strict=True, ge=1, le=24 * 365)
+
+
 ShareBps = Annotated[int, Field(strict=True, ge=1, le=10_000)]
 
 

@@ -38,6 +38,8 @@ class ProductOut(StrictModel):
     versions: list[VersionOut]
     created_at: datetime
     updated_at: datetime
+    # D-156: the seller may delete it now (no open listing); the server decides.
+    can_delete: bool = False
 
 
 class ProductSummaryOut(StrictModel):
@@ -48,6 +50,7 @@ class ProductSummaryOut(StrictModel):
     moderation_status: str
     current_version_status: str | None = None
     created_at: datetime
+    can_delete: bool = False  # D-156
 
 
 class ProductListOut(StrictModel):
@@ -151,3 +154,10 @@ class FileFingerprintsOut(StrictModel):
 class FingerprintsOut(StrictModel):
     product_id: str
     files: list[FileFingerprintsOut]
+
+
+class ProductDeletedOut(StrictModel):
+    """D-156: the product left My products; its file leaves the server once nothing needs it."""
+
+    product_id: str
+    status: str

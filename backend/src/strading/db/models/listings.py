@@ -24,6 +24,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -207,3 +208,16 @@ class ListingControlResult(Base):
     evaluated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class ListingRateOverflow(Base):
+    """D-156: a seller hit the hourly listing limit in this hour; the order-jobs worker opens a
+    review case from it (unless the Super Admin already let this account off)."""
+
+    __tablename__ = "listing_rate_overflows"
+    __table_args__ = (UniqueConstraint("user_id", "window_start"), {"schema": "core"})
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("core.users.id"))
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

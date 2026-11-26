@@ -37,10 +37,11 @@ from strading.core.ids import uuid7
 from strading.db.models.identity import User
 from strading.db.models.licences import License
 from strading.db.models.listings import Listing, ListingStatusEvent
-from strading.db.models.products import Product
+from strading.db.models.products import LIVE_PRODUCT_STATUSES, Product
 from strading.listings import capacity, controls
 from strading.listings.capacity import Allocation
 from strading.ops.outbox import enqueue_event
+from strading.products.retire import retire_after_listing_end
 
 _CLEAR_HOLD = {
     "hold_buyer_user_id": None,
@@ -89,7 +90,7 @@ async def _event(
 def _still_eligible() -> list[ColumnElement[bool]]:
     """The seller, product and licence are still eligible (checked inside the UPDATE)."""
     return [
-        exists().where(Product.id == Listing.product_id, Product.status == "APPROVED"),
+        exists().where(Product.id == Listing.product_id, Product.status.in_(LIVE_PRODUCT_STATUSES)),
         exists().where(User.id == Listing.seller_user_id, User.status == "ACTIVE"),
         or_(
             Listing.source_license_id.is_(None),
@@ -366,6 +367,14 @@ async def end_published(
         .values(status="CANCELLED", cancelled_at=func.now(), updated_at=func.now())
     )
     await _event(session, listing_id, row.status, "CANCELLED", reason, actor)
+    # D-156: an ORIGINAL listing that ends unsold ends its product too (its file then leaves the
+    # server once nothing still needs it).
+    await retire_after_listing_end(
+        session,
+        listing_id=listing_id,
+        reason="BUYER_CANCELLATIONS" if reason == BUYER_CANCELLATIONS else "LISTING_UNSOLD",
+        actor=actor,
+    )
     return True
 
 

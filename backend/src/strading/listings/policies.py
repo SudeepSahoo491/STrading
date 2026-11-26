@@ -41,6 +41,7 @@ PRICE_BANDS_KEY: Final = "discovery.price_bands"
 STEP_UP_KEY: Final = "listing.step_up"
 LIFETIME_KEY: Final = "listing.lifetime"
 BUYER_CANCELLATIONS_KEY: Final = "listing.buyer_cancellations"
+SELLER_CANCELLATIONS_KEY: Final = "listing.seller_cancellations"
 __all__ = ["LICENCE_TYPES_KEY", "PRICE_BANDS_KEY", "PRICE_RULES_KEY"]
 
 # 1 crore rupees: a sanity ceiling for policy values, far above any V1 limit.
@@ -90,6 +91,15 @@ class ListingLifetime(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     for_sale_hours: int = Field(strict=True, ge=1, le=24 * 365)
+
+
+class ListingSellerCancellations(BaseModel):
+    """D-156: the seller's own cancellations in a row (no sale in between) that open a review
+    case for the Super Admin (owner: 10). Automatic ends never count."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    review_after: int = Field(strict=True, ge=2, le=1000)
 
 
 class ListingBuyerCancellations(BaseModel):

@@ -95,6 +95,7 @@ from strading.payments.destinations import (
 )
 from strading.payments.providers import BillingRouter, ExternalProviderUnavailableError
 from strading.payments.vault import PaymentDataVault
+from strading.products.retire import product_deleted_with
 from strading.runtime_config import get_current_policy
 from strading.storage.services import StorageServices
 
@@ -325,7 +326,12 @@ async def end_after_buyer_cancellations(
         aggregate_type="listing",
         aggregate_id=listing_public,
         event_type="listing.ended_cancellations",
-        payload={"listing_id": listing_public, "cancellations": len(reasons), "summary": summary},
+        payload={
+            "listing_id": listing_public,
+            "cancellations": len(reasons),
+            "summary": summary,
+            "product_deleted": await product_deleted_with(session, order.listing_id),
+        },
     )
     await record_audit(
         session,
