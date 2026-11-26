@@ -4434,6 +4434,26 @@
         "title": "ProductCreateIn",
         "type": "object"
       },
+      "ProductDeletedOut": {
+        "additionalProperties": false,
+        "description": "D-156: the product left My products; its file leaves the server once nothing needs it.",
+        "properties": {
+          "product_id": {
+            "title": "Product Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "status"
+        ],
+        "title": "ProductDeletedOut",
+        "type": "object"
+      },
       "ProductListOut": {
         "additionalProperties": false,
         "properties": {
@@ -4466,6 +4486,11 @@
         "additionalProperties": false,
         "description": "The owner's view of their product (D-047 item 1).",
         "properties": {
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "category": {
             "title": "Category",
             "type": "string"
@@ -4548,6 +4573,11 @@
       "ProductSummaryOut": {
         "additionalProperties": false,
         "properties": {
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -7113,6 +7143,30 @@
           "request_id"
         ],
         "title": "SuccessEnvelope[PhoneCheckOut]",
+        "type": "object"
+      },
+      "SuccessEnvelope_ProductDeletedOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProductDeletedOut"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "request_id"
+        ],
+        "title": "SuccessEnvelope[ProductDeletedOut]",
         "type": "object"
       },
       "SuccessEnvelope_ProductListOut_": {
@@ -16324,6 +16378,124 @@
           }
         ],
         "summary": "Get Product",
+        "tags": [
+          "products"
+        ]
+      }
+    },
+    "/v1/products/{product_id}/delete": {
+      "post": {
+        "description": "Delete a product with no open listing (owner D-156). It leaves My products at once; what\nbuyers own stays, and the file leaves the server once nothing still needs it.",
+        "operationId": "delete_product_v1_products__product_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_ProductDeletedOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Product",
         "tags": [
           "products"
         ]

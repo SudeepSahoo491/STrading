@@ -60,6 +60,7 @@ def test_schema_documents_health_and_error_envelope() -> None:
         "/v1/products/{product_id}/rights-declaration",
         "/v1/products/{product_id}/rights-evidence",
         "/v1/products/{product_id}/submit",
+        "/v1/products/{product_id}/delete",
         "/v1/products/{product_id}/rights",
         "/v1/products/{product_id}/provenance",
         "/v1/products/{product_id}/fingerprints",

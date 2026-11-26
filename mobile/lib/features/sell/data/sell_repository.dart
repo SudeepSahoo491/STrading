@@ -146,6 +146,12 @@ class SellRepository {
   Future<SellerProduct> submit(String productId, {required IdempotentAction action}) async =>
       SellerProduct.fromJson((await _api.send('POST', ApiPaths.submit(productId), action: action)).data);
 
+  /// Deletes a product with no open listing (D-156): it leaves My products and its file
+  /// leaves STrading once nothing needs it; buyers keep what they bought.
+  Future<void> deleteProduct(String productId, {required IdempotentAction action}) async {
+    await _api.send('POST', ApiPaths.deleteProduct(productId), action: action);
+  }
+
   // ---- listings -------------------------------------------------------------------
   /// The server's limit for a listing, with [pricePaise] when the seller has typed one
   /// (`POST /v1/listings/resale-preview`; it changes nothing, so no idempotency key).

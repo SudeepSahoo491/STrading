@@ -88,10 +88,11 @@ async def test_the_third_buyer_cancellation_ends_the_listing_and_tells_the_selle
         assert await _closures(db_urls, listing) == [("RELEASED", "BUYER_CANCELLATIONS")]
         await run_notifier(db_urls)
         rows = await notifications(db_urls, seller)
-        ended = [row for row in rows if row["template"] == "LISTING_ENDED_CANCELLATIONS"]
+        # D-156: the listing's own product ended with it.
+        ended = [row for row in rows if row["template"] == "LISTING_ENDED_CANCELLATIONS_DELETED"]
         assert len(ended) == 1
         assert ended[0]["target"] == listing
-        (body,) = await _bodies(db_urls, "LISTING_ENDED_CANCELLATIONS")
+        (body,) = await _bodies(db_urls, "LISTING_ENDED_CANCELLATIONS_DELETED")
         assert body.endswith("Reason: Payment details not working")
 
 
@@ -104,7 +105,7 @@ async def test_when_no_reason_leads_the_seller_sees_every_reason(db_urls: DbUrls
         await _cancel(env, listing, "cybuyer3", "DESTINATION_NOT_WORKING")
         assert await _status(db_urls, listing) == "CANCELLED"
         await run_notifier(db_urls)
-        (body,) = await _bodies(db_urls, "LISTING_ENDED_CANCELLATIONS")
+        (body,) = await _bodies(db_urls, "LISTING_ENDED_CANCELLATIONS_DELETED")
         assert body.endswith(
             "Reason: The buyer changed their mind; Other reason; Payment details not working"
         )

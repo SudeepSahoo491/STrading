@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../design/design.dart';
+import '../features/owned/application/owned_auto_delivery.dart';
 import '../features/promotions/presentation/welcome_bonus_overlay.dart';
 
 const List<StNavDestination> kTabDestinations = [
@@ -31,29 +32,34 @@ class AppShell extends StatelessWidget {
     // Each tab root owns its ClayScope (the elevated budget is per screen).
     final Widget body = navigationShell;
     // The welcome bonus claim screen covers the whole shell while one is claimable (D-124).
+    // D-156: purchased items come onto the phone by themselves while the app is open.
     if (wide) {
-      return WelcomeBonusGate(
-        child: Scaffold(
-          body: Row(
-            children: [
-              StNavRail(
-                destinations: kTabDestinations,
-                selectedIndex: navigationShell.currentIndex,
-                onSelected: _select,
-              ),
-              Expanded(child: body),
-            ],
+      return OwnedAutoDelivery(
+        child: WelcomeBonusGate(
+          child: Scaffold(
+            body: Row(
+              children: [
+                StNavRail(
+                  destinations: kTabDestinations,
+                  selectedIndex: navigationShell.currentIndex,
+                  onSelected: _select,
+                ),
+                Expanded(child: body),
+              ],
+            ),
           ),
         ),
       );
     }
-    return WelcomeBonusGate(
-      child: Scaffold(
-        body: body,
-        bottomNavigationBar: StNavBar(
-          destinations: kTabDestinations,
-          selectedIndex: navigationShell.currentIndex,
-          onSelected: _select,
+    return OwnedAutoDelivery(
+      child: WelcomeBonusGate(
+        child: Scaffold(
+          body: body,
+          bottomNavigationBar: StNavBar(
+            destinations: kTabDestinations,
+            selectedIndex: navigationShell.currentIndex,
+            onSelected: _select,
+          ),
         ),
       ),
     );

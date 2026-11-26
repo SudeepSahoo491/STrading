@@ -65,6 +65,17 @@ PRODUCT_STATUSES = (
     "SUSPENDED",
     "FROZEN",
     "REMOVED",
+    "RETIRED",  # D-156: ended by (or for) its seller; buyers keep every right already granted
+)
+# A product whose granted rights still work: approved, or retired by its seller (D-156). Only
+# ``APPROVED`` may be listed by its creator; ``REMOVED`` (a take-down) stops access too.
+LIVE_PRODUCT_STATUSES = ("APPROVED", "RETIRED")
+RETIRE_REASONS = (
+    "SELLER_DELETED",
+    "LISTING_CANCELLED",
+    "LISTING_UNSOLD",
+    "BUYER_CANCELLATIONS",
+    "DRAFT_EXPIRED",
 )
 MODERATION_STATUSES = ("NOT_SUBMITTED", "PENDING", "APPROVED", "REJECTED")
 VERSION_STATUSES = ("PROCESSING", "READY", "REJECTED", "FAILED")
@@ -144,6 +155,12 @@ class Product(Base):
         # D-048 item 5: the V1 category vocabulary equals the product-type vocabulary.
         CheckConstraint("category = product_type", name="category_equals_product_type"),
         CheckConstraint(_in("status", PRODUCT_STATUSES), name="status"),
+        CheckConstraint(
+            "(status = 'RETIRED') = (retired_at IS NOT NULL) "
+            "AND (retired_at IS NULL) = (retired_reason IS NULL) "
+            f"AND (retired_reason IS NULL OR {_in('retired_reason', RETIRE_REASONS)})",
+            name="retired",
+        ),
         CheckConstraint(_in("moderation_status", MODERATION_STATUSES), name="moderation_status"),
         CheckConstraint(
             f"char_length(btrim(title)) BETWEEN 1 AND {TITLE_MAX}", name="title_length"
@@ -186,6 +203,8 @@ class Product(Base):
     original_price_paise: Mapped[int | None] = mapped_column(BigInteger)
     status: Mapped[str] = _status("DRAFT")
     moderation_status: Mapped[str] = _status("NOT_SUBMITTED")
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_reason: Mapped[str | None] = mapped_column(String(32))
     search_vector: Mapped[Any] = mapped_column(
         TSVECTOR,
         Computed("to_tsvector('simple'::regconfig, title || ' ' || description)", persisted=True),

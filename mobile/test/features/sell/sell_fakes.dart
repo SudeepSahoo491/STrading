@@ -58,6 +58,7 @@ Map<String, Object?> productSummary({
   String status = 'DRAFT',
   String moderation = 'NOT_SUBMITTED',
   String title = 'Backwaters at dawn',
+  bool canDelete = false,
 }) => {
   'product_id': id,
   'product_type': 'PHOTO',
@@ -66,6 +67,7 @@ Map<String, Object?> productSummary({
   'moderation_status': moderation,
   'current_version_status': 'READY',
   'created_at': '2026-10-11T09:59:00Z',
+  'can_delete': canDelete,
 };
 
 Map<String, Object?> rights({String origin = 'UNKNOWN', List<Map<String, Object?>> evidence = const []}) => {

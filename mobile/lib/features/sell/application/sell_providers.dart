@@ -119,4 +119,6 @@ void listingsChanged(Ref ref) {
 void listingsChangedFrom(WidgetRef ref) {
   ref.invalidate(sellerListingsProvider);
   ref.invalidate(myListingsProvider);
+  // D-156: a cancelled ORIGINAL listing deletes its product too.
+  ref.invalidate(myProductsProvider);
 }

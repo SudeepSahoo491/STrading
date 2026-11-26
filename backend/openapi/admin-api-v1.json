@@ -1890,6 +1890,33 @@
         "title": "CompleteIn",
         "type": "object"
       },
+      "ConductDecisionIn": {
+        "additionalProperties": false,
+        "description": "D-156: warn (Message Box), block, or give free (never flagged again for this pattern).",
+        "properties": {
+          "decision": {
+            "enum": [
+              "WARN",
+              "BLOCK",
+              "GIVE_FREE"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "title": "ConductDecisionIn",
+        "type": "object"
+      },
       "ConfigIn": {
         "additionalProperties": false,
         "properties": {
@@ -25686,6 +25713,121 @@
           }
         },
         "summary": "Get Risk Review",
+        "tags": [
+          "admin-moderation"
+        ]
+      }
+    },
+    "/v1/admin/risk-reviews/{case_id}/conduct-decision": {
+      "post": {
+        "description": "Decide a seller conduct case (D-156: many own cancellations in a row, or the hourly\nlisting limit): warn, block, or give free. Returns the account status afterwards.",
+        "operationId": "conduct_review_decision_v1_admin_risk_reviews__case_id__conduct_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "minLength": 8,
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConductDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope_DoneOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in (admin session)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing capability, CSRF or step-up."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed in the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected error (details are never exposed)."
+          }
+        },
+        "summary": "Conduct Review Decision",
         "tags": [
           "admin-moderation"
         ]

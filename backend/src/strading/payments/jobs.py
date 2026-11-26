@@ -55,6 +55,7 @@ from strading.db.models.listings import Listing
 from strading.db.models.orders import Order
 from strading.db.models.products import Upload
 from strading.fraud import listing_checks
+from strading.fraud.conduct import conduct_pass
 from strading.listings import lifecycle
 from strading.listings.policies import LIFETIME_KEY, ListingLifetime
 from strading.ops.outbox import enqueue_event
@@ -76,6 +77,7 @@ from strading.payments.verification import (
     request_review,
     verification_held,
 )
+from strading.products.retire import product_deleted_with, retire_expired_drafts
 
 logger = logging.getLogger(__name__)
 
@@ -540,6 +542,9 @@ async def run_once(db: Database) -> dict[str, object]:
             "listing_checks": await listing_checks.run_listing_checks(db),
             # D-122 item 2: unsold listings end after their time for sale.
             "listings_ended": await end_unsold_listings(db),
+            # D-156: unfinished drafts are deleted; seller conduct review cases.
+            "drafts_retired": await retire_expired_drafts(db),
+            **await conduct_pass(db),
         }
 
 
@@ -571,6 +576,16 @@ async def end_unsold_listings(db: Database) -> int:
     for listing_id, public in candidates:
         async with db.transaction() as session:
             if await lifecycle.end_unsold(session, listing_id=listing_id, actor=ACTOR):
+                await enqueue_event(
+                    session,
+                    aggregate_type="listing",
+                    aggregate_id=public,
+                    event_type="listing.ended_unsold",
+                    payload={
+                        "listing_id": public,
+                        "product_deleted": await product_deleted_with(session, listing_id),
+                    },
+                )
                 await record_audit(
                     session,
                     actor=ACTOR,

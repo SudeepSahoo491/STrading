@@ -128,6 +128,7 @@ class ProductSummary {
     required this.moderationStatus,
     required this.currentVersionStatus,
     required this.createdAt,
+    this.canDelete = false,
   });
 
   factory ProductSummary.fromJson(Object? value) {
@@ -140,6 +141,7 @@ class ProductSummary {
       moderationStatus: json.str('moderation_status'),
       currentVersionStatus: json.optStr('current_version_status'),
       createdAt: json.time('created_at'),
+      canDelete: json['can_delete'] == true,
     );
   }
 
@@ -150,6 +152,9 @@ class ProductSummary {
   final String moderationStatus;
   final String? currentVersionStatus;
   final DateTime createdAt;
+
+  /// The server's word that the seller may delete it now (no open listing; D-156).
+  final bool canDelete;
 }
 
 /// The declaration texts the app must show verbatim (`DeclarationPolicyOut`, §6).

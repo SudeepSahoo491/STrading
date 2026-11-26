@@ -41,6 +41,7 @@ from strading.products.views import (
     DeclarationPolicyOut,
     EvidenceOut,
     FingerprintsOut,
+    ProductDeletedOut,
     ProductListOut,
     ProductOut,
     ProvenanceOut,
@@ -94,6 +95,10 @@ EvidenceGuard = Annotated[
 SubmitGuard = Annotated[
     IdempotencyGuard,
     Depends(idempotency("products.submit", authenticated_principal, scope_to_path=True)),
+]
+DeleteGuard = Annotated[
+    IdempotencyGuard,
+    Depends(idempotency("products.delete", authenticated_principal, scope_to_path=True)),
 ]
 
 
@@ -277,6 +282,28 @@ async def submit_product(
     async def operation(session: AsyncSession) -> IdempotentOutcome:
         return IdempotentOutcome(
             200, await service.submit(session, auth, product_public_id=product_id)
+        )
+
+    return await guard.run(operation)
+
+
+@router.post(
+    "/products/{product_id}/delete",
+    response_model=SuccessEnvelope[ProductDeletedOut],
+    responses=_WRITE_ERRORS,
+)
+async def delete_product(
+    product_id: str,
+    auth: Creator,
+    service: Service,
+    guard: DeleteGuard,
+) -> Any:
+    """Delete a product with no open listing (owner D-156). It leaves My products at once; what
+    buyers own stays, and the file leaves the server once nothing still needs it."""
+
+    async def operation(session: AsyncSession) -> IdempotentOutcome:
+        return IdempotentOutcome(
+            200, await service.delete_product(session, auth, product_public_id=product_id)
         )
 
     return await guard.run(operation)
