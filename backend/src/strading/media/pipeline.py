@@ -13,17 +13,24 @@ Order (a rejection at any step is final; an error is retried):
 5. SHA-256;
 6. ClamAV (``MALWARE_DETECTED``). **Nothing is clean without a completed clean scan;**
 7. fingerprints and the preview (product files only; evidence gets SHA-256 only).
+
+Steps 6 and 7 run **at the same time** (2026-11-27, owner: scanning must be fast): the file was
+already decoded by step 3, and nothing derived from it is used unless the scan is clean. A scan
+rejection or error always wins over a fingerprint rejection. ``timings`` receives each step's
+duration in seconds for the ``media_timings`` log line.
 """
 
 from __future__ import annotations
 
+import asyncio
 import tempfile
-from collections.abc import Mapping
+import time
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from strading.media.archives import inspect_archive
-from strading.media.clamav import MalwareScanner
+from strading.media.clamav import MalwareScanner, ScanResult
 from strading.media.codecs import check_codecs
 from strading.media.errors import Rejection
 from strading.media.fingerprints import (
@@ -67,7 +74,7 @@ class FileContext:
     declared_extension: str | None = None
 
 
-async def analyze(  # noqa: PLR0912 - the ordered checklist above
+async def analyze(
     path: Path,
     context: FileContext,
     *,
@@ -75,7 +82,10 @@ async def analyze(  # noqa: PLR0912 - the ordered checklist above
     scanner: MalwareScanner,
     tools: ToolRunner,
     max_pixels: int,
+    timings: MutableMapping[str, float] | None = None,
 ) -> Analysis:
+    spent: MutableMapping[str, float] = timings if timings is not None else {}
+    started = time.perf_counter()
     size = path.stat().st_size  # noqa: ASYNC240 - metadata of a local temporary file
     check_not_executable(read_head(path))
     mime = detect_format(path)
@@ -104,33 +114,60 @@ async def analyze(  # noqa: PLR0912 - the ordered checklist above
             max_pixels=max_pixels,
         )
     digest = sha256_file(path)
-    scan = await scanner.scan(path)
+    spent["validate"] = time.perf_counter() - started
 
-    prints = [Fingerprint(kind="SHA256", value=digest)]
-    preview: Path | None = None
-    if context.purpose == "PRODUCT_FILE":
+    async def scanned() -> ScanResult:
+        begin = time.perf_counter()
         try:
-            kind = FORMATS[mime].kind
-            if kind == "image":
-                prints.append(image_fingerprint(path))
-                if context.product_type in IMAGE_PREVIEW_TYPES:
-                    preview = make_preview(path, workdir / "preview.jpg")
-            elif kind == "video":
-                frames_dir = Path(tempfile.mkdtemp(prefix="frames-", dir=workdir))
-                frames = await video_frames(path, mime, tools, frames_dir)
-                prints += frame_fingerprints(frames)
-                if context.product_type in VIDEO_PREVIEW_TYPES:
-                    preview = make_preview(frames[0], workdir / "preview.jpg")
-            elif kind == "audio":
-                prints.append(await audio_fingerprint(path, tools))
-        except Rejection as rejection:
-            rejection.scanned = True
-            raise
+            return await scanner.scan(path)
+        finally:
+            spent["scan"] = time.perf_counter() - begin
+
+    async def derived() -> tuple[list[Fingerprint], Path | None]:
+        begin = time.perf_counter()
+        try:
+            return await _derivatives(path, mime, context, workdir, tools)
+        finally:
+            spent["derive"] = time.perf_counter() - begin
+
+    scan, extras = await asyncio.gather(scanned(), derived(), return_exceptions=True)
+    if isinstance(scan, BaseException):  # malware or an unavailable scanner decides first
+        raise scan
+    if isinstance(extras, BaseException):
+        if isinstance(extras, Rejection):
+            extras.scanned = True  # the file was scanned clean; its content was refused
+        raise extras
+    prints, preview = extras
     return Analysis(
         mime=mime,
         size_bytes=size,
         sha256=digest,
         scan_engine=scan.engine,
-        fingerprints=prints,
+        fingerprints=[Fingerprint(kind="SHA256", value=digest), *prints],
         preview=preview,
     )
+
+
+async def _derivatives(
+    path: Path, mime: str, context: FileContext, workdir: Path, tools: ToolRunner
+) -> tuple[list[Fingerprint], Path | None]:
+    """Fingerprints and the preview of a product file (evidence gets SHA-256 only). The image
+    work runs in a thread so it overlaps the scan."""
+    prints: list[Fingerprint] = []
+    preview: Path | None = None
+    if context.purpose != "PRODUCT_FILE":
+        return prints, preview
+    kind = FORMATS[mime].kind
+    if kind == "image":
+        prints.append(await asyncio.to_thread(image_fingerprint, path))
+        if context.product_type in IMAGE_PREVIEW_TYPES:
+            preview = await asyncio.to_thread(make_preview, path, workdir / "preview.jpg")
+    elif kind == "video":
+        frames_dir = Path(tempfile.mkdtemp(prefix="frames-", dir=workdir))
+        frames = await video_frames(path, mime, tools, frames_dir)
+        prints += await asyncio.to_thread(frame_fingerprints, frames)
+        if context.product_type in VIDEO_PREVIEW_TYPES:
+            preview = await asyncio.to_thread(make_preview, frames[0], workdir / "preview.jpg")
+    elif kind == "audio":
+        prints.append(await audio_fingerprint(path, tools))
+    return prints, preview

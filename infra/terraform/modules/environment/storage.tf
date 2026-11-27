@@ -40,15 +40,15 @@ resource "google_storage_bucket" "b" {
 
 locals {
   bucket_grants = {
-    api-quarantine-create  = ["quarantine", "roles/storage.objectCreator", "api"]
-    api-approved-read      = ["approved", "roles/storage.objectViewer", "api"]
-    api-previews-read      = ["previews", "roles/storage.objectViewer", "api"]
-    admin-approved-read    = ["approved", "roles/storage.objectViewer", "admin-api"]
-    admin-previews-read    = ["previews", "roles/storage.objectViewer", "admin-api"]
+    api-quarantine-create = ["quarantine", "roles/storage.objectCreator", "api"]
+    api-approved-read     = ["approved", "roles/storage.objectViewer", "api"]
+    api-previews-read     = ["previews", "roles/storage.objectViewer", "api"]
+    admin-approved-read   = ["approved", "roles/storage.objectViewer", "admin-api"]
+    admin-previews-read   = ["previews", "roles/storage.objectViewer", "admin-api"]
     # D-155: SUPER_ADMIN uploads, replaces and deletes tutorial videos through admin-api's signed
     # URLs; the customer API only signs short-lived GETs for members.
-    admin-tutorials-admin = ["tutorials", "roles/storage.objectAdmin", "admin-api"]
-    api-tutorials-read    = ["tutorials", "roles/storage.objectViewer", "api"]
+    admin-tutorials-admin  = ["tutorials", "roles/storage.objectAdmin", "admin-api"]
+    api-tutorials-read     = ["tutorials", "roles/storage.objectViewer", "api"]
     media-quarantine-admin = ["quarantine", "roles/storage.objectAdmin", "media"]
     media-approved-create  = ["approved", "roles/storage.objectCreator", "media"]
     media-approved-read    = ["approved", "roles/storage.objectViewer", "media"]
@@ -67,6 +67,13 @@ resource "google_storage_bucket_iam_member" "grant" {
 
 resource "google_storage_bucket_iam_member" "jobs_delete_approved" {
   bucket = google_storage_bucket.b["approved"].name
+  role   = google_project_iam_custom_role.object_deleter.id
+  member = "serviceAccount:${local.sa["jobs"]}"
+}
+
+# D-156: the retention pass also deletes the preview of a retired product that nobody bought.
+resource "google_storage_bucket_iam_member" "jobs_delete_previews" {
+  bucket = google_storage_bucket.b["previews"].name
   role   = google_project_iam_custom_role.object_deleter.id
   member = "serviceAccount:${local.sa["jobs"]}"
 }

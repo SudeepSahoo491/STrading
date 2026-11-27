@@ -23,8 +23,10 @@ write nothing else about an order. OCR and integrity are signals for the matcher
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -235,13 +237,17 @@ class MediaProcessor:
             codecs=rules.codecs,
             declared_extension=job.declared_extension,
         )
+        timings: dict[str, float] = {}
+        started = time.perf_counter()
         with tempfile.TemporaryDirectory(prefix="media-", dir=self._config.temp_dir) as tmp:
             workdir = Path(tmp)
             original = workdir / "original"
             try:
+                step = time.perf_counter()
                 generation = await self._store.download(
                     self._config.quarantine, job.object_key, original, max_bytes=job.declared_size
                 )
+                timings["download"] = time.perf_counter() - step
                 analysis = await analyze(
                     original,
                     context,
@@ -249,20 +255,29 @@ class MediaProcessor:
                     scanner=self._scanner,
                     tools=self._tools,
                     max_pixels=self._config.max_image_pixels,
+                    timings=timings,
                 )
             except Rejection as rejection:
                 await self._finalize_rejection(claim, job, rejection)
+                _log_timings(job, f"REJECTED:{rejection.code}", timings, started)
                 return f"REJECTED:{rejection.code}"
             evidence = None
             if job.target in EVIDENCE_TARGETS:
+                step = time.perf_counter()
                 evidence = await self._analyze_evidence(job, original, analysis.mime, workdir)
+                timings["evidence"] = time.perf_counter() - step
+            step = time.perf_counter()
             keys = await self._store_outputs(job, original, analysis)
+            timings["store"] = time.perf_counter() - step
+            step = time.perf_counter()
             if not await self._finalize_clean(claim, job, analysis, keys, evidence):
                 return "LEASE_LOST"
+            timings["finalize"] = time.perf_counter() - step
         if not await self._store.delete(
             self._config.quarantine, job.object_key, generation=generation
         ):
             logger.warning("quarantine_delete_failed", extra={"upload_id": job.upload_public_id})
+        _log_timings(job, "CLEAN", timings, started)
         return "CLEAN"
 
     async def _analyze_evidence(
@@ -295,14 +310,22 @@ class MediaProcessor:
         else:
             base = f"rights-evidence/{job.product_public_id}/{job.target_public_id}"
         keys = {"original": f"{base}/original"}
-        await self._store.upload(
-            self._config.approved, keys["original"], original, content_type=analysis.mime
-        )
+        uploads = [
+            self._store.upload(
+                self._config.approved, keys["original"], original, content_type=analysis.mime
+            )
+        ]
         if analysis.preview is not None:
             keys["preview"] = f"products/{job.product_public_id}/{job.target_public_id}/preview.jpg"
-            await self._store.upload(
-                self._config.previews, keys["preview"], analysis.preview, content_type=PREVIEW_MIME
+            uploads.append(
+                self._store.upload(
+                    self._config.previews,
+                    keys["preview"],
+                    analysis.preview,
+                    content_type=PREVIEW_MIME,
+                )
             )
+        await asyncio.gather(*uploads)  # the original and its preview go up together
         return keys
 
     async def _transient(self, claim: Claim, job: Job, reason: str) -> str:
@@ -834,3 +857,17 @@ class MediaProcessor:
             "media_processed",
             extra={"upload_id": job.upload_public_id, "outcome": status, "reason": reason},
         )
+
+
+def _log_timings(job: Job, outcome: str, timings: dict[str, float], started: float) -> None:
+    """One line per processed file: how long each step took, in milliseconds (no content)."""
+    steps = {name: round(seconds * 1000) for name, seconds in timings.items()}
+    logger.info(
+        "media_timings",
+        extra={
+            "upload_id": job.upload_public_id,
+            "outcome": outcome,
+            "total_ms": round((time.perf_counter() - started) * 1000),
+            "steps_ms": steps,
+        },
+    )
