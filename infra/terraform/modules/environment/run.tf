@@ -125,6 +125,10 @@ locals {
         STRADING_DATABASE_URL         = local.db_url["media"]
         STRADING_PUSH_AUDIENCE        = local.url["media"]
         STRADING_CLAMAV_MIRROR_BUCKET = google_storage_bucket.b["clamav-mirror"].name
+        # 2026-11-27: ClamAV published no daily signatures for over 48 h (US holiday), so the
+        # 48 h default stopped every upload although the mirror held the newest release. 7 days
+        # is ClamAV's own "outdated" threshold; the mirror still refreshes every 6 hours.
+        STRADING_CLAMAV_MAX_SIGNATURE_AGE_HOURS = "168"
       })
       secrets = []
     }

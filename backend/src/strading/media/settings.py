@@ -40,7 +40,7 @@ class MediaSettings(BaseSettings):
     # copied from the private mirror bucket (D-127, F7); exactly one of the two is set.
     clamav_host: str | None = Field(default=None, min_length=1, max_length=253)
     clamav_mirror_bucket: str | None = Field(default=None, pattern=_BUCKET)
-    clamav_max_signature_age_hours: int = Field(default=48, ge=6, le=168)
+    clamav_max_signature_age_hours: int = Field(default=168, ge=6, le=168)
     clamav_port: int = Field(default=3310, ge=1, le=65535)
     media_poll_interval_seconds: float = Field(default=2.0, gt=0, le=60)
     media_lease_seconds: int = Field(default=600, ge=30, le=3600)

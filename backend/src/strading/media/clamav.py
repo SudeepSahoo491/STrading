@@ -15,6 +15,12 @@ In the cloud (D-127, finding F7) clamd runs **inside** the media-processor conta
 the loaded signatures is checked (``zVERSION``): signatures older than the limit make every scan
 a ``TransientError``, so nothing is ever marked clean with stale definitions (fail closed).
 
+**Newest release (2026-11-27).** ClamAV sometimes publishes nothing for days (a holiday), so the
+newest signatures that exist can be older than the limit. Signatures past the age limit are still
+accepted when the private mirror confirmed recently that they **are** ClamAV's newest daily
+release (``MirrorStatus``, written by the ``clamav-mirror`` job every 6 hours). Without a recent
+confirmation (the mirror job failing, which alerts separately) the age limit decides again.
+
 A commercial scanner can replace it later behind ``MalwareScanner`` (D-034).
 """
 
@@ -25,6 +31,7 @@ import logging
 import os
 import struct
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,12 +42,25 @@ from strading.media.errors import Rejection, TransientError
 _CHUNK = 64 * 1024
 _LIMITS_SIGNATURE = "Heuristics.Limits.Exceeded"
 _VERSION_CACHE_SECONDS = 300.0
+# The mirror job runs every 6 hours; its confirmation counts for 4 runs.
+MIRROR_CHECK_FRESH_HOURS = 24
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
 class ScanResult:
     engine: str
+
+
+@dataclass(frozen=True, slots=True)
+class MirrorStatus:
+    """What the mirror job last confirmed: ClamAV's newest daily version at ``checked_at``."""
+
+    checked_at: datetime
+    daily_version: int
+
+
+LatestRelease = Callable[[], Awaitable[MirrorStatus | None]]
 
 
 class MalwareScanner(Protocol):
@@ -65,6 +85,14 @@ def signature_date(version: str) -> datetime | None:
         return None
 
 
+def signature_version(version: str) -> int | None:
+    """The daily database version in a ``zVERSION`` answer (``27812`` above), or ``None``."""
+    parts = version.split("/")
+    if len(parts) < 3 or not parts[1].strip().isdigit():
+        return None
+    return int(parts[1].strip())
+
+
 class ClamdScanner:
     def __init__(
         self,
@@ -75,6 +103,7 @@ class ClamdScanner:
         socket_path: str | None = None,
         scan_by_path: bool = False,
         max_signature_age_hours: int | None = None,
+        latest_release: LatestRelease | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -82,6 +111,7 @@ class ClamdScanner:
         self._socket = socket_path
         self._by_path = scan_by_path
         self._max_age_hours = max_signature_age_hours
+        self._latest_release = latest_release
         self._checked_at: float | None = None  # never checked: the first scan always checks
 
     async def _connect(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
@@ -91,14 +121,38 @@ class ClamdScanner:
 
     async def check_signatures(self, *, now: datetime | None = None) -> datetime:
         """The loaded signature date; ``TransientError`` if unreadable or too old."""
-        loaded = signature_date(await self._command(b"zVERSION\0"))
+        answer = await self._command(b"zVERSION\0")
+        loaded = signature_date(answer)
         if loaded is None:
             raise TransientError("clamd signature version unreadable")
-        age_hours = ((now or datetime.now(UTC)) - loaded).total_seconds() / 3600
+        moment = now or datetime.now(UTC)
+        age_hours = (moment - loaded).total_seconds() / 3600
         if self._max_age_hours is not None and age_hours > self._max_age_hours:
+            if await self._is_newest_release(signature_version(answer), moment):
+                # ClamAV has published nothing newer: these are the best signatures that exist.
+                logger.warning(
+                    "clamav_signatures_newest_release", extra={"age_hours": int(age_hours)}
+                )
+                return loaded
             logger.error("clamav_signatures_stale", extra={"age_hours": int(age_hours)})
             raise TransientError("clamd signatures are stale")
         return loaded
+
+    async def _is_newest_release(self, loaded_version: int | None, now: datetime) -> bool:
+        """True only when the mirror confirmed recently that no newer daily release exists."""
+        if self._latest_release is None or loaded_version is None:
+            return False
+        try:
+            status = await self._latest_release()
+        except Exception:  # noqa: BLE001 - an unreadable confirmation is none (fail closed)
+            logger.warning("clamav_mirror_status_unreadable")
+            return False
+        if status is None:
+            return False
+        checked_hours = (now - status.checked_at).total_seconds() / 3600
+        return 0 <= checked_hours <= MIRROR_CHECK_FRESH_HOURS and (
+            loaded_version >= status.daily_version
+        )
 
     async def _command(self, payload: bytes, path: Path | None = None) -> str:
         try:
