@@ -16940,7 +16940,7 @@
     },
     "/v1/admin/fraud": {
       "get": {
-        "description": "Fraud signals: inputs to review, never punishments by themselves.",
+        "description": "Fraud signals: inputs to review, never punishments by themselves. Owner D-158: LOW\nsignals (for example a phone moving between Wi-Fi and mobile data) are left out unless the\n``severity`` filter asks for them.",
         "operationId": "list_fraud_signals_v1_admin_fraud_get",
         "parameters": [
           {

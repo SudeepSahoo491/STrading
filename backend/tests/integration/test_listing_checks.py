@@ -1,7 +1,8 @@
 """The P8 listing checks (PDF §6 condition 7, §40, §75, §76; owner decisions D-049 item 9,
 D-051 item 3, D-076 item 5; D-077): behaviour restriction, fraud risk (statistical price
-anomaly, rapid price jumps, listing and seller signals; LOW/MEDIUM signals only, HIGH held for
-review) and blocking cases. "Awaiting checks" is never discoverable."""
+anomaly, rapid price jumps, listing and seller signals) and blocking cases. "Awaiting checks" is
+never discoverable. Owner D-158 (2026-11-27): the fraud-risk classification is recorded for
+SUPER_ADMIN only and never holds a listing; listings it held earlier are released."""
 
 from __future__ import annotations
 
@@ -174,7 +175,16 @@ async def test_an_open_blocking_case_holds_the_listing(db_urls: DbUrls) -> None:
         assert controls["FRAUD_RISK"] == "PASSED"
 
 
-async def test_a_statistically_abnormal_price_is_held_for_review(db_urls: DbUrls) -> None:
+async def _no_listing_cases(db_urls: DbUrls) -> None:
+    cases = await execute(
+        db_urls.migrator,
+        "SELECT count(*) FROM core.risk_review_cases WHERE subject_type = 'LISTING'",
+    )
+    assert cases == [(0,)]
+
+
+async def test_a_statistically_abnormal_price_is_recorded_but_never_held(db_urls: DbUrls) -> None:
+    # Owner D-158: the HIGH classification is kept for SUPER_ADMIN; the listing goes live.
     async with p6_env(db_urls) as env:
         await publish(db_urls, "fraud.risk", {**RISK, "price_min_sample": 5})
         for n in range(5):  # other sellers' published photos around ₹200
@@ -183,18 +193,11 @@ async def test_a_statistically_abnormal_price_is_held_for_review(db_urls: DbUrls
         listing = await _awaiting(env, seller, 10_000 * RUPEE)
         await _run(db_urls)
         status, controls = await _listing(db_urls, listing)
-        assert (status, controls["FRAUD_RISK"]) == ("FROZEN", "FAILED")
+        assert (status, controls["FRAUD_RISK"]) == ("PUBLISHED", "PASSED")
         anomaly, _, classification, sample = await _assessment(db_urls, listing)
         assert (anomaly, classification, sample) == ("HIGH", "HIGH", 5)
-        assert not await _discoverable(env, viewer, listing)
-        cases = await execute(
-            db_urls.migrator,
-            "SELECT public_id, reason_code, blocking, status FROM core.risk_review_cases "
-            "WHERE subject_type = 'LISTING'",
-        )
-        [(case, reason, blocking, case_status)] = cases
-        assert (reason, blocking, case_status) == ("FRAUD_RISK_HIGH", True, "OPEN")
-        # No automatic punishment: the seller stays active; staff decide.
+        assert await _discoverable(env, viewer, listing)
+        await _no_listing_cases(db_urls)
         seller_status = await execute(
             db_urls.migrator,
             "SELECT status FROM core.users WHERE public_id = :p",
@@ -202,17 +205,142 @@ async def test_a_statistically_abnormal_price_is_held_for_review(db_urls: DbUrls
         )
         assert seller_status == [("ACTIVE",)]
 
-        async def decide(principal: object, approve: bool) -> str:
+
+async def _hold_the_old_way(db_urls: DbUrls, listing: str) -> str:
+    """A listing as the earlier rule left it: FRAUD_RISK failed, FROZEN, an open blocking
+    FRAUD_RISK_HIGH case."""
+    from strading.listings import lifecycle  # noqa: PLC0415
+
+    listing_id = await listing_uuid(db_urls, listing)
+    async with admin_session(db_urls) as session:
+        _, case, _ = await risk.open_case(
+            session,
+            subject_type="LISTING",
+            subject_id=listing_id,
+            reason_code="FRAUD_RISK_HIGH",
+            risk_class="HIGH",
+            blocking=True,
+            detail={},
+            actor=listing_checks.ACTOR,
+        )
+        held = await lifecycle.record_control_results(
+            session,
+            listing_id=listing_id,
+            results=[
+                ("BEHAVIOUR_RESTRICTIONS", "PASSED", "P8"),
+                ("FRAUD_RISK", "FAILED", "P8"),
+                ("BLOCKING_CASES", "PASSED", "P8"),
+            ],
+            actor=listing_checks.ACTOR,
+        )
+    assert held == "FROZEN"
+    return case
+
+
+async def test_a_listing_held_by_the_earlier_rule_is_released(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        seller, viewer = await env.member("heldseller"), await env.member("heldviewer")
+        listing = await _awaiting(env, seller, PRICE)
+        case = await _hold_the_old_way(db_urls, listing)
+        assert not await _discoverable(env, viewer, listing)
+        assert await _run(db_urls) == 1
+        status, controls = await _listing(db_urls, listing)
+        assert (status, controls["FRAUD_RISK"]) == ("PUBLISHED", "PASSED")
+        assert await _discoverable(env, viewer, listing)
+        decided = await execute(
+            db_urls.migrator,
+            "SELECT status, blocking, decision, decided_by FROM core.risk_review_cases "
+            "WHERE public_id = :c",
+            {"c": case},
+        )
+        assert decided == [("RESOLVED", False, "RELEASED_NO_RISK_HOLD", "D-158")]
+        audit = await execute(
+            db_urls.migrator,
+            "SELECT count(*) FROM audit.audit_logs WHERE action = 'risk.listing_hold_released' "
+            "AND resource_id = :c",
+            {"c": case},
+        )
+        assert audit == [(1,)]
+        assert await _run(db_urls) == 0  # nothing left to release
+
+
+async def test_only_super_admin_decides_a_case_the_earlier_rule_opened(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        seller, viewer = await env.member("decidedseller"), await env.member("decidedviewer")
+        listing = await _awaiting(env, seller, PRICE)
+        case = await _hold_the_old_way(db_urls, listing)
+
+        async def decide(principal: object) -> str:
             async with admin_session(db_urls) as session:
                 return await listing_checks.decide_listing_review(
-                    session, principal, case_public_id=case, approve=approve, reason="Reviewed"
+                    session, principal, case_public_id=case, approve=True, reason="Reviewed"
                 )
 
         with pytest.raises(AppError) as denied:
-            await decide(ADMIN, True)
+            await decide(ADMIN)
         assert denied.value.code.value == "FORBIDDEN"
-        assert await decide(SUPER, True) == "PUBLISHED"
+        assert await decide(SUPER) == "PUBLISHED"
         assert await _discoverable(env, viewer, listing)
+        assert await _run(db_urls) == 0  # already decided: nothing to release
+
+
+async def test_a_released_listing_stays_held_when_another_control_fails(db_urls: DbUrls) -> None:
+    async with p6_env(db_urls) as env:
+        seller = await env.member("stillheld")
+        listing = await _awaiting(env, seller, PRICE)
+        await _hold_the_old_way(db_urls, listing)
+        async with admin_session(db_urls) as session:
+            await account_status.restrict(
+                session,
+                user_id=await user_id(db_urls, seller.public_id),
+                source="ADMIN_DECISION",
+                case_type=None,
+                case_id=None,
+                reason="Selling restriction (test)",
+                actor=Actor("ADMIN", "STF-ADMIN"),
+            )
+        await _run(db_urls)
+        status, controls = await _listing(db_urls, listing)
+        assert status == "FROZEN"
+        assert (controls["FRAUD_RISK"], controls["BEHAVIOUR_RESTRICTIONS"]) == ("PASSED", "FAILED")
+
+
+async def test_the_super_admin_signal_list_hides_low_signals_unless_asked(
+    db_urls: DbUrls,
+) -> None:
+    from strading.admin_api.routes.moderation import list_fraud_signals  # noqa: PLC0415
+
+    async with p6_env(db_urls) as env:
+        member = await env.member("noisyphone")
+        for code, severity in (("SESSION_NETWORK_CHANGED", "LOW"), ("RECIPROCAL_TRADE", "HIGH")):
+            await owner_sql(
+                db_urls,
+                "INSERT INTO core.fraud_signals (id, user_id, signal_code, severity, blocking, "
+                "score, detail) SELECT gen_random_uuid(), u.id, :c, :s, false, 10, '{}'::jsonb "
+                "FROM core.users u WHERE u.public_id = :u",
+                {"c": code, "s": severity, "u": member.public_id},
+            )
+
+        class _Db:
+            def transaction(self) -> object:
+                return admin_session(db_urls)
+
+        async def codes(severity: str | None) -> list[str]:
+            page = (
+                await list_fraud_signals(
+                    SUPER,
+                    _Db(),  # type: ignore[arg-type]
+                    user_id=member.public_id,
+                    severity=severity,
+                    cursor=None,
+                    limit=50,
+                )
+            ).data
+            assert page is not None
+            return [item.signal_code for item in page.items]
+
+        assert await codes(None) == ["RECIPROCAL_TRADE"]
+        assert await codes("LOW") == ["SESSION_NETWORK_CHANGED"]
 
 
 async def test_a_medium_price_in_range_is_only_a_signal(db_urls: DbUrls) -> None:
@@ -254,7 +382,7 @@ async def test_a_rapid_price_jump_on_resale(db_urls: DbUrls) -> None:
         assert (await env.api.publish(buyer, listing)).status_code == 200
         await _run(db_urls)
         status, controls = await _listing(db_urls, listing)
-        assert (status, controls["FRAUD_RISK"]) == ("FROZEN", "FAILED")
+        assert (status, controls["FRAUD_RISK"]) == ("PUBLISHED", "PASSED")  # D-158
         _, jump, classification, _ = await _assessment(db_urls, listing)
         assert (jump, classification) == ("HIGH", "HIGH")
         signals = await execute(
@@ -290,12 +418,13 @@ async def _signal_on_order(db_urls: DbUrls, order: str, seller: Account) -> None
 
 
 @pytest.mark.parametrize("verified_by", ["STAFF", "SYSTEM_MATCH"])
-async def test_a_signal_super_admin_already_cleared_does_not_freeze_a_listing(
+async def test_a_seller_signal_is_recorded_as_evidence_and_never_freezes_a_listing(
     db_urls: DbUrls, verified_by: str
 ) -> None:
     # Owner, D-121: once SUPER_ADMIN reviewed and verified an order, its signals no longer
-    # count against the parties. A signal no one reviewed still freezes the next listing, and
-    # the case then shows the evidence behind it.
+    # count against the parties. Owner, D-158: a signal no one reviewed no longer freezes the
+    # next listing either; the assessment keeps the evidence behind it for SUPER_ADMIN, and the
+    # case page still explains a case the earlier rule opened.
     async with p6_env(db_urls) as env:
         await publish(db_urls, "fraud.risk", RISK)
         seller, buyer = await env.member("clearedseller"), await env.member("clearedbuyer")
@@ -314,21 +443,35 @@ async def test_a_signal_super_admin_already_cleared_does_not_freeze_a_listing(
         listing = await _awaiting(env, seller, PRICE)
         await _run(db_urls)
         status, controls = await _listing(db_urls, listing)
+        assert (status, controls["FRAUD_RISK"]) == ("PUBLISHED", "PASSED")
+        await _no_listing_cases(db_urls)
         if verified_by == "STAFF":
-            assert (status, controls["FRAUD_RISK"]) == ("PUBLISHED", "PASSED")
+            assert (await _assessment(db_urls, listing))[2] == "LOW"
             return
-        assert (status, controls["FRAUD_RISK"]) == ("FROZEN", "FAILED")
         detail = await execute(
             db_urls.migrator,
-            "SELECT detail FROM core.risk_review_cases c "
-            "JOIN core.listings l ON l.id = c.subject_id "
-            "WHERE l.public_id = :l",
+            "SELECT a.classification, a.components FROM core.listing_risk_assessments a "
+            "JOIN core.listings l ON l.id = a.listing_id WHERE l.public_id = :l",
             {"l": listing},
         )
-        evidence = detail[0][0]["seller_signals"]
+        assert detail[0][0] == "HIGH"
+        evidence = detail[0][1]["seller_signals"]
         assert {"code": "IDENTICAL_EVIDENCE", "severity": "HIGH", "order_id": order} == {
             k: evidence[0][k] for k in ("code", "severity", "order_id")
         }
+        # A case the earlier rule opened (with this evidence) still shows on its page.
+        listing_id = await listing_uuid(db_urls, listing)
+        async with admin_session(db_urls) as session:
+            await risk.open_case(
+                session,
+                subject_type="LISTING",
+                subject_id=listing_id,
+                reason_code="FRAUD_RISK_HIGH",
+                risk_class="HIGH",
+                blocking=False,
+                detail=detail[0][1],
+                actor=listing_checks.ACTOR,
+            )
         # What SUPER_ADMIN sees on the case: the listing, the seller and the same evidence.
         from sqlalchemy import select  # noqa: PLC0415
 
