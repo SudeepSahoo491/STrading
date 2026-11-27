@@ -8,6 +8,7 @@ import struct
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -464,3 +465,255 @@ def test_cloud_content_store_without_identity_is_unavailable(
 
     monkeypatch.setattr("strading.owned.content_store.storage.Client", no_identity)
     assert content_store.build_content_store(Settings(env="dev", trusted_proxy_hops=1)) is None
+
+
+# ---- 2026-11-27: the newest ClamAV release is accepted however old; scanning overlaps the rest
+
+
+def _status(hours_ago: float, version: int) -> Callable[[], Any]:
+    from strading.media.clamav import MirrorStatus  # noqa: PLC0415
+
+    async def latest() -> MirrorStatus:
+        return MirrorStatus(
+            checked_at=datetime.now(UTC) - timedelta(hours=hours_ago), daily_version=version
+        )
+
+    return latest
+
+
+async def test_old_signatures_scan_when_the_mirror_confirms_they_are_the_newest(
+    tmp_path: Path,
+) -> None:
+    old = _version_for(datetime.now(UTC) - timedelta(hours=60))  # daily version 27812
+    async for port in _fake_path_clamd(old):
+        scanner = ClamdScanner(
+            "127.0.0.1",
+            port,
+            timeout_seconds=5,
+            scan_by_path=True,
+            max_signature_age_hours=48,
+            latest_release=_status(2, 27812),
+        )
+        assert await scanner.scan(s.write(tmp_path / "ok", b"clean")) == ScanResult("clamav")
+
+
+@pytest.mark.parametrize(
+    ("hours_ago", "version"),
+    [
+        (30, 27812),  # the mirror has not confirmed for over 24 hours
+        (2, 27813),  # the mirror holds a newer release than the one loaded
+        (-1, 27812),  # a confirmation from the future is not believed
+    ],
+)
+async def test_old_signatures_stay_refused_without_a_fresh_newest_confirmation(
+    tmp_path: Path, hours_ago: float, version: int
+) -> None:
+    old = _version_for(datetime.now(UTC) - timedelta(hours=60))
+    async for port in _fake_path_clamd(old):
+        scanner = ClamdScanner(
+            "127.0.0.1",
+            port,
+            timeout_seconds=5,
+            scan_by_path=True,
+            max_signature_age_hours=48,
+            latest_release=_status(hours_ago, version),
+        )
+        with pytest.raises(TransientError, match="stale"):
+            await scanner.scan(s.write(tmp_path / "ok", b"clean"))
+
+
+async def test_an_unreadable_mirror_status_never_makes_old_signatures_acceptable(
+    tmp_path: Path,
+) -> None:
+    async def broken() -> None:
+        raise OSError("bucket unreachable")
+
+    old = _version_for(datetime.now(UTC) - timedelta(hours=60))
+    async for port in _fake_path_clamd(old):
+        scanner = ClamdScanner(
+            "127.0.0.1",
+            port,
+            timeout_seconds=5,
+            scan_by_path=True,
+            max_signature_age_hours=48,
+            latest_release=broken,
+        )
+        with pytest.raises(TransientError, match="stale"):
+            await scanner.scan(s.write(tmp_path / "ok", b"clean"))
+
+
+def test_signature_version_parsing() -> None:
+    from strading.media.clamav import signature_version  # noqa: PLC0415
+
+    assert signature_version("ClamAV 1.4.3/27812/Sun Nov  8 09:24:02 2026") == 27812
+    assert signature_version("ClamAV 1.4.3") is None
+    assert signature_version("ClamAV 1.4.3/x/Sun Nov  8 09:24:02 2026") is None
+
+
+class _Blob:
+    def __init__(self, store: dict[str, bytes], name: str) -> None:
+        self._store, self.name = store, name
+
+    def upload_from_filename(self, filename: str) -> None:
+        self._store[self.name] = Path(filename).read_bytes()
+
+    def upload_from_string(self, body: str, content_type: str) -> None:
+        assert content_type == "application/json"
+        self._store[self.name] = body.encode()
+
+    def download_as_bytes(self) -> bytes:
+        return self._store[self.name]
+
+    def download_to_filename(self, filename: str) -> None:
+        Path(filename).write_bytes(self._store[self.name])
+
+    def delete(self) -> None:
+        del self._store[self.name]
+
+
+class _Bucket:
+    def __init__(self, store: dict[str, bytes]) -> None:
+        self._store = store
+
+    def blob(self, name: str) -> _Blob:
+        return _Blob(self._store, name)
+
+    def get_blob(self, name: str) -> _Blob | None:
+        return _Blob(self._store, name) if name in self._store else None
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    def bucket(self, name: str) -> _Bucket:
+        assert name == "mirror"
+        return _Bucket(self.objects)
+
+
+BAD_STATUSES = [
+    b"not json",
+    b"[]",
+    b'{"checked_at": "2026-11-27T06:45:00"}',
+    b'{"checked_at": "2026-11-27T06:45:00", "daily_version": 1}',
+    b'{"checked_at": "2026-11-27T06:45:00+00:00", "daily_version": true}',
+]
+
+
+def test_the_mirror_status_round_trips_and_bad_content_is_no_confirmation() -> None:
+    from strading.media import clamd_runtime as rt  # noqa: PLC0415
+    from strading.media.clamav import MirrorStatus  # noqa: PLC0415
+
+    client = _Client()
+    assert rt.read_mirror_status("mirror", client) is None  # never written
+    status = MirrorStatus(checked_at=datetime(2026, 11, 27, 6, 45, tzinfo=UTC), daily_version=28194)
+    rt.write_mirror_status("mirror", status, client)
+    assert rt.read_mirror_status("mirror", client) == status
+    for bad in BAD_STATUSES:
+        client.objects[rt.STATUS_FILE] = bad
+        assert rt.read_mirror_status("mirror", client) is None
+
+
+def test_the_mirror_reads_the_daily_version_and_drops_replaced_files(tmp_path: Path) -> None:
+    from strading.media import clamd_runtime as rt  # noqa: PLC0415
+
+    (tmp_path / "daily.cld").write_bytes(
+        b"ClamAV-VDB:25 Nov 2026 06-26 +0000:28194:355842:90:X:X:publisher:1".ljust(600, b" ")
+    )
+    (tmp_path / "main.cvd").write_bytes(b"ClamAV-VDB:16 Dec 2025:63:3287027:90".ljust(600, b" "))
+    (tmp_path / "junk.cvd").write_bytes(b"not a database")
+    assert rt.database_version(tmp_path / "daily.cld") == 28194
+    assert rt.database_version(tmp_path / "junk.cvd") is None
+    assert rt.database_version(tmp_path / "missing.cvd") is None
+    assert rt.daily_version(tmp_path) == 28194
+
+    client = _Client()
+    client.objects["daily.cvd"] = b"the old daily file freshclam replaced"
+    uploaded = rt.upload_signatures("mirror", tmp_path, client)
+    assert uploaded == ["main.cvd", "daily.cld"]
+    assert sorted(client.objects) == ["daily.cld", "main.cvd"]
+
+
+async def test_the_status_reader_reuses_a_recent_answer() -> None:
+    from strading.media import clamd_runtime as rt  # noqa: PLC0415
+    from strading.media.clamav import MirrorStatus  # noqa: PLC0415
+
+    client = _Client()
+    first = MirrorStatus(checked_at=datetime(2026, 11, 27, 6, 45, tzinfo=UTC), daily_version=1)
+    rt.write_mirror_status("mirror", first, client)
+    reader = rt.MirrorStatusReader("mirror", client)
+    assert await reader() == first
+    rt.write_mirror_status(
+        "mirror", MirrorStatus(checked_at=first.checked_at, daily_version=2), client
+    )
+    assert await reader() == first  # cached for a few minutes
+
+
+class SlowScanner(FakeScanner):
+    """A scanner that takes a while, to show the fingerprints run meanwhile."""
+
+    def __init__(self, delay: float, *, malware: bool = False) -> None:
+        super().__init__()
+        self._delay, self._malware = delay, malware
+
+    async def scan(self, path: Path) -> ScanResult:
+        await asyncio.sleep(self._delay)
+        if self._malware:
+            raise Rejection("MALWARE_DETECTED", "fake")
+        return await super().scan(path)
+
+
+async def test_the_scan_and_the_fingerprints_run_together_and_are_timed(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    timings: dict[str, float] = {}
+    result = await analyze(
+        s.write(tmp_path / "original", s.image_bytes("PNG", (300, 200))),
+        ctx("image/png", {"image/png": 10**6}),
+        workdir=work,
+        scanner=SlowScanner(0.5),
+        tools=ToolRunner(timeout_seconds=30),
+        max_pixels=100_000_000,
+        timings=timings,
+    )
+    assert [f.kind for f in result.fingerprints] == ["SHA256", "PHASH"]
+    assert result.preview is not None
+    assert set(timings) == {"validate", "scan", "derive"}
+    assert timings["scan"] >= 0.5
+    assert timings["derive"] < 0.5  # finished while the scan was still running
+
+
+async def test_malware_wins_even_when_the_fingerprints_also_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from strading.media import pipeline  # noqa: PLC0415
+
+    def refuse(_: Path) -> None:
+        raise Rejection("CORRUPT", "fake fingerprint failure")
+
+    monkeypatch.setattr(pipeline, "image_fingerprint", refuse)
+    with pytest.raises(Rejection) as caught:
+        await _analyze(
+            tmp_path,
+            s.image_bytes("PNG", (300, 200)),
+            ctx("image/png", {"image/png": 10**6}),
+            SlowScanner(0.1, malware=True),
+        )
+    assert caught.value.code == "MALWARE_DETECTED"
+
+
+async def test_a_fingerprint_rejection_after_a_clean_scan_is_marked_scanned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from strading.media import pipeline  # noqa: PLC0415
+
+    def refuse(_: Path) -> None:
+        raise Rejection("CORRUPT", "fake fingerprint failure")
+
+    monkeypatch.setattr(pipeline, "image_fingerprint", refuse)
+    with pytest.raises(Rejection) as caught:
+        await _analyze(
+            tmp_path, s.image_bytes("PNG", (300, 200)), ctx("image/png", {"image/png": 10**6})
+        )
+    assert caught.value.code == "CORRUPT"
+    assert caught.value.scanned is True

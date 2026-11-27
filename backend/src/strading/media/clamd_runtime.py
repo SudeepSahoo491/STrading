@@ -8,7 +8,10 @@ one container: at start-up the worker
    ClamAV CDN on every cold start would hit its rate limits);
 2. writes a clamd configuration with the same limits as ``infra/local/clamav/clamd.conf``, on a
    Unix socket, as the worker's own non-root user, so clamd can read the downloaded file by path;
-3. starts clamd and waits until it answers, then checks the signature age.
+3. starts clamd and waits until it answers, then checks the signature age. Signatures past the
+   age limit still count when the mirror's ``mirror-status.json`` confirms (from the last 24
+   hours) that they are ClamAV's newest daily release (2026-11-27: ClamAV published nothing for
+   over two days, and the age limit alone stopped every upload).
 
 If any step fails, the service never becomes ready and every upload stays in quarantine (the
 pipeline treats an unavailable scanner as a retry, never as clean). ``EICAR`` gives the daily
@@ -19,14 +22,16 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import subprocess  # nosec B404 - fixed ClamAV binaries, no shell, no user input
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
-from strading.media.clamav import ClamdScanner
+from strading.media.clamav import ClamdScanner, MirrorStatus
 from strading.media.errors import TransientError
 
 logger = logging.getLogger(__name__)
@@ -40,6 +45,10 @@ SIGNATURE_FILES: Final = (
     "bytecode.cld",
 )
 REQUIRED_PREFIXES: Final = ("main.", "daily.")
+# Written by the mirror job after every successful freshclam run (no secret in it).
+STATUS_FILE: Final = "mirror-status.json"
+# How long a read status is reused before the bucket is asked again.
+_STATUS_CACHE_SECONDS: Final = 300.0
 # The standard anti-virus test string, assembled at run time so the source file itself is
 # never flagged by a scanner.
 EICAR: Final = (
@@ -97,6 +106,8 @@ def download_signatures(bucket: str, target: Path, client: object | None = None)
 
 
 def upload_signatures(bucket: str, source: Path, client: object | None = None) -> list[str]:
+    """Upload the current files and remove the ones freshclam replaced (a ``daily.cvd`` left
+    beside a newer ``daily.cld`` would otherwise stay in the mirror for good)."""
     storage_client = client if client is not None else _client()
     target = storage_client.bucket(bucket)  # type: ignore[attr-defined]
     uploaded = []
@@ -105,7 +116,78 @@ def upload_signatures(bucket: str, source: Path, client: object | None = None) -
         if path.is_file():
             target.blob(name).upload_from_filename(str(path))
             uploaded.append(name)
+    for name in SIGNATURE_FILES:
+        if name not in uploaded:
+            stale = target.get_blob(name)
+            if stale is not None:
+                stale.delete()
     return uploaded
+
+
+def database_version(path: Path) -> int | None:
+    """The version in a ``.cvd``/``.cld`` header (``ClamAV-VDB:<time>:<version>:...``)."""
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(512).decode("ascii", "replace")
+    except OSError:
+        return None
+    parts = header.split(":")
+    if len(parts) < 3 or parts[0] != "ClamAV-VDB" or not parts[2].isdigit():
+        return None
+    return int(parts[2])
+
+
+def daily_version(directory: Path) -> int | None:
+    versions = [
+        version
+        for name in ("daily.cld", "daily.cvd")
+        if (version := database_version(directory / name)) is not None
+    ]
+    return max(versions) if versions else None
+
+
+def write_mirror_status(bucket: str, status: MirrorStatus, client: object | None = None) -> None:
+    storage_client = client if client is not None else _client()
+    body = json.dumps(
+        {"checked_at": status.checked_at.isoformat(), "daily_version": status.daily_version}
+    )
+    storage_client.bucket(bucket).blob(STATUS_FILE).upload_from_string(  # type: ignore[attr-defined]
+        body, content_type="application/json"
+    )
+
+
+def read_mirror_status(bucket: str, client: object | None = None) -> MirrorStatus | None:
+    """The mirror's last confirmation, or ``None`` when absent or unreadable (fail closed)."""
+    storage_client = client if client is not None else _client()
+    blob = storage_client.bucket(bucket).get_blob(STATUS_FILE)  # type: ignore[attr-defined]
+    if blob is None:
+        return None
+    try:
+        data = json.loads(blob.download_as_bytes())
+        checked_at = datetime.fromisoformat(data["checked_at"])
+        version = data["daily_version"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if checked_at.tzinfo is None or not isinstance(version, int) or isinstance(version, bool):
+        return None
+    return MirrorStatus(checked_at=checked_at, daily_version=version)
+
+
+class MirrorStatusReader:
+    """Reads the mirror status at most every few minutes (scans check signatures often)."""
+
+    def __init__(self, bucket: str, client: object | None = None) -> None:
+        self._bucket = bucket
+        self._client = client
+        self._cached: MirrorStatus | None = None
+        self._read_at: float | None = None
+
+    async def __call__(self) -> MirrorStatus | None:
+        loop = asyncio.get_running_loop()
+        if self._read_at is None or loop.time() - self._read_at > _STATUS_CACHE_SECONDS:
+            self._cached = await asyncio.to_thread(read_mirror_status, self._bucket, self._client)
+            self._read_at = loop.time()
+        return self._cached
 
 
 def write_clamd_conf(directory: Path, *, socket: Path, database: Path, temp: Path) -> Path:
@@ -136,6 +218,7 @@ async def start_clamd(
         socket_path=str(socket),
         scan_by_path=True,
         max_signature_age_hours=max_signature_age_hours,
+        latest_release=MirrorStatusReader(mirror_bucket),
     )
     loop = asyncio.get_running_loop()
     deadline = loop.time() + ready_timeout_seconds
@@ -194,7 +277,13 @@ def update_mirror(bucket: str) -> int:
             logger.error("clamav_mirror_update_failed", extra={"returncode": result.returncode})
             return 1
         uploaded = upload_signatures(bucket, database)
-        logger.info("clamav_mirror_updated", extra={"files": uploaded})
+        # freshclam just asked ClamAV for its newest release, so what it left is the newest.
+        version = daily_version(database)
+        if version is not None:
+            write_mirror_status(
+                bucket, MirrorStatus(checked_at=datetime.now(UTC), daily_version=version)
+            )
+        logger.info("clamav_mirror_updated", extra={"files": uploaded, "daily_version": version})
     return 0
 
 
