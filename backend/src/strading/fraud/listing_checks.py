@@ -19,9 +19,11 @@ this job records an authoritative result for each P8 control, in one transaction
   - **seller signals**: every fraud signal involving the seller in the lookback (P6 order
     signals, referral farming, clusters, accumulation, payment abuse, session signals).
 
-  Sales velocity is never a component (§75). HIGH (one HIGH component, or several independent
-  MEDIUM ones) fails the control: the listing is held (``FROZEN``, not discoverable) and a
-  blocking ``LISTING`` review case opens for staff. LOW and MEDIUM pass; they are signals only.
+  Sales velocity is never a component (§75). **Owner D-158 (2026-11-27): the classification
+  never holds a listing.** It is recorded in ``listing_risk_assessments`` (with the seller's
+  signals as evidence) for SUPER_ADMIN only, the control always passes, and no review case
+  opens. Listings held by the earlier rule (an open ``FRAUD_RISK_HIGH`` case) are released by
+  ``release_risk_holds``, which this job runs first.
 * ``BLOCKING_CASES``: fails while an open moderation case or an open blocking review case covers
   the product or the listing.
 
@@ -50,7 +52,7 @@ from strading.core.ids import normalize_public_id, uuid7
 from strading.db.engine import Database
 from strading.db.models.conduct import REVIEW_OPEN, ListingRiskAssessment, RiskReviewCase
 from strading.db.models.identity import User
-from strading.db.models.listings import Listing
+from strading.db.models.listings import Listing, ListingStatusEvent
 from strading.db.models.products import ModerationCase, Product
 from strading.fraud import risk, signals
 from strading.fraud.policies import RISK_KEY, FraudRiskPolicy
@@ -59,6 +61,11 @@ from strading.orders.policies import required
 
 ACTOR: Final = Actor.system("listing-checks")
 SOURCE: Final = "P8"
+RELEASE_SOURCE: Final = "D-158"
+RELEASE_DECISION: Final = "RELEASED_NO_RISK_HOLD"
+RELEASE_REASON: Final = (
+    "Owner D-158: the fraud-risk check never holds a listing; this hold is released."
+)
 BATCH: Final = 50
 PriceResult = Literal["LOW", "MEDIUM", "HIGH", "INSUFFICIENT_DATA"]
 JumpResult = Literal["LOW", "MEDIUM", "HIGH", "NOT_APPLICABLE"]
@@ -136,10 +143,9 @@ def price_jump(
 @dataclass(frozen=True, slots=True)
 class CheckOutcome:
     behaviour: Literal["PASSED", "FAILED"]
-    fraud: Literal["PASSED", "FAILED"]
+    fraud: Literal["PASSED"]
     blocking: Literal["PASSED", "FAILED"]
     classification: risk.RiskClass
-    review_case: str | None
     status: str
 
 
@@ -180,7 +186,9 @@ async def _blocking(session: AsyncSession, listing: Listing) -> Literal["PASSED"
 
 async def _fraud(
     session: AsyncSession, listing: Listing, product_type: str, *, now: datetime
-) -> tuple[Literal["PASSED", "FAILED"], risk.RiskClass, str | None]:
+) -> risk.RiskClass:
+    """Record the listing's risk classification for SUPER_ADMIN. Owner D-158: it never holds
+    the listing, so the ``FRAUD_RISK`` control always passes."""
     versioned = await required(session, RISK_KEY, FraudRiskPolicy)
     policy = versioned.value
     sample: list[int] = list(
@@ -247,19 +255,6 @@ async def _fraud(
             listing.seller_user_id,
             since=now - timedelta(days=policy.signal_lookback_days),
         )
-    case_id: uuid.UUID | None = None
-    case_public: str | None = None
-    if classification == "HIGH":
-        case_id, case_public, _ = await risk.open_case(
-            session,
-            subject_type="LISTING",
-            subject_id=listing.id,
-            reason_code="FRAUD_RISK_HIGH",
-            risk_class="HIGH",
-            blocking=True,
-            detail=detail,
-            actor=ACTOR,
-        )
     await session.execute(
         pg_insert(ListingRiskAssessment).values(
             id=uuid7(),
@@ -275,10 +270,10 @@ async def _fraud(
             classification=classification,
             components=detail,
             policy_version=versioned.version,
-            review_case_id=case_id,
+            review_case_id=None,
         )
     )
-    return ("FAILED" if classification == "HIGH" else "PASSED"), classification, case_public
+    return classification
 
 
 async def evaluate_listing(session: AsyncSession, listing_id: uuid.UUID) -> CheckOutcome | None:
@@ -297,22 +292,118 @@ async def evaluate_listing(session: AsyncSession, listing_id: uuid.UUID) -> Chec
     now: datetime = (await session.execute(select(func.now()))).scalar_one()
     behaviour = await _behaviour(session, listing)
     blocking = await _blocking(session, listing)
-    fraud, classification, case_public = await _fraud(session, listing, product_type, now=now)
+    classification = await _fraud(session, listing, product_type, now=now)
     status = await lifecycle.record_control_results(
         session,
         listing_id=listing.id,
         results=[
             ("BEHAVIOUR_RESTRICTIONS", behaviour, SOURCE),
-            ("FRAUD_RISK", fraud, SOURCE),
+            ("FRAUD_RISK", "PASSED", SOURCE),
             ("BLOCKING_CASES", blocking, SOURCE),
         ],
         actor=ACTOR,
     )
-    return CheckOutcome(behaviour, fraud, blocking, classification, case_public, status)
+    return CheckOutcome(behaviour, "PASSED", blocking, classification, status)
+
+
+async def release_risk_hold(session: AsyncSession, case_id: uuid.UUID) -> str | None:
+    """Owner D-158: close one open ``FRAUD_RISK_HIGH`` listing case and, when the fraud check is
+    what holds the listing, record ``FRAUD_RISK`` as passed and re-check the other two controls
+    (the listing is published only if they pass too). Returns the listing status, or ``None``
+    when the case was already decided."""
+    case = (
+        await session.execute(
+            select(RiskReviewCase).where(RiskReviewCase.id == case_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if case is None or case.status not in REVIEW_OPEN:
+        return None
+    await session.execute(
+        update(RiskReviewCase)
+        .where(RiskReviewCase.id == case.id)
+        .values(
+            status="RESOLVED",
+            blocking=False,
+            decision=RELEASE_DECISION,
+            decision_reason=RELEASE_REASON,
+            decided_by=RELEASE_SOURCE,
+            decided_at=func.now(),
+            updated_at=func.now(),
+        )
+    )
+    listing = (
+        await session.execute(
+            select(Listing).where(Listing.id == case.subject_id).with_for_update()
+        )
+    ).scalar_one()
+    status = listing.status
+    last_reason = (
+        await session.execute(
+            select(ListingStatusEvent.reason)
+            .where(ListingStatusEvent.listing_id == listing.id)
+            .order_by(ListingStatusEvent.created_at.desc(), ListingStatusEvent.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    latest = await controls.latest(session, listing.id)
+    if (
+        listing.status == "FROZEN"
+        and last_reason == "CONTROL_FAILED"  # held by a check, never a staff freeze
+        and latest.get("FRAUD_RISK") == "FAILED"
+    ):
+        status = await lifecycle.record_control_results(
+            session,
+            listing_id=listing.id,
+            results=[
+                ("BEHAVIOUR_RESTRICTIONS", await _behaviour(session, listing), RELEASE_SOURCE),
+                ("FRAUD_RISK", "PASSED", RELEASE_SOURCE),
+                ("BLOCKING_CASES", await _blocking(session, listing), RELEASE_SOURCE),
+            ],
+            actor=ACTOR,
+            allow_frozen=True,
+        )
+    await record_audit(
+        session,
+        actor=ACTOR,
+        action="risk.listing_hold_released",
+        resource_type="risk_review_case",
+        resource_id=case.public_id,
+        after={"listing": listing.public_id, "listing_status": status},
+        reason=RELEASE_REASON,
+    )
+    return status
+
+
+async def release_risk_holds(db: Database) -> int:
+    """Release every listing still held by the earlier fraud-risk rule (owner D-158), each in
+    its own transaction. Finds nothing once they are all released."""
+    async with db.transaction() as session:
+        held = list(
+            (
+                await session.execute(
+                    select(RiskReviewCase.id)
+                    .where(
+                        RiskReviewCase.subject_type == "LISTING",
+                        RiskReviewCase.reason_code == "FRAUD_RISK_HIGH",
+                        RiskReviewCase.status.in_(REVIEW_OPEN),
+                    )
+                    .order_by(RiskReviewCase.created_at)
+                    .limit(BATCH)
+                )
+            ).scalars()
+        )
+    released = 0
+    for case_id in held:
+        async with db.transaction() as session:
+            if await release_risk_hold(session, case_id) is not None:
+                released += 1
+    return released
 
 
 async def run_listing_checks(db: Database) -> int:
-    """The worker job: every listing awaiting its P8 checks, each in its own transaction."""
+    """The worker job: release the earlier fraud-risk holds (D-158), then every listing
+    awaiting its P8 checks, each in its own transaction."""
+    released = await release_risk_holds(db)
     async with db.transaction() as session:
         due = list(
             (
@@ -329,7 +420,7 @@ async def run_listing_checks(db: Database) -> int:
         async with db.transaction() as session:
             if await evaluate_listing(session, listing_id) is not None:
                 evaluated += 1
-    return evaluated
+    return released + evaluated
 
 
 # ---- the staff decision (service layer; the endpoint is P10) ---------------------------------
