@@ -837,7 +837,9 @@ async def list_fraud_signals(
     cursor: Cursor = None,
     limit: Limit = 50,
 ) -> SuccessEnvelope[SignalList]:
-    """Fraud signals: inputs to review, never punishments by themselves."""
+    """Fraud signals: inputs to review, never punishments by themselves. Owner D-158: LOW
+    signals (for example a phone moving between Wi-Fi and mobile data) are left out unless the
+    ``severity`` filter asks for them."""
     statement = select(FraudSignal)
     async with db.transaction() as session:
         uid = await optional_user_id(session, user_id)
@@ -845,6 +847,8 @@ async def list_fraud_signals(
             statement = statement.where(FraudSignal.user_id == uid)
         if severity is not None:
             statement = statement.where(FraudSignal.severity == severity)
+        else:
+            statement = statement.where(FraudSignal.severity != "LOW")
         rows, next_cursor = await page(
             session,
             statement,
